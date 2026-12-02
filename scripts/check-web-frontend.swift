@@ -22,10 +22,17 @@ final class Check:NSObject,WKNavigationDelegate{
    if(document.cookie.includes('aam_session'))throw Error('Cookie accessible to JavaScript');
    if(document.querySelector('.aam-open-title').textContent!=='Phone test')throw Error('Wrong session');
    if(document.documentElement.scrollWidth>390)throw Error('Horizontal overflow on phone');
-   document.querySelector('.aam-open').click();
+   const header=document.querySelector('.aam-open'),headerArticle=header.closest('.aam-session');
+   const expanded=headerArticle.classList.contains('is-expanded');
+   if(header.dataset.command!=='toggle'||!headerArticle.querySelector('[data-command="session"]'))throw Error('Header must disclose and trailing arrow must open chat');
+   document.querySelector('[data-command="activate-application"]').click();
+   if(headerArticle.classList.contains('is-expanded')!==expanded)throw Error('Application activation toggled expansion');
+   document.querySelector('[data-command="open"]').click();
    await until(()=>document.querySelector('.aam-open-title')?.textContent==='Updated over diff'&&window.__socketPatches>0,'Live patch was not applied');
    const resetToggle=document.querySelector('[data-command="reset-credits"]');
    if(!resetToggle||resetToggle.getAttribute('aria-expanded')!=='false'||!document.querySelector('.aam-reset-list').hidden)throw Error('Reset inventory must start collapsed');
+   const footerHeight=document.querySelector('.aam-footer').getBoundingClientRect().height;
+   const quotaBottom=document.querySelector('.aam-usage-main').getBoundingClientRect().bottom;
    for(let attempt=0;attempt<2;attempt++){
    resetToggle.click();
    if(!document.querySelector('.aam-resets-spinner')||document.querySelector('.aam-reset-row'))throw Error('Old reset rows flashed on disclosure');
@@ -34,11 +41,14 @@ final class Check:NSObject,WKNavigationDelegate{
    await until(()=>document.querySelector('.aam-reset-count')?.textContent==='3 available','Reset result did not arrive');
    if(document.querySelectorAll('.aam-reset-row').length!==1||document.querySelector('.aam-resets-spinner'))throw Error('Reset count/details or loading resolution incorrect');
    if(!document.querySelector('.aam-reset-expiry').textContent.trim())throw Error('Missing reset expiration');
+   if(Math.abs(document.querySelector('.aam-footer').getBoundingClientRect().height-footerHeight)>1||Math.abs(document.querySelector('.aam-usage-main').getBoundingClientRect().bottom-quotaBottom)>1)throw Error('Quota disclosure changed footer height or moved its row');
    resetToggle.click();if(!document.querySelector('.aam-reset-list').hidden)throw Error('Reset disclosure did not close');
    }
    let command=false;const original=window.fetch;window.fetch=async(...args)=>{if(args[0]==='/api/command'&&JSON.parse(args[1]?.body||'{}').type==='history')throw Error('History used HTTP');const response=await original(...args);if(args[0]==='/api/command'&&response.ok)command=true;return response;};
-   document.querySelector('.aam-previous').click();
+   if(document.querySelector('.aam-only-latest').checked!==true||document.querySelector('.aam-previous'))throw Error('Unexpected initial history controls');
+   document.querySelector('.aam-history-previous').click();
    await until(()=>document.querySelector('.aam-messages')?.textContent.includes('Earlier over WebSocket'),'WebSocket history was not displayed');
+   if(document.querySelector('.aam-only-latest').checked!==false)throw Error('Latest-only stayed checked after history loaded');
    const scope=document.querySelector('.aam-scope-toggle'),code=document.getElementById(scope.getAttribute('aria-controls'));
    if(!code.hidden||scope.tabIndex!==-1)throw Error('Scope must start hidden and outside keyboard traversal');
    const action=document.querySelector('[data-response="similar"]'),a=action.getBoundingClientRect(),b=scope.getBoundingClientRect();
@@ -48,11 +58,13 @@ final class Check:NSObject,WKNavigationDelegate{
    if(command)throw Error('Disclosure submitted an approval');
    scope.click();if(!code.hidden)throw Error('Scope was not collapsed');
    document.querySelector('[data-response="allow"]').click();
+   if(!document.querySelector('[data-response="allow"] .aam-send-spinner'))throw Error('Approval spinner was not placed inside the clicked button');
    await until(()=>command,'Approval was not submitted');
    await until(()=>document.querySelector('.aam-compose-input')&&!document.querySelector('.aam-question'),'Composer not enabled after approval');
    const message='Please continue.\\nInclude all checks.';
    let compose=document.querySelector('.aam-compose-input');compose.value=message;compose.dispatchEvent(new Event('input',{bubbles:true}));
    compose.closest('form').querySelector('button').click();
+   if(!document.querySelector('.aam-composer .aam-send-spinner'))throw Error('Composer spinner was not placed on Send');
    await until(()=>document.getElementById('aam-remote-notice').textContent.includes('Test delivery failure')&&!document.querySelector('.aam-compose-input').disabled,'Failed message did not restore the composer');
    compose=document.querySelector('.aam-compose-input');if(compose.value!==message)throw Error('Failed message lost its multiline draft');
    compose.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
@@ -71,7 +83,7 @@ final class Check:NSObject,WKNavigationDelegate{
    input=document.querySelector('.aam-compose-input');
    if(input.value!==draft||input.selectionStart!==5||input.selectionEnd!==10||document.activeElement!==input)throw Error('Composer resize/redraw lost draft, selection or focus');
    input.value='Short';input.dispatchEvent(new Event('input',{bubbles:true}));await pause(50);
-   if(input.getBoundingClientRect().height!==(inset?44:compact))throw Error('Composer did not shrink');
+   if(input.getBoundingClientRect().height!==compact)throw Error('Composer did not shrink');
    if(inset){
     const form=input.closest('form'),button=form.querySelector('button');
     const field=input.getBoundingClientRect(),send=button.getBoundingClientRect();
@@ -81,13 +93,76 @@ final class Check:NSObject,WKNavigationDelegate{
     input.value='A\\nB';input.dispatchEvent(new Event('input',{bubbles:true}));await pause(50);
     if(form.classList.contains('is-inline'))throw Error('Explicit newline uses inline Send');
     input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));await pause(50);
-    if(input.getBoundingClientRect().height!==32||button.getClientRects().length)throw Error('Empty composer did not return to compact mode');
+    if(input.getBoundingClientRect().height!==compact||button.getClientRects().length)throw Error('Empty composer did not return to compact mode');
    }
+   demo.sessions[0].id='codex:web-test';
+   demo.sessions[0].activities=Array.from({length:12},(_,index)=>({id:'history-'+index,type:'message',role:index%2?'agent':'user',startedAt:'2026-01-01T00:00:'+String(index).padStart(2,'0')+'Z',html:'<p>Message '+index+'</p>',questionReplies:index===10?[{question:'Question for the user',answer:'First line'+String.fromCharCode(10)+'Second line'}]:[]}));
+   window.aam.setSnapshot(demo);await pause(50);
+   document.querySelector('.aam-history-previous').click();await pause(50);
+   if(document.querySelectorAll('.aam-messages > .aam-message').length!==6)throw Error('Previous did not reveal five cached messages');
+   if(document.querySelectorAll('.aam-user-marker').length!==3)throw Error('User messages are missing person markers');
+   const threadArticle=document.querySelector('.aam-session'),threadStyle=getComputedStyle(threadArticle,'::before');
+   const threadCenter=threadArticle.getBoundingClientRect().left+parseFloat(threadStyle.left)+parseFloat(threadStyle.width)/2;
+   for(const person of document.querySelectorAll('.aam-user-marker')){
+    const glyph=person.querySelector('.aam-icon'),bounds=glyph.getBoundingClientRect();
+    if(Math.abs(bounds.left+bounds.width/2-threadCenter)>.6)throw Error('Human marker is not centered on timeline');
+    if(!getComputedStyle(glyph).backgroundImage.includes('linear-gradient')||!person.style.getPropertyValue('--aam-thread-offset'))throw Error('Human marker lost thread gradient');
+   }
+   const question=document.querySelector('.aam-user-question'),answer=document.querySelector('.aam-user-answer');
+   if(!question||answer.textContent!=='First line'+String.fromCharCode(10)+'Second line'||getComputedStyle(question).color===getComputedStyle(answer).color)throw Error('Question/answer boundaries or distinct colors were lost');
+   document.querySelector('.aam-history-previous').click();await pause(50);
+   if(document.querySelectorAll('.aam-messages > .aam-message').length!==11)throw Error('Second history page did not reveal five more');
+   const firstHistoryNode=document.querySelector('.aam-messages > .aam-message'),lastHistoryNode=document.querySelector('.aam-latest');
+   demo.sessions[0].activities.push({id:'history-12',type:'message',role:'agent',startedAt:'2026-01-01T00:00:12Z',html:'<p>New history message</p>'});
+   window.aam.setSnapshot(demo);await pause(50);
+   if(document.querySelectorAll('.aam-messages > .aam-message').length!==12||document.querySelector('.aam-messages > .aam-message')!==firstHistoryNode||!lastHistoryNode.isConnected)throw Error('History update replaced or dropped an opened message');
+   document.querySelector('.aam-history-latest').click();await pause(50);
+   if(document.querySelectorAll('.aam-messages > .aam-message').length!==1)throw Error('Latest did not clear cached history');
+   const lastOnlyNode=document.querySelector('.aam-latest');
+   demo.sessions[0].activities.push({id:'history-13',type:'message',role:'agent',startedAt:'2026-01-01T00:00:13Z',html:'<p>Replacement latest message</p>'});
+   window.aam.setSnapshot(demo);await pause(50);
+   if(document.querySelectorAll('.aam-messages > .aam-message').length!==1||document.querySelector('.aam-latest')!==lastOnlyNode||!lastOnlyNode.textContent.includes('Replacement latest message'))throw Error('Latest mode appended rather than replacing the visible message');
+   const historyRoot=document.createElement('div');document.body.append(historyRoot);
+   const sentCommands=[],historyUI=window.AAMMonitor.mount(historyRoot,event=>sentCommands.push(event));
+   const sendDemo=JSON.parse(JSON.stringify(demo));sendDemo.sessions[0].id='isolated-send';
+   historyUI.setSnapshot(sendDemo);
+   const sendInput=historyRoot.querySelector('.aam-compose-input');sendInput.value='Continue';
+   sendInput.dispatchEvent(new Event('input',{bubbles:true}));
+   sendInput.closest('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+   if(!sentCommands.some(event=>event.type==='message'&&event.text==='Continue'))throw Error('Isolated composer did not submit');
+   sendDemo.sessions[0].activities.push({id:'sent-user',type:'message',role:'user',startedAt:'2026-01-01T00:00:14Z',html:'<p>Continue</p>'},{id:'sent-reply',type:'message',role:'agent',startedAt:'2026-01-01T00:00:15Z',html:'<p>Continued</p>'});
+   historyUI.setSnapshot(sendDemo);
+   const sentMessages=historyRoot.querySelectorAll('.aam-messages > .aam-message');
+   if(sentMessages.length!==1||!sentMessages[0].textContent.includes('Continued'))throw Error('Sending from the list enabled history');
+   historyUI.destroy();historyRoot.remove();
+   demo.sessions[0].activities=[{id:'code-tree',type:'message',role:'agent',startedAt:'2026-01-01T00:00:00Z',html:'<ol start="9"><li>Parent item<pre><code>TrieQueue'+String.fromCharCode(10)+'├── tree: Trie&lt;72, Leaf, (MerkleHash, Aggregate)&gt;'+String.fromCharCode(10)+'│   └── '+('nested branch '.repeat(12))+'</code></pre><p>Continuation</p><ol><li>Nested item</li></ol></li></ol><p>Inline <code>value</code></p>'}];
+   window.aam.setSnapshot(demo);await pause(50);
+   const pre=document.querySelector('.aam-message pre'),codeBlock=pre.querySelector('code');
+   const list=document.querySelector('.aam-message ol'),item=list.querySelector('li'),nested=list.querySelector('ol');
+   if(parseFloat(getComputedStyle(list).paddingLeft)!==26||pre.getBoundingClientRect().left<item.getBoundingClientRect().left||nested.querySelector('li').getBoundingClientRect().left<=item.getBoundingClientRect().left)throw Error('Nested list blocks lost indentation');
+   if(getComputedStyle(pre).whiteSpace!=='pre'||pre.scrollWidth<=pre.clientWidth)throw Error('Code tree must preserve lines and scroll horizontally');
+   if(getComputedStyle(codeBlock).backgroundColor!=='rgba(0, 0, 0, 0)'||parseFloat(getComputedStyle(codeBlock).paddingLeft)!==0)throw Error('Block code retained inline highlights');
+   if(document.documentElement.scrollWidth>390)throw Error('Code block overflowed phone viewport');
+   pre.scrollLeft=50;if(pre.scrollLeft===0)throw Error('Code block cannot scroll horizontally');
+   demo.sessions[0].activities[0].html='<pre data-code-language="Rust"><code><span data-code-dark="b48ead" data-code-light="a71d5d" onclick="alert(1)" style="display:none">let</span> value = 42;'+String.fromCharCode(10)+'<span data-code-dark="invalid" data-code-light="000000" style="display:none">plain</span></code></pre>';
+   window.aam.setSnapshot(demo);await pause(50);
+   const token=document.querySelector('.aam-code-token');
+   const labeledCode=document.querySelector('.aam-message pre');
+   if(labeledCode.dataset.codeLanguage!=='Rust'||getComputedStyle(labeledCode,'::before').content!=='"Rust"'||parseFloat(getComputedStyle(labeledCode,'::before').fontSize)!==10)throw Error('Compact language caption missing');
+   if(!token||token.hasAttribute('onclick')||token.style.display||document.querySelectorAll('.aam-message pre span').length!==1)throw Error('Code token sanitizer accepted unexpected attributes or invalid colors');
+   const syntaxRoot=document.getElementById('aam-ui-preview'),oldScheme=syntaxRoot.style.colorScheme;
+   syntaxRoot.style.colorScheme='dark';await pause(20);
+   const darkToken=getComputedStyle(token).color;
+   syntaxRoot.style.colorScheme='light';await pause(20);
+   if(getComputedStyle(token).color===darkToken)throw Error('Code colors did not follow appearance');
+   syntaxRoot.style.colorScheme=oldScheme;
+   if(document.querySelector('.aam-message pre code').textContent!=='let value = 42;'+String.fromCharCode(10)+'plain')throw Error('Code token rendering changed source text');
+   input=document.querySelector('.aam-compose-input');
    const article=document.querySelector('.aam-session'),clip=article.querySelector('.aam-clip'),latest=article.querySelector('.aam-latest');
    const observer=new MutationObserver(()=>{});observer.observe(document.querySelector('.aam-product'),{childList:true,subtree:true});
    for(let i=0;i<5;i++)window.aam.setSnapshot(demo);
    if(observer.takeRecords().some(record=>record.addedNodes.length||record.removedNodes.length))throw Error('Identical snapshots rebuilt DOM content');
-   const toggle=article.querySelector('.aam-toggle');toggle.click();await pause(40);
+   const toggle=article.querySelector('.aam-open[data-command="toggle"]');toggle.click();await pause(40);
    const transition=article.querySelector('.aam-detail').getAnimations()[0];
    demo.sessions[0].status='finished';demo.sessions[0].activities=[{id:'message-one',type:'message',role:'agent',html:'<p>Fresh output</p>',startedAt:'2026-01-01T00:00:00Z'}];
    window.aam.setSnapshot(demo);
@@ -139,5 +214,5 @@ if ProcessInfo.processInfo.environment["AAM_WEB_TEST_DIAGNOSTICS"] == "1" {
  var items=components.queryItems ?? [];items.append(URLQueryItem(name:"diagnostics",value:"1"));components.queryItems=items
 }
 web.load(URLRequest(url:components.url!))
-DispatchQueue.main.asyncAfter(deadline:.now()+25){print("Timed out");exit(1)}
+DispatchQueue.main.asyncAfter(deadline:.now()+45){print("Timed out");exit(1)}
 app.run()

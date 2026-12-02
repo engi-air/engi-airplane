@@ -70,9 +70,24 @@ pub(crate) async fn run(
                         publish_live(&*provider, &mut cached, &cached_usage, &handle);
                     }
                 }
-                AgentCommand::SendMessage { id, session, text } => {
+                AgentCommand::Interrupt { session } => {
                     let result = provider
-                        .send_message(&session, &text)
+                        .interrupt(&session)
+                        .map_err(|error| error.to_string());
+                    let _ = handle.publish_from_worker(Command::Interrupted {
+                        session: session.key(),
+                        result,
+                    });
+                    publish_live(&*provider, &mut cached, &cached_usage, &handle);
+                }
+                AgentCommand::SendMessage {
+                    id,
+                    session,
+                    text,
+                    images,
+                } => {
+                    let result = provider
+                        .send_message_with_images(&session, &text, &images)
                         .map_err(|error| error.to_string());
                     let _ = handle.publish_from_worker(Command::MessageSent {
                         id,
@@ -80,21 +95,11 @@ pub(crate) async fn run(
                         result,
                     });
                 }
-                AgentCommand::History {
-                    key,
-                    session,
-                    cursor,
-                    generation,
-                } => {
-                    let result = provider
-                        .previous_message(&session, cursor.as_deref())
-                        .map_err(|e| e.to_string());
-                    let _ = handle.publish_from_worker(Command::HistoryObserved {
-                        key,
-                        generation,
-                        result,
-                    });
+                AgentCommand::ChatPage { session, source, token, cursor, stop_at } => {
+                    let page = provider.conversation_page(&session, cursor.as_deref(), 20, stop_at.as_deref());
+                    let _ = handle.publish_from_worker(Command::ChatPageObserved { source, token, page });
                 }
+
             }
             (provider, usage_reader, cached, cached_usage)
         });
@@ -158,6 +163,7 @@ mod tests {
     async fn adapter_panic_is_reported_to_monitor() {
         let (tx, mut events) = mpsc::channel(8);
         let handle = Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(std::sync::Arc::new(
                 crate::actors::monitor::State::default(),
@@ -270,6 +276,7 @@ mod tests {
         let updates = Arc::new(tokio::sync::Notify::new());
         let (tx, mut events) = mpsc::channel(32);
         let handle = Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(Arc::new(crate::actors::monitor::State::default()))
                 .1,
@@ -321,5 +328,93 @@ mod tests {
         );
         drop(commands);
         task.await.unwrap();
+    }
+}
+
+/// Fetch a bounded page on the adapter worker, publishing one coherent result.
+#[cfg(test)]
+fn history_page(
+    mut cursor: Option<String>,
+    count: usize,
+    mut previous: impl FnMut(Option<&str>) -> anyhow::Result<Option<crate::domain::history::Message>>,
+) -> crate::domain::history::Page {
+    let mut page = crate::domain::history::Page::default();
+    for _ in 0..count.clamp(1, 5) {
+        match previous(cursor.as_deref()) {
+            Ok(Some(message)) => {
+                if cursor.as_deref() == Some(message.cursor.as_str()) {
+                    page.error = Some("History cursor did not advance. Try again.".into());
+                    break;
+                }
+                cursor = Some(message.cursor.clone());
+                page.messages.push(message);
+            }
+            Ok(None) => {
+                page.exhausted = true;
+                break;
+            }
+            Err(error) => {
+                page.error = Some(error.to_string());
+                break;
+            }
+        }
+    }
+    page.messages.reverse();
+    page
+}
+
+#[cfg(test)]
+mod history_page_tests {
+    use super::history_page;
+    use crate::domain::{history::Message, session_activity::MessageRole};
+
+    fn message(number: usize) -> Message {
+        Message {
+            question_replies: vec![],
+            cursor: number.to_string(),
+            role: if number % 2 == 0 {
+                MessageRole::User
+            } else {
+                MessageRole::Agent
+            },
+            text: format!("Message {number}"),
+            images: vec![],
+        }
+    }
+    #[test]
+    fn pages_preserve_chronology_authors_and_cursor_across_five_message_boundaries() {
+        let mut cursor = None;
+        let mut sizes = Vec::new();
+        let mut combined = Vec::new();
+        for _ in 0..3 {
+            let page = history_page(cursor, 5, |before| {
+                let number = before.map(|s| s.parse::<usize>().unwrap()).unwrap_or(12);
+                Ok(number.checked_sub(1).map(message))
+            });
+            sizes.push(page.messages.len());
+            cursor = page.messages.first().map(|m| m.cursor.clone());
+            if sizes.len() < 3 {
+                assert!(!page.exhausted);
+            } else {
+                assert!(page.exhausted);
+            }
+            combined.splice(0..0, page.messages);
+        }
+        assert_eq!(sizes, [5, 5, 2]);
+        assert_eq!(combined, (0..12).map(message).collect::<Vec<_>>());
+    }
+    #[test]
+    fn partial_failure_preserves_loaded_messages_and_allows_retry() {
+        let page = history_page(None, 5, |before| match before {
+            None => Ok(Some(message(4))),
+            Some("4") => Ok(Some(message(3))),
+            _ => anyhow::bail!("Read failed"),
+        });
+        assert_eq!(page.messages, [message(3), message(4)]);
+        assert!(!page.exhausted);
+        assert_eq!(page.error.as_deref(), Some("Read failed"));
+        let stuck = history_page(Some("4".into()), 5, |_| Ok(Some(message(4))));
+        assert!(stuck.messages.is_empty());
+        assert!(stuck.error.is_some());
     }
 }

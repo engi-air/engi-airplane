@@ -1,7 +1,7 @@
 //! Root lifetime: runtime, actor handles, and all startup-owned resources.
 use crate::actors::monitor::{Command, Handle, State};
-use std::{collections::HashMap, sync::Arc, time::Duration};
-use tokio::sync::{mpsc, watch};
+use std::{collections::HashMap, time::Duration};
+use tokio::sync::mpsc;
 pub struct ActorSystem {
     runtime: Option<tokio::runtime::Runtime>,
     pub monitor: Handle,
@@ -23,6 +23,9 @@ impl ActorSystem {
             ));
         tx
     }
+    pub(crate) fn runtime_handle(&self) -> tokio::runtime::Handle {
+        self.runtime.as_ref().unwrap().handle().clone()
+    }
     pub fn start_ipc(&self) -> anyhow::Result<tokio::task::JoinHandle<()>> {
         crate::app::ipc::start(
             self.monitor.clone(),
@@ -35,10 +38,11 @@ impl ActorSystem {
             .enable_all()
             .build()?;
         let (tx, rx) = mpsc::channel(256);
-        let (state_tx, state_rx) = watch::channel(Arc::new(State::default()));
+        let (state_tx, state_rx, updates) = crate::actors::monitor::Publisher::channel(State::default());
         let handle = Handle {
             tx,
             state: state_rx,
+            updates: Some(updates),
         };
         let mut agent_ports = HashMap::new();
         for provider in crate::agents::sessions::adapters() {

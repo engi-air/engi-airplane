@@ -26,13 +26,34 @@ pub fn request_context(session: &Session) -> Option<String> {
     Some(format!("{:x}", Sha256::digest(bytes)))
 }
 pub fn html(text: &str, images: &[crate::domain::media::Image], session: &str) -> String {
-    use pulldown_cmark::{Event, Options, Parser, html::push_html};
-    let events = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH).map(
-        |event| match event {
+    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html::push_html};
+    let text = if text.trim() == "[Image]" && !images.is_empty() {
+        ""
+    } else {
+        text
+    };
+    let mut parser = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH);
+    let events = std::iter::from_fn(move || {
+        Some(match parser.next()? {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                let language = match &kind {
+                    pulldown_cmark::CodeBlockKind::Fenced(info) => info.as_ref(),
+                    _ => "",
+                };
+                let mut code = String::new();
+                for event in parser.by_ref() {
+                    match event {
+                        Event::End(TagEnd::CodeBlock) => break,
+                        Event::Text(text) => code.push_str(&text),
+                        _ => {}
+                    }
+                }
+                Event::Html(code_html(language, &code).into())
+            }
             Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
             other => other,
-        },
-    );
+        })
+    });
     let mut out = String::new();
     push_html(&mut out, events);
     for image in images {
@@ -44,6 +65,46 @@ pub fn html(text: &str, images: &[crate::domain::media::Image], session: &str) -
     }
     out
 }
+fn code_html(language: &str, code: &str) -> String {
+    fn escape(text: &str, out: &mut String) {
+        for c in text.chars() {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                _ => out.push(c),
+            }
+        }
+    }
+    fn hex(rgb: [u8; 3]) -> String {
+        format!("{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+    }
+    let spans = crate::domain::syntax::highlight(language, code);
+    let mut out = String::from("<pre");
+    if let Some(label) = crate::domain::syntax::label(language) {
+        out.push_str(" data-code-language=\"");
+        escape(&label, &mut out);
+        out.push('"');
+    }
+    out.push_str("><code>");
+    if spans.is_empty() {
+        escape(code, &mut out);
+    } else {
+        for span in spans.iter() {
+            out.push_str(&format!(
+                "<span data-code-dark=\"{}\" data-code-light=\"{}\">",
+                hex(span.colors.dark),
+                hex(span.colors.light)
+            ));
+            escape(&span.text, &mut out);
+            out.push_str("</span>");
+        }
+    }
+    out.push_str("</code></pre>\n");
+    out
+}
+
 fn icon(client: Client) -> String {
     let (color, label) = match client {
         Client::VSCode => ("#238cde", "&lt;/&gt;"),
@@ -52,7 +113,7 @@ fn icon(client: Client) -> String {
     };
     format!("data:image/svg+xml;base64,{}",STANDARD.encode(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\"><rect width=\"32\" height=\"32\" rx=\"8\" fill=\"{color}\"/><text x=\"16\" y=\"21\" text-anchor=\"middle\" font-family=\"sans-serif\" font-size=\"13\" fill=\"white\">{label}</text></svg>")))
 }
-fn session(s: &Session, state: &monitor::State, device: u64) -> Value {
+fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value {
     let key = s.key();
     let context = request_context(s);
     let submission = s
@@ -68,16 +129,16 @@ fn session(s: &Session, state: &monitor::State, device: u64) -> Value {
     let request=s.pending_request().map(|r|json!({"context":context,"body":r.approval.body,"command":r.interaction.command,"actions":r.interaction.actions,"questions":r.interaction.questions,"enabled":s.authoritative()&&(!r.interaction.actions.is_empty()||!r.interaction.questions.is_empty())&&r.approval.expires>monitor::now(),"phase":phase,"error":error}));
     let activities:Vec<_>=s.activities.iter().map(|a| {
         let mut value=match a {
-            SessionActivity::Message(m)=>json!({"type":"message","role":if m.role==MessageRole::Agent {"agent"}else{"user"},"html":html(&m.text,&m.images,&key)}),
+            SessionActivity::Message(m)=>json!({"type":"message","role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)}),
             SessionActivity::Action(a)=>json!({"type":"action","text":a.text,"current":a.current,"status":format!("{:?}",a.status).to_lowercase()}),
             SessionActivity::Request(r)=>json!({"type":"request","status":if r.status==RequestStatus::Pending {"pending"}else{"resolved"},"request":if r.status==RequestStatus::Pending {request.clone()}else{None}}),
         };value["id"]=a.id().into();value["startedAt"]=a.started_at().to_rfc3339().into();value["updatedAt"]=a.updated_at().to_rfc3339().into();value
     }).collect();
     let history = state.history.get(&HistoryKey {
         session: key.clone(),
-        client: HistoryClient::Web(device),
+        client,
     });
-    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
+    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
     let status = match s.activity {
         Activity::Working => "working",
         Activity::Confirmation => "request",
@@ -91,9 +152,29 @@ fn session(s: &Session, state: &monitor::State, device: u64) -> Value {
         .strip_prefix(home.to_string_lossy().as_ref())
         .map(|tail| format!("~{tail}"))
         .unwrap_or_else(|| directory.to_string());
-    json!({"id":key,"title":s.title,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"branch":s.git_branch,"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
+    let interrupt = state.interrupts.get(&key);
+    let interrupting = matches!(
+        interrupt,
+        Some(monitor::MessageStatus::Sending | monitor::MessageStatus::Sent)
+    );
+    let stop_error = match interrupt {
+        Some(monitor::MessageStatus::Failed(error)) => Some(error.as_str()),
+        _ => None,
+    };
+    let can_interrupt = s.agent == "codex"
+        && s.authoritative()
+        && s.activity == Activity::Working
+        && s.approval().is_none();
+    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
 }
-pub fn snapshot(state: &monitor::State, device: u64) -> Value {
+fn pull_request_details(state: &monitor::State, client: HistoryClient) -> Value {
+    let selected = state.pull_request_selection.get(&client);
+    state.pull_request_details.iter().filter(|(url, _)| Some(*url) == selected).map(|(url, status)| (url.clone(), json!({
+        "data":status.data.as_deref(), "checkedAt":status.checked_at,
+        "loading":status.loading, "error":status.error,
+    }))).collect::<serde_json::Map<String, Value>>().into()
+}
+fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
     let mut ordered: Vec<_> = state
         .sessions
         .iter()
@@ -102,14 +183,105 @@ pub fn snapshot(state: &monitor::State, device: u64) -> Value {
     ordered.sort_by(|a, b| crate::platform::session_order(a, b));
     let sessions: Vec<_> = ordered
         .into_iter()
-        .map(|s| session(s, state, device))
+        .map(|s| session(s, state, client))
         .collect();
-    let usage=state.usage.as_ref().map(|u|u.windows.iter().map(|w|json!({"label":w.label(),"remaining":w.remaining(monitor::now() as i64),"reset":w.resets_at.and_then(|t|chrono::DateTime::from_timestamp(t,0)).map(|t|t.format("%b %d").to_string()).unwrap_or_default()})).collect::<Vec<_>>()).unwrap_or_default();
-    json!({"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+    let usage=state.usage.as_ref().map(|u|u.windows.iter().map(|w|json!({"label":w.label(),"remaining":w.remaining(monitor::now() as i64),"resetsAt":w.resets_at,"reset":w.resets_at.and_then(|t|chrono::DateTime::from_timestamp(t,0)).map(|t|t.format("%b %d").to_string()).unwrap_or_default()})).collect::<Vec<_>>()).unwrap_or_default();
+    let mut settings = crate::actors::human::settings::project(state);
+    settings["capabilities"] =
+        json!({"login":cfg!(target_os="macos"),"setup":cfg!(target_os="macos")});
+    if let Some(applications) = settings["applications"].as_array_mut() {
+        for app in applications {
+            app["icon"] = state
+                .sessions
+                .iter()
+                .find(|session| session.client.application_id() == app["id"].as_str().unwrap_or(""))
+                .map(|session| json!(icon(session.client)))
+                .unwrap_or(Value::Null);
+            app.as_object_mut().unwrap().remove("icon_path");
+        }
+    }
+    json!({"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+}
+fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Value> {
+    state.repository_candidates().into_iter().map(|entry| {
+        let mut row=serde_json::to_value(&entry).expect("candidate serialization");
+        row["directoryLabel"]=entry.directory.as_ref().map(|path| {
+            let home=crate::app::core::home();
+            let relative=std::path::Path::new(path).strip_prefix(&home).ok();
+            json!(relative.map(|tail|if tail.as_os_str().is_empty(){"~".to_owned()}else{format!("~/{}",tail.display())}).unwrap_or_else(||path.clone()))
+        }).unwrap_or(Value::Null);
+        row["history"]=state.history.get(&HistoryKey{session:entry.id.clone(),client}).filter(|history| !history.messages.is_empty() || history.loading || history.exhausted || history.error.is_some()).map(|history|json!({
+            "messages":history.messages.iter().map(|message|json!({"id":message.cursor,"role":if message.role==MessageRole::User {"user"}else{"agent"},"text":(message.role==MessageRole::User).then_some(message.text.as_str()),"questionReplies":message.question_replies,"html":html(&message.text,&message.images,&entry.id)})).collect::<Vec<_>>(),
+            "loading":history.loading,"exhausted":history.exhausted,"error":history.error
+        })).unwrap_or(Value::Null);
+        row
+    }).collect()
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_frontend_receives_only_its_selected_pull_request_discussion() {
+        use crate::domain::pull_request::{Conversation, ConversationStatus};
+        use std::sync::Arc;
+        let mut state = monitor::State::default();
+        for (url, html) in [("https://github.com/example/demo/pull/1", "First"), ("https://github.com/example/demo/pull/2", "Second")] {
+            state.pull_request_details.insert(url.into(), Arc::new(ConversationStatus {
+                data: Some(Arc::new(Conversation { html: html.into(), ..Default::default() })),
+                checked_at: 100, ..Default::default()
+            }));
+        }
+        state.pull_request_selection.insert(HistoryClient::Window, "https://github.com/example/demo/pull/1".into());
+        state.pull_request_selection.insert(HistoryClient::Web(7), "https://github.com/example/demo/pull/2".into());
+        let native = pull_request_details(&state, HistoryClient::Window);
+        let remote = pull_request_details(&state, HistoryClient::Web(7));
+        assert_eq!(native.as_object().unwrap().len(), 1);
+        assert_eq!(remote.as_object().unwrap().len(), 1);
+        assert_eq!(native["https://github.com/example/demo/pull/1"]["data"]["html"], "First");
+        assert_eq!(remote["https://github.com/example/demo/pull/2"]["data"]["html"], "Second");
+        assert_eq!(pull_request_details(&state, HistoryClient::Web(8)), json!({}));
+    }
+
+    #[test]
+    fn image_placeholder_is_hidden_only_with_attached_media() {
+        let image = crate::domain::media::Image {
+            id: "test-image".into(),
+            mime: "image/png",
+            data: std::sync::Arc::from([]),
+        };
+        let rendered = html(" [Image]\n", std::slice::from_ref(&image), "s");
+        assert!(!rendered.contains("[Image]"));
+        assert!(rendered.contains("<img src=\"/api/image/"));
+        assert!(html("[Image]", &[], "s").contains("[Image]"));
+        assert!(html("Caption [Image]", &[image], "s").contains("Caption [Image]"));
+    }
+    #[test]
+    fn code_colors_use_shared_tokens_and_escape_source() {
+        let source = "fn main() { let s = \"<script>& café\"; }\n";
+        let spans = crate::domain::syntax::highlight("rust", source);
+        let rendered = html(&format!("```rust\n{source}```"), &[], "s");
+        assert_eq!(rendered, code_html("rust", source));
+        assert!(!spans.is_empty());
+        assert!(rendered.contains("data-code-dark="));
+        assert!(rendered.contains("data-code-light="));
+        assert!(rendered.starts_with("<pre data-code-language=\"Rust\"><code>"));
+        assert!(!rendered.contains("<script>"));
+        assert!(rendered.contains("&lt;script&gt;&amp; café"));
+        for language in ["", "text", "unknown-language"] {
+            let code = code_html(language, "<tree>&\n└── leaf");
+            assert!(code.ends_with("><code>&lt;tree&gt;&amp;\n└── leaf</code></pre>\n"));
+            assert!(!code.contains("data-code-dark"));
+        }
+        assert!(
+            code_html("\"<unsafe>", "code").contains("data-code-language=\"&quot;&lt;unsafe&gt;\"")
+        );
+        let hostile = html(
+            "<span data-code-dark=\"ffffff\" data-code-light=\"000000\">untrusted</span>",
+            &[],
+            "s",
+        );
+        assert!(!hostile.contains("<span"));
+    }
     #[test]
     fn web_uses_desktop_group_natural_title_and_stable_identity_order() {
         use crate::domain::session::{Client, ConnectionState};
@@ -173,6 +345,36 @@ mod tests {
         assert!(!ids(&state).contains(&"codex:terminal".into()));
     }
     #[test]
+    fn user_messages_retain_original_text_for_composer_history() {
+        use crate::domain::session_activity::SessionMessage;
+        let text = "**Original Markdown**\nsecond line";
+        let time = chrono::DateTime::<chrono::Utc>::from_timestamp(1, 0).unwrap();
+        let mut source = Session {
+            agent: "codex", id: "input-history".into(), title: "Chat".into(),
+            cwd: "/demo".into(), workspace: None, git_branch: None, model: None,
+            model_display_name: None, reasoning_effort: None, updated_at: 0,
+            client: Client::Terminal, activity: Activity::Idle, target: None,
+            connection: Default::default(), activities: Default::default(),
+        };
+        source.upsert_activity(SessionActivity::Message(SessionMessage {
+            id: "user".into(), started_at: time, updated_at: time,
+            role: MessageRole::User, text: text.into(), images: vec![], question_replies: vec![],
+        }));
+        let key = source.key();
+        let mut state = monitor::State { sessions: vec![source], ..Default::default() };
+        state.history.insert(HistoryKey { session: key, client: HistoryClient::Web(7) }, std::sync::Arc::new(monitor::History {
+            messages: vec![crate::domain::history::Message {
+                text: text.into(), cursor: "saved".into(), role: MessageRole::User,
+                images: vec![], question_replies: vec![],
+            }], ..Default::default()
+        }));
+        let data = snapshot(&state, 7);
+        assert_eq!(data["sessions"][0]["activities"][0]["text"], text);
+        assert_eq!(data["sessions"][0]["history"]["messages"][0]["text"], text);
+        assert!(data["sessions"][0]["activities"][0]["html"].as_str().unwrap().contains("<strong>Original Markdown</strong>"));
+    }
+
+    #[test]
     fn release_metadata_is_projected_from_monitor_state() {
         let state = monitor::State {
             versions: crate::domain::versions::Versions {
@@ -193,4 +395,34 @@ mod tests {
         assert!(!rendered.contains("<script>"));
         assert!(rendered.contains("<strong>Hello</strong>"));
     }
+}
+
+pub fn snapshot(state: &monitor::State, device: u64) -> Value {
+    snapshot_for(state, HistoryClient::Web(device))
+}
+#[cfg(target_os="macos")]
+pub(crate) fn native_snapshot(state: &monitor::State, error: Option<&str>) -> Value {
+    let mut value = snapshot_for(state, HistoryClient::Window);
+    value["remote"] = false.into();
+    value["native"] = true.into();
+    value["frontendReload"] = state.frontend_reload.into();
+    value["frontendAssets"] = state.frontend_assets.clone().into();
+    for session in value["sessions"].as_array_mut().into_iter().flatten() {
+        let id=session["appId"].as_str().unwrap_or_default();
+        session["icon"]=format!("/api/application/{}",URL_SAFE_NO_PAD.encode(id)).into();
+    }
+    for app in value["settings"]["applications"].as_array_mut().into_iter().flatten() {
+        let id=app["id"].as_str().unwrap_or_default();
+        app["icon"]=format!("/api/application/{}",URL_SAFE_NO_PAD.encode(id)).into();
+    }
+    if let Some(error) = error { value["error"] = error.into(); }
+    value["messageDeliveries"] = json!(state.message_sends.iter().map(|(id,send)| {
+        let (phase,error) = match &send.status {
+            monitor::MessageStatus::Sending => ("sending",None),
+            monitor::MessageStatus::Sent => ("sent",None),
+            monitor::MessageStatus::Failed(e) => ("failed",Some(e)),
+        };
+        (id.clone(),json!({"session":send.session,"phase":phase,"error":error}))
+    }).collect::<std::collections::BTreeMap<_,_>>());
+    value
 }

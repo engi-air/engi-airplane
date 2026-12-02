@@ -14,6 +14,16 @@ const sessions = [
     {id:'cargo', app:'Codex', title:'Set up the local Cargo.lock', status:'idle', message:'Dependencies are pinned. The build is reproducible with the local Cargo.lock.', directory:'~/dev/ai-agent-monitor', branch:'main'}
   ];
  const frame=document.getElementById('monitor');
+ const previewParams=new URLSearchParams(location.search),webMode=previewParams.get('mode')==='web';
+ const webLink=document.getElementById('preview-web-access');
+ const source=new URL(frame.dataset.src,location.href);
+ if(webMode){
+   document.title='Engi Airplane web access preview';
+   source.searchParams.set('mode','web');
+   for(const key of ['pin','hovers','quota'])source.searchParams.delete(key);
+   frame.title='Engi Airplane web access preview';
+ }
+ frame.src=source.href;
  const previewWindow=document.getElementById('preview-window');
  const windowChrome=document.getElementById('preview-window-chrome');
  const pin=document.getElementById('preview-pin');
@@ -29,8 +39,8 @@ const sessions = [
    previewWindow.classList.toggle('is-detached',detached);
    frame.contentWindow.postMessage({channel:'aam-host',detached},'*');
    pin.setAttribute('aria-pressed',String(detached));
-   const label=detached?'Attach window to menu bar':'Detach window from menu bar';pin.title=label;pin.setAttribute('aria-label',label);
-   previewWindow.setAttribute('aria-label',detached?'AI Agent Monitor detached window':'AI Agent Monitor menu window');
+   const label=detached?'Pin to menu bar':'Detach window from menu bar';pin.title=label;pin.setAttribute('aria-label',label);
+   previewWindow.setAttribute('aria-label',detached?'Engi Airplane detached window':'Engi Airplane menu window');
    previewWindow.querySelector('.preview-traffic-lights').hidden=!detached;
    previewWindow.querySelector('.preview-window-title').hidden=!detached;
    previewWindow.style.width='';previewWindow.style.height='';
@@ -55,12 +65,26 @@ const sessions = [
  // Synthetic update fixture; this is not a claim that v0.4.0 has been published.
  const versions={current:'v0.3.0 · preview',available:{version:'v0.4.0',url:'https://github.com/melsomino/ai-agent-monitor/releases/tag/v0.4.0'},checked_at:Math.floor(Date.now()/1000)};
  const newerRelease=versions.available;
- let theme='dark',context=1,updateTick=0,updateTimer=null;
+ let theme=previewParams.get('theme')==='light'?'light':previewParams.get('theme')==='dark'?'dark':webMode&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark',context=1,updateTick=0,updateTimer=null;
  let remaining=85;
  let preferences={login:false,animate:true,shortcut:'',applications:{}};
  const state=sessions.map(s=>({...s,appId:s.app,icon:applicationIcons[s.app],html:s.message,
    fullDirectory:s.directory,completion:s.status==='finished'?1:null,
-   expanded:s.id==='delivery', history:{messages:[],loading:false,exhausted:false}}));
+   expanded:s.id==='delivery'||s.id==='monitor', history:{messages:[],loading:false,exhausted:false}}));
+ // Design fixture: recent user messages and answers share the agent timeline.
+ const historyDemo=state.find(s=>s.id==='monitor');
+ historyDemo.history.show=true;
+ historyDemo.history.messages=[
+   {role:'user',html:'<p>Please add keyboard shortcuts and check that unanswered requests stay available.</p>'},
+   // Prepared syntax-token fixture, matching the shared Rust color payload format.
+   {role:'agent',html:'<p>I can add shortcuts for opening sessions and answering requests. Which scope should I implement first?</p><ol><li>Add a greeting:<pre data-code-language="Rust"><code><span data-code-dark="b48ead" data-code-light="a71d5d">let</span> message = <span data-code-dark="a3be8c" data-code-light="183691">"Hello, monitor!"</span>;\n</code></pre><p>Keep this block aligned with the item text.</p><ol><li>Verify the greeting.</li></ol></li></ol>'},
+   {role:'user',questionReplies:[{question:'Which scope should I implement first?',answer:'Start with session navigation. Keep Enter on answer choices separate from sending.'}],html:'<p>Start with session navigation. Keep Enter on answer choices separate from sending.</p>'}
+ ];
+ const escapeText=text=>String(text).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function recordUserReply(s,text,label='You',questionReplies=[]){
+   s.activities.push(activity('message',{role:'user',questionReplies,html:`<p>${escapeText(text).replace(/\n/g,'<br>')}</p>`}));
+   trimActivities(s);
+ }
  const questionList=[{id:'checks',title:'Which checks should run?',choices:[{label:'Only changed modules',description:''},{label:'The full test suite',description:''}],freeform:true,secret:false},{id:'destination',title:'Where should the results be sent?',choices:[{label:'This chat',description:''},{label:'A pull request',description:''}],freeform:true,secret:false}];
  for(const s of state) {
   if(s.request==='approval')s.request={context:String(context++),body:'Allow running the full test suite before publishing the changes?',command:'cargo test --locked --workspace --all-targets --all-features --no-fail-fast -- --test-threads=1 --nocapture',enabled:true,questions:[],actions:[{id:'allow',label:'Allow once',detail:'',primary:true},{id:'similar',label:'Allow similar',detail:'cargo test',primary:false},{id:'deny',label:'Deny',detail:'',primary:false}]};
@@ -85,11 +109,39 @@ const sessions = [
    if(s.request)s.activities.push(activity('request',{request:s.request,status:'pending'}));
    delete s.html;delete s.message;delete s.progress;delete s.request;
  }
+ // The production footer renders these cached examples unchanged.
+ for(const [index,session] of state.entries()) session.pullRequest={checked_at:Math.floor(Date.now()/1000),loading:false,error:null,local_error:null,pull_request:{base:index%2?'develop':'main',number:128+index,title:['Polish session history and review status','Improve background synchronization','Update documentation'][index%3],url:'https://github.com/example/agent-monitor/pull/'+(128+index),review:['approved','waiting','missing','changes'][index%4],new_comments:index===0,local_changes:index<3,local_diff:[{ahead:3,added:7,removed:2},{ahead:1,added:124,removed:36},{ahead:2,added:0,removed:0}][index]||null}};
+ const interruptTimers=new Map();
  let resetCreditTimer=null,resetCreditRequest=0;
  const resetCreditRows=[{title:'Full reset',expiresAt:Date.parse('2026-11-30T19:47:00Z')/1000},{title:'Full reset',expiresAt:Date.parse('2026-12-02T22:22:00Z')/1000},{title:'Full reset',expiresAt:Date.parse('2026-12-13T18:17:00Z')/1000}];
  let usageResets={generation:0,phase:'idle',availableCount:null,credits:null};
- function snapshot(){return {version:versions.current,versions,theme,animate:preferences.animate,preferences:structuredClone(preferences),applications:[...new Map(state.map(s=>[s.appId,{id:s.appId,name:s.app,icon:s.icon}])).values()],sessions:state.filter(s=>preferences.applications[s.appId]!==false),usage:[{label:'Weekly',remaining,reset:'Nov 11'}],usageResets};}
+ const repositoryEntries=[
+  {id:'worktree:demo-saved',worktree:{available:true,locked:false,local:{dirty:true,ahead:2,added:14,removed:2,binaryFiles:[],error:null}},kind:'resume',title:'Implement task filters',repository:'~/dev/demo/task-board',repositoryName:'Task Board',directory:'~/dev/demo/task-board-filters',branch:'feature/filters',savedSession:{id:'demo-saved',title:'Implement task filters',directory:'~/dev/demo/task-board-filters',branch:'feature/filters',updatedAt:1},pullRequests:[{number:12,title:'Add task filters',url:'https://github.com/example/demo/pull/12',branch:'feature/filters',headRepository:'example/demo',base:'main',draft:false,state:'open',details:{review:'waiting',newComments:true,checkedAt:1,error:null}},{number:9,title:'Earlier filter proposal',url:'https://github.com/example/demo/pull/9',branch:'feature/filters',headRepository:'example/demo',base:'main',draft:false,state:'closed',head:'preview',details:null}],error:null},
+  {id:'worktree:demo-new',worktree:{available:false,locked:false,prunable:'Folder missing',local:null},kind:'worktree',title:'feature/keyboard',repository:'~/dev/demo/task-board',repositoryName:'Task Board',directory:'~/dev/demo/task-board-keyboard',branch:'feature/keyboard',savedSession:null,pullRequests:[{number:14,title:'Keyboard navigation',url:'https://github.com/example/demo/pull/14',branch:'feature/keyboard',headRepository:'example/demo',base:'main',draft:false,state:'merged',head:'preview',details:null}],error:null},
+  {id:'worktree:demo-existing',kind:'worktree',title:'feature/bulk-edit',repository:'~/dev/demo/task-board',repositoryName:'Task Board',directory:'~/dev/demo/task-board-bulk-edit',branch:'feature/bulk-edit',savedSession:null,worktree:{available:true,locked:false,local:{dirty:true,ahead:3,added:7,removed:2,binaryFiles:[],error:null}},pullRequests:[{number:21,title:'Bulk editing for tasks',url:'https://github.com/example/demo/pull/21',branch:'feature/bulk-edit',headRepository:'example/demo',base:'main',draft:false,state:'open',details:{review:'approved',newComments:true,checkedAt:1,error:null}}],error:null},
+  {id:'pull-request:demo-remote',kind:'pull_request',title:'Improve timer persistence',repository:'~/dev/demo/focus-timer',repositoryName:'Focus Timer',directory:null,branch:'feature/persistence',savedSession:null,pullRequests:[{number:18,title:'Improve timer persistence',url:'https://github.com/example/demo/pull/18',branch:'feature/persistence',headRepository:'example/demo',base:'main',draft:true}],error:null}
+ ];
+ const dormantMessages=[
+  {id:'saved-user-1',role:'user',html:'<p>Add task filtering by status and keep the filters in the URL.</p>'},
+  {id:'saved-agent-1',role:'agent',html:'<p>I will add the filter controls, then verify navigation and persistence.</p>'},
+  {id:'saved-user-2',role:'user',html:'<p>Include a keyboard shortcut for clearing the active filter.</p>'},
+  {id:'saved-agent-2',role:'agent',html:'<p>Filtering is implemented. The selected status survives a reload, and Escape clears the filter.</p><pre><code>npm test -- --runInBand</code></pre>'}
+ ];
+ repositoryEntries[0].history={messages:dormantMessages.slice(-1),loading:false,exhausted:false,error:null};
+ function snapshot(){return {repositoryEntries:[...repositoryEntries].sort((a,b)=>{const rank=row=>({resume:0,worktree:1,pull_request:2}[row.kind]??3);const primary=row=>row.pullRequests?.[0]?.number;return rank(a)-rank(b)||(primary(a)==null)-(primary(b)==null)||(primary(b)||0)-(primary(a)||0)||a.title.localeCompare(b.title);}),version:versions.current,versions,theme,animate:preferences.animate,preferences:structuredClone(preferences),applications:[...new Map(state.map(s=>[s.appId,{id:s.appId,name:s.app,icon:s.icon}])).values()],sessions:state.filter(s=>preferences.applications[s.appId]!==false),usage:[{label:'Weekly',remaining,resetsAt:Date.parse('2026-12-03T13:30:00Z')/1000}],usageResets};}
+ const canonicalQuestion=text=>text.replace(/\p{White_Space}+/gu,' ').replace(/^ +| +$/g,'').toLowerCase();
  function publish(){
+   for(const s of state){
+     const entry=pending(s),request=entry?.request;
+     if(request&&!request.phase&&!request.questions?.length&&request.actions?.some(action=>action.id==='allow'&&!action.detail)
+       &&s.autoAllow?.some(rule=>rule.id===canonicalQuestion(request.body))){
+       entry.status='answered';s.status='working';
+       recordUserReply(s,request.body+'\nAllowed once automatically.','',[{question:request.body,answer:'Allowed once automatically.'}]);
+     }
+   }
+   document.body.dataset.theme=theme;
+   const link=new URL(location.href);link.searchParams.set('mode','web');link.searchParams.set('theme',theme);webLink.href=link.href;
+   document.querySelectorAll('.preview-theme button[data-theme]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.theme===theme)));
    const current=snapshot();
    for(const [selector,status] of [['request','request'],['finished','finished'],['working','working']]) {
      const badge=document.querySelector(`.preview-bar .${selector}`),count=current.sessions.filter(s=>s.status===status).length;
@@ -101,16 +153,78 @@ const sessions = [
   if(event.source!==frame.contentWindow||event.data?.channel!=='aam-monitor')return;
   const m=event.data.message,s=state.find(s=>s.id===m.session);
   if(m.type==='ready'){publish();frame.contentWindow.postMessage({channel:'aam-host',visibility:true},'*');}
-  if(m.type==='preview-pin')pin.click();
+  if(m.type==='preview-pin'&&!webMode)pin.click();
   if(m.type==='reset-credits'){
     const request=++resetCreditRequest;clearTimeout(resetCreditTimer);
     usageResets={generation:request,phase:'loading',availableCount:null,credits:null};publish();
     resetCreditTimer=setTimeout(()=>{if(request!==resetCreditRequest)return;usageResets={generation:request,phase:'ready',availableCount:resetCreditRows.length,credits:resetCreditRows};publish();},2600);
   }
 
-  if(m.type==='submit'&&s&&m.context===pending(s)?.request.context){pending(s).status='answered';s.status=m.action==='deny'?'idle':'working';addMessage(s,m.action==='deny'?'<p>Run canceled. Waiting for the next command.</p>':'<p>Response sent. Continuing work.</p>');publish();}
-  if(m.type==='history'&&s){s.history.messages=[{html:'<p>Separated response delivery from state updates. Each request now retains its own identity and offered choices.</p>'}];s.history.exhausted=true;publish();}
-  if(m.type==='message'&&s&&!pending(s)&&['idle','finished'].includes(s.status)) {s.status='working';addMessage(s,'<p>Message received. Continuing with the next phase.</p>');publish();}
+  if(m.type==='interrupt'&&s?.status==='working'&&!pending(s)&&!s.interrupting){
+    s.interrupting=true;publish();
+    interruptTimers.set(s.id,setTimeout(()=>{
+      interruptTimers.delete(s.id);s.interrupting=false;s.interrupted=true;s.status='idle';s.completion=null;
+      for(const action of s.activities.filter(item=>item.type==='action'&&item.current)){action.current=false;action.status='failed';action.updatedAt=new Date().toISOString();}
+      publish();
+    },800));
+  }
+  if(m.type==='refresh_pull_request'&&s&&!s.pullRequest.loading){s.pullRequest.loading=true;publish();setTimeout(()=>{s.pullRequest.loading=false;s.pullRequest.checked_at=Math.floor(Date.now()/1000);publish();},900);}
+  if(m.type==='remove_auto_allow'&&s){s.autoAllow=(s.autoAllow||[]).filter(rule=>rule.id!==m.rule);publish();}
+  if(m.type==='submit'&&s&&m.context===pending(s)?.request.context){
+    if(m.autoAllow&&m.action==='allow'){const question=pending(s).request.body,id=canonicalQuestion(question);s.autoAllow??=[];if(!s.autoAllow.some(rule=>rule.id===id))s.autoAllow.push({id,question});}
+    const activity=pending(s);if(activity.request.phase==='sending')return;
+    const questions=activity.request.questions||[],question=questions.length===1?questions[0]:null;
+    const answer=question&&m.answers?.[question.id]?.[0];
+    activity.request.sendingControl=m.action?`action:${m.action}`:question?.choices.some(choice=>choice.label===answer)?`choice:${question.id}:${answer}`:'submit';
+    activity.request.phase='sending';publish();
+    setTimeout(()=>{
+      if(pending(s)!==activity)return;
+      activity.status='answered';delete activity.request.phase;delete activity.request.sendingControl;
+      if(m.autoAllow&&m.action==='allow'){const question=activity.request.body;recordUserReply(s,question+'\nAllowed once automatically.','',[{question,answer:'Allowed once automatically.'}]);}
+      if(!m.action){
+        const replies=questions.map(question=>({question:question.title,answer:question.secret?'[Private answer]':(m.answers?.[question.id]||[]).join(', ')}));
+        const response=replies.map(reply=>`${reply.question}\n${reply.answer}`).join('\n\n');
+        recordUserReply(s,response||'Answer sent','Your answer',replies);
+      }
+      s.status=m.action==='deny'?'idle':'working';
+      addMessage(s,m.action==='deny'?'<p>Run canceled. Waiting for the next command.</p>':'<p>Response sent. Continuing work.</p>');publish();
+    },2000);
+  }
+  if(m.type==='history'&&!s){
+    const entry=repositoryEntries.find(entry=>entry.id===m.session);
+    if(entry?.savedSession){entry.history={messages:dormantMessages,loading:false,exhausted:true,error:null};publish();}
+  }
+  if(m.type==='history'&&s){
+    // Chronological fixture history: prepend the next five older messages as one page.
+    const previous=[
+      {role:'user',html:'<p>Build a small monitor for my coding sessions.</p>'},
+      {role:'agent',html:'<p>I will start with session discovery and a compact list.</p>'},
+      {role:'user',html:'<p>Keep the interface compact and support keyboard navigation.</p>'},
+      {role:'agent',html:'<p>The session list is ready. I am checking focus and application switching.</p>'},
+      {role:'agent',html:'<p>Session discovery and application switching have been verified.</p>'},
+      {role:'user',html:'<p>Next, add approvals and questions.</p>'},
+      {role:'agent',html:'<p>Starting the implementation plan. First, inspect the current session state and request handlers.</p>'},
+      {role:'user',html:'<p>Make sure a response resolves only its original request.</p>'},
+      {role:'agent',html:'<p>Reviewed the session activity model and identified the changes needed for reliable response delivery.</p>'},
+      {role:'agent',html:'<p>Separated response delivery from state updates. Each request now retains its own identity and offered choices.</p>'},
+      {role:'user',html:'<p>Please verify the history controls before continuing.</p>'},
+      {role:'agent',html:'<p>History controls are ready. Earlier messages remain in chronological order.</p>'}
+    ];
+    const count=Math.max(1,Math.min(5,m.count||5)),end=Math.max(0,previous.length-(s.history.loadedMessages||0));
+    const batch=previous.slice(Math.max(0,end-count),end).map((message,index)=>({...message,id:`fixture-history:${Math.max(0,end-count)+index}`}));
+    if(batch.length){s.history.messages.unshift(...batch);s.history.loadedMessages=(s.history.loadedMessages||0)+batch.length;}
+    s.history.show=true;s.history.exhausted=end<=count;publish();
+  }
+  if(m.type==='latest'&&s){s.history.messages=[];s.history.show=false;s.history.loadedMessages=0;s.history.exhausted=false;publish();}
+  if(m.type==='message'&&s&&!s.sending&&!pending(s)&&['idle','finished'].includes(s.status)) {
+    s.sending=true;publish();
+    setTimeout(()=>{
+      s.sending=false;s.interrupted=false;s.status='working';
+      recordUserReply(s,m.text);
+      frame.contentWindow.postMessage({channel:'aam-host',messageResult:{session:s.id,text:m.text,sent:true}},'*');
+      addMessage(s,'<p>Message received. Continuing with the next phase.</p>');publish();
+    },2000);
+  }
   if(m.type==='seen'&&s?.status==='finished'){s.status='idle';publish();}
   if(m.type==='copy')navigator.clipboard?.writeText(m.text).catch(()=>{});
   if(m.type==='preferences'){preferences=m.preferences;publish();}
@@ -130,7 +244,7 @@ const sessions = [
  const updates=document.getElementById('preview-live-updates');
  function simulateUpdate(){
    updateTick++;
-   const session=state.find(s=>s.status==='working'&&!pending(s)&&preferences.applications[s.appId]!==false);
+   const session=state.find(s=>s.status==='working'&&!s.interrupting&&!pending(s)&&preferences.applications[s.appId]!==false);
    if(session){
      const action=session.activities.findLast(a=>a.type==='action'&&a.current);
      if(action){action.text=`Running checks · ${updateTick} completed`;action.updatedAt=new Date().toISOString();}
@@ -153,9 +267,10 @@ const sessions = [
  }
  updates.addEventListener('change',syncUpdates);
  document.addEventListener('visibilitychange',syncUpdates);
- window.addEventListener('pagehide',()=>{clearInterval(updateTimer);updateTimer=null;clearTimeout(resetCreditTimer);});
+ window.addEventListener('pagehide',()=>{clearInterval(updateTimer);updateTimer=null;clearTimeout(resetCreditTimer);for(const timer of interruptTimers.values())clearTimeout(timer);interruptTimers.clear();});
  window.addEventListener('pageshow',syncUpdates);
  document.querySelectorAll('.preview-theme button[data-theme]').forEach(button=>button.addEventListener('click',()=>{theme=button.dataset.theme;document.body.dataset.theme=theme;document.querySelectorAll('.preview-theme button[data-theme]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));publish();}));
  document.getElementById('preview-update').addEventListener('change',event=>{versions.available=event.currentTarget.checked?newerRelease:null;versions.checked_at=Math.floor(Date.now()/1000);publish();});
  document.getElementById('show-monitor').addEventListener('click',showWindow);
+ if(webMode&&!previewParams.has('theme'))matchMedia('(prefers-color-scheme: light)').addEventListener('change',event=>{theme=event.matches?'light':'dark';publish();});
 })();

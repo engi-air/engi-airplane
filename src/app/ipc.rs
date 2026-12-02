@@ -158,7 +158,7 @@ pub fn request(request: &Request) -> Result<Value> {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()?;
-            anyhow::ensure!(status.success(), "Could not start AI Agent Monitor");
+            anyhow::ensure!(status.success(), "Could not start Engi Airplane");
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 match connect(&path) {
@@ -168,7 +168,7 @@ pub fn request(request: &Request) -> Result<Value> {
                     }
                     Err(error) => {
                         return Err(error).context(
-                            "AI Agent Monitor did not start; open the installed app first",
+                            "Engi Airplane did not start; open the installed app first",
                         );
                     }
                 }
@@ -342,7 +342,7 @@ async fn handle_request(
             let state = monitor.snapshot();
             let telegram = crate::actors::human::telegram::diagnostics(&state.telegram);
             Ok(
-                json!({"monitor":{"pid":std::process::id(),"version":state.versions.current,"versions":state.versions},"telegram":telegram,"sessions":state.sessions.iter().map(|s|json!({"agent":s.agent,"id":s.id,"title":s.title,"cwd":s.cwd,"workspace":s.workspace,"gitBranch":s.git_branch,"model":s.model,"modelDisplayName":s.model_display_name,"reasoningEffort":s.reasoning_effort,"modelLabel":s.model_label(),"client":s.client.label(),"status":s.activity.label(),"activities":s.activities.iter().map(activity_json).collect::<Vec<_>>(),"connection":{"live":s.authoritative(),"canSendMessage":s.can_send_message()},"progress":s.progress(),"workCaption":s.work_caption(),"lastMessage":s.last_message(),"updatedAt":s.updated_at,"approval":s.approval().map(|a|json!({"id":a.id,"body":a.body,"expiresAt":a.expires,"canAllow":a.can_allow}))})).collect::<Vec<_>>()}),
+                json!({"monitor":{"pid":std::process::id(),"version":state.versions.current,"versions":state.versions},"telegram":telegram,"sessions":state.sessions.iter().map(|s|json!({"agent":s.agent,"id":s.id,"title":s.title,"cwd":s.cwd,"workspace":s.workspace,"gitBranch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model,"modelDisplayName":s.model_display_name,"reasoningEffort":s.reasoning_effort,"modelLabel":s.model_label(),"client":s.client.label(),"status":s.activity.label(),"activities":s.activities.iter().map(activity_json).collect::<Vec<_>>(),"connection":{"live":s.authoritative(),"canSendMessage":s.can_send_message()},"progress":s.progress(),"workCaption":s.work_caption(),"lastMessage":s.last_message(),"updatedAt":s.updated_at,"approval":s.approval().map(|a|json!({"id":a.id,"body":a.body,"expiresAt":a.expires,"canAllow":a.can_allow}))})).collect::<Vec<_>>()}),
             )
         }
         Request::Test {
@@ -362,7 +362,7 @@ async fn handle_request(
             let title = if event["session_id"].is_string() {
                 core::chat_title(&event, &core::codex_home())
             } else {
-                "AI Agent Monitor · Test".into()
+                "Engi Airplane · Test".into()
             };
             let content = core::Notification {
                 title,

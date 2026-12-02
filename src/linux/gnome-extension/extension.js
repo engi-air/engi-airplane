@@ -12,7 +12,7 @@ import {editorWindowIndex} from './activation.js';
 
 export default class MonitorPanel extends Extension {
     enable() {
-        this._button = new PanelMenu.Button(0.5, 'AI Agent Monitor', true);
+        this._button = new PanelMenu.Button(0.5, 'Engi Airplane', true);
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
         this._art = new St.Widget({layout_manager: new Clutter.BinLayout(), width: 22, height: 22, y_align: Clutter.ActorAlign.CENTER});
         this._baseIcon = this._icon('ai-agent-monitor-symbolic.svg');
@@ -97,7 +97,7 @@ export default class MonitorPanel extends Extension {
                     this._createProxy(connection, owner, cancellable);
                 } catch (error) {
                     if (!cancellable.is_cancelled())
-                        console.error(`AI Agent Monitor: ${error.message}`);
+                        console.error(`Engi Airplane: ${error.message}`);
                 }
             });
     }
@@ -137,7 +137,7 @@ export default class MonitorPanel extends Extension {
                     }
                 } catch (error) {
                     if (!cancellable.is_cancelled())
-                        console.error(`AI Agent Monitor: ${error.message}`);
+                        console.error(`Engi Airplane: ${error.message}`);
                 }
             });
     }
@@ -203,7 +203,7 @@ export default class MonitorPanel extends Extension {
             this._button.add_style_pseudo_class('checked');
         else
             this._button.remove_style_pseudo_class('checked');
-        this._button.set_accessible_name(`AI Agent Monitor, ${count('Working')} working, ${count('Finished')} finished, ${count('Pending')} requests`);
+        this._button.set_accessible_name(`Engi Airplane, ${count('Working')} working, ${count('Finished')} finished, ${count('Pending')} requests`);
         this._animateEyes(false);
         const shortcut = this._proxy?.get_cached_property('Shortcut')?.deep_unpack() ?? '';
         if (shortcut !== this._shortcut) {
@@ -233,7 +233,7 @@ export default class MonitorPanel extends Extension {
     }
 
     _isPanel(window) {
-        return window && window.get_pid() === this._pid && window.get_title() === 'AI Agent Monitor';
+        return window && window.get_pid() === this._pid && window.get_title() === 'Engi Airplane';
     }
 
     _toggle() {
@@ -249,7 +249,7 @@ export default class MonitorPanel extends Extension {
                     }
                 } catch (error) {
                     if (!this._cancellable?.is_cancelled())
-                        console.error(`AI Agent Monitor: ${error.message}`);
+                        console.error(`Engi Airplane: ${error.message}`);
                 }
             });
     }

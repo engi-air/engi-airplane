@@ -95,7 +95,11 @@ async fn setup() -> (
         ..Default::default()
     };
     let (published, state) = tokio::sync::watch::channel(Arc::new(state));
-    let monitor = monitor::Handle { tx, state };
+    let monitor = monitor::Handle {
+        updates: None,
+        tx,
+        state,
+    };
     let controller = Controller::new(monitor);
     let report = controller
         .control(Control::Start {
@@ -604,8 +608,8 @@ async fn real_browser_pairs_and_submits_over_http() {
     published.send_replace(Arc::new(initial));
     let report = controller.control(Control::Pair).await.unwrap();
     let link = report["pairingLinks"][0].as_str().unwrap().to_owned();
-    let browser = tokio::task::spawn_blocking(move || {
-        std::process::Command::new("/usr/bin/swift")
+    let mut browser = tokio::task::spawn_blocking(move || {
+        let output = std::process::Command::new("/usr/bin/swift")
             .arg(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/scripts/check-web-frontend.swift"
@@ -613,8 +617,20 @@ async fn real_browser_pairs_and_submits_over_http() {
             .env("AAM_WEB_TEST_URL", link)
             .env("AAM_WEB_TEST_DIAGNOSTICS", "1")
             .output()
-            .unwrap()
+            .unwrap();
+        if !output.status.success() {
+            eprintln!(
+                "WebKit check failed: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        output
     });
+    let command = tokio::time::timeout(Duration::from_secs(15), rx.recv())
+        .await
+        .unwrap();
+    assert!(matches!(command,Some(Command::ActivateApplication(id)) if id=="codex:web-test"));
     let command = tokio::time::timeout(Duration::from_secs(15), rx.recv())
         .await
         .unwrap();
@@ -660,15 +676,17 @@ async fn real_browser_pairs_and_submits_over_http() {
     let command = tokio::time::timeout(Duration::from_secs(10), rx.recv())
         .await
         .unwrap();
-    let Some(Command::History {
+    let Some(Command::ConversationHistory {
         key,
-        cursor,
+        anchor,
+        count,
         generation,
     }) = command
     else {
         panic!("expected WebSocket history request");
     };
-    assert!(cursor.is_none());
+    assert!(anchor.is_some());
+    assert_eq!(count, 5);
     assert!(matches!(key.client, HistoryClient::Web(_)));
     let mut next = (**published.borrow()).clone();
     next.revision += 1;
@@ -676,6 +694,8 @@ async fn real_browser_pairs_and_submits_over_http() {
         key,
         Arc::new(monitor::History {
             messages: vec![crate::domain::history::Message {
+                question_replies: vec![],
+                role: crate::domain::session_activity::MessageRole::Agent,
                 cursor: "earlier".into(),
                 text: "Earlier over WebSocket".into(),
                 images: vec![],
@@ -697,10 +717,17 @@ async fn real_browser_pairs_and_submits_over_http() {
     next.sessions[0].set_interaction(Interaction::default());
     published.send_replace(Arc::new(next));
     for sent in [false, true] {
-        let command = tokio::time::timeout(Duration::from_secs(10), rx.recv())
-            .await
-            .unwrap();
-        let Some(Command::SendMessage { id, session, text }) = command else {
+        let command = tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs(10), rx.recv()) => result.unwrap(),
+            output = &mut browser => {
+                let output = output.unwrap();
+                panic!("Browser exited before sending its message: {} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            }
+        };
+        let Some(Command::SendMessage {
+            id, session, text, ..
+        }) = command
+        else {
             panic!("expected real browser message delivery");
         };
         assert_eq!(session, "codex:web-test");
@@ -726,6 +753,9 @@ async fn real_browser_pairs_and_submits_over_http() {
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        matches!(rx.try_recv(), Ok(Command::ResetHistory { key }) if key.session == "codex:web-test" && matches!(key.client, HistoryClient::Web(_)))
     );
     assert!(
         rx.try_recv().is_err(),
@@ -1158,12 +1188,16 @@ async fn websocket_history_uses_the_device_cursor_and_replies_without_advancing_
     assert_eq!(reply["id"], request["id"]);
     assert_eq!(reply["accepted"], true);
     assert!(reply.get("revision").is_none());
-    let Some(Command::History { key, cursor, .. }) = rx.recv().await else {
+    let Some(Command::ConversationHistory {
+        key, anchor, count, ..
+    }) = rx.recv().await
+    else {
         panic!("history command missing");
     };
     assert_eq!(key.session, "codex:web-test");
     assert!(matches!(key.client, HistoryClient::Web(_)));
-    assert!(cursor.is_none());
+    assert!(anchor.is_none());
+    assert_eq!(count, 5);
     send_raw_text(&mut socket, &request.to_string(), false).await;
     let (_, _, body) = read_raw_frame(&mut socket).await;
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), reply);
@@ -1185,16 +1219,16 @@ async fn websocket_history_uses_the_device_cursor_and_replies_without_advancing_
     older["id"] = "22222222222222222222222222222222".into();
     send_raw_text(&mut socket, &older.to_string(), false).await;
     read_raw_frame(&mut socket).await;
-    let Some(Command::History {
+    let Some(Command::ConversationHistory {
         key: received,
-        cursor,
+        count,
         ..
     }) = rx.recv().await
     else {
         panic!("second history command missing");
     };
     assert_eq!(received, key);
-    assert_eq!(cursor.as_deref(), Some("older-cursor"));
+    assert_eq!(count, 5);
     let mut unavailable = older;
     unavailable["id"] = "33333333333333333333333333333333".into();
     unavailable["session"] = "codex:missing".into();
@@ -1222,6 +1256,32 @@ async fn websocket_history_uses_the_device_cursor_and_replies_without_advancing_
             .unwrap()
             .contains("No history page")
     );
+    assert!(rx.try_recv().is_err());
+    let response = http(
+        address,
+        "POST",
+        "/api/command",
+        Some(&cookie),
+        Some(&format!("http://{address}")),
+        None,
+        Some(json!({"type":"latest","session":"codex:web-test"})),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    assert!(
+        matches!(rx.recv().await, Some(Command::ResetHistory { key: received }) if received == key)
+    );
+    let response = http(
+        address,
+        "POST",
+        "/api/command",
+        Some(&cookie),
+        Some(&format!("http://{address}")),
+        None,
+        Some(json!({"type":"latest","session":"codex:missing"})),
+    )
+    .await;
+    assert_ne!(response.status, 200);
     assert!(rx.try_recv().is_err());
     controller.control(Control::Stop).await.unwrap();
 }
@@ -1343,7 +1403,14 @@ async fn unconfigured_ngrok_discovery_does_not_rotate_an_existing_local_pairing_
     let (tx, _rx) = tokio::sync::mpsc::channel(16);
     let (_published, state) = tokio::sync::watch::channel(Arc::new(monitor::State::default()));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let (context, server) = start_server(listener, monitor::Handle { tx, state });
+    let (context, server) = start_server(
+        listener,
+        monitor::Handle {
+            updates: None,
+            tx,
+            state,
+        },
+    );
     let token = context.auth.lock().unwrap().pair_token();
     context.retire_remote(
         None,
@@ -1362,4 +1429,578 @@ async fn unconfigured_ngrok_discovery_does_not_rotate_an_existing_local_pairing_
             .is_ok()
     );
     server.abort();
+}
+
+#[tokio::test]
+async fn dev_assets_reload_versions_over_the_existing_authenticated_websocket() {
+    let (controller, address, cookie, _token, _commands, _published) = setup().await;
+    let (mut socket, _) = raw_websocket(address, &cookie, false).await;
+    let (_, _, frame) = read_raw_frame(&mut socket).await;
+    let first: Value = serde_json::from_slice(&frame).unwrap();
+    let bundled_version = first["assetsVersion"].as_str().unwrap().to_owned();
+    let root = tempfile::tempdir().unwrap();
+    assets::write_fixture(root.path());
+    let configured = controller
+        .control(Control::Dev {
+            directory: Some(root.path().into()),
+            off: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(configured["assets"]["mode"], "repository");
+    assert_eq!(configured["devices"].as_array().unwrap().len(), 1);
+    let (_, _, frame) = tokio::time::timeout(Duration::from_secs(3), read_raw_frame(&mut socket))
+        .await
+        .unwrap();
+    let version: Value = serde_json::from_slice(&frame).unwrap();
+    assert_eq!(version["type"], "assets");
+    assert_ne!(version["version"], bundled_version);
+    assert_eq!(version["version"], configured["assets"]["version"]);
+    let page = http(address, "GET", "/", None, None, None, None).await;
+    let page = String::from_utf8(page.body).unwrap();
+    assert!(page.contains(configured["assets"]["version"].as_str().unwrap()));
+    assert!(!page.contains(&root.path().to_string_lossy().to_string()));
+    std::fs::write(root.path().join("monitor.css"), "/* hot reload fixture */").unwrap();
+    let (_, _, frame) = tokio::time::timeout(Duration::from_secs(3), read_raw_frame(&mut socket))
+        .await
+        .unwrap();
+    let changed: Value = serde_json::from_slice(&frame).unwrap();
+    assert_eq!(changed["type"], "assets");
+    assert_ne!(changed["version"], version["version"]);
+    let css = http(address, "GET", "/monitor.css?v=old", None, None, None, None).await;
+    assert_eq!(css.body, b"/* hot reload fixture */");
+    assert!(css.headers.to_lowercase().contains("no-store"));
+    assert_ne!(
+        http(address, "GET", "/server/auth.rs", None, None, None, None)
+            .await
+            .status,
+        200
+    );
+    let (mut second, _) = raw_websocket(address, &cookie, false).await;
+    let (_, _, frame) = read_raw_frame(&mut second).await;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&frame).unwrap()["assetsVersion"],
+        changed["version"]
+    );
+    let report = controller
+        .control(Control::Dev {
+            directory: None,
+            off: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(report["assets"]["mode"], "bundled");
+    let (_, _, frame) = read_raw_frame(&mut socket).await;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&frame).unwrap()["version"],
+        bundled_version
+    );
+    assert_eq!(
+        http(
+            address,
+            "GET",
+            "/api/snapshot",
+            Some(&cookie),
+            None,
+            None,
+            None
+        )
+        .await
+        .status,
+        200
+    );
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires the local macOS WebKit runtime"]
+async fn real_browser_dev_assets_refresh_without_losing_pairing() {
+    let (controller, _address, _cookie, _token, _commands, _published) = setup().await;
+    let root = tempfile::tempdir().unwrap();
+    let web = root.path().join("frontend");
+    assets::write_fixture(&web);
+    controller
+        .control(Control::Dev {
+            directory: Some(web.clone()),
+            off: false,
+        })
+        .await
+        .unwrap();
+    let report = controller.control(Control::Pair).await.unwrap();
+    let link = report["pairingLinks"][0].as_str().unwrap().to_owned();
+    let ready = root.path().join("ready");
+    let mut browser = tokio::task::spawn_blocking({
+        let ready = ready.clone();
+        move || {
+            std::process::Command::new("/usr/bin/swift")
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/scripts/check-web-dev-reload.swift"
+                ))
+                .env("AAM_WEB_TEST_URL", link)
+                .env("AAM_WEB_READY_FILE", ready)
+                .output()
+                .unwrap()
+        }
+    });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !ready.is_file() {
+            tokio::select! {
+                result = &mut browser => { let output = result.unwrap(); panic!("Browser exited: {} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)); },
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+            }
+        }
+    }).await.unwrap();
+    let devices = controller.control(Control::Status).await.unwrap()["devices"]
+        .as_array()
+        .unwrap()
+        .len();
+    let path = web.join("monitor.css");
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str("\nbody { --aam-dev-reload-test: refreshed; }\n");
+    std::fs::write(path, text).unwrap();
+    let output = browser.await.unwrap();
+    assert!(
+        output.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        controller.control(Control::Status).await.unwrap()["devices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        devices
+    );
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn interrupt_is_authenticated_and_revalidates_the_current_session() {
+    let (controller, address, cookie, _token, mut commands, published) = setup().await;
+    let origin = format!("http://{address}");
+    let request = json!({"type":"interrupt","session":"codex:web-test"});
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            None,
+            Some(&origin),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        401
+    );
+    // A waiting request is not a working turn that this control can interrupt.
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        409
+    );
+    assert!(commands.try_recv().is_err());
+    let mut state = (**published.borrow()).clone();
+    state.sessions[0].set_approval(None);
+    state.sessions[0].set_interaction(Interaction::default());
+    state.sessions[0].activity = Activity::Working;
+    published.send_replace(Arc::new(state));
+    let snapshot = http(
+        address,
+        "GET",
+        "/api/snapshot",
+        Some(&cookie),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&snapshot.body).unwrap()["sessions"][0]["canInterrupt"],
+        true
+    );
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        200
+    );
+    assert!(
+        matches!(commands.recv().await,Some(Command::Interrupt {session}) if session=="codex:web-test")
+    );
+    let mut state = (**published.borrow()).clone();
+    state.sessions[0].connection = ConnectionState::Disconnected;
+    published.send_replace(Arc::new(state));
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request)
+        )
+        .await
+        .status,
+        409
+    );
+    assert!(commands.try_recv().is_err());
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn auto_allow_consent_and_removal_keep_authenticated_request_validation() {
+    let (controller, address, cookie, _token, mut rx, _published) = setup().await;
+    let origin = format!("http://{address}");
+    let session = fixture();
+    let key = session.key();
+    let context = projection::request_context(&session).unwrap();
+    for ticket in ["stale", context.as_str()] {
+        let response=http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,Some(json!({"type":"submit","session":key,"context":ticket,"action":"allow","autoAllow":true}))).await;
+        if ticket == "stale" {
+            assert_eq!(response.status, 409);
+            assert!(rx.try_recv().is_err());
+        } else {
+            assert_eq!(response.status, 200);
+            assert!(
+                matches!(rx.recv().await,Some(Command::RememberAutoAllow{session}) if session.key()==key)
+            );
+        }
+    }
+    let response = http(
+        address,
+        "POST",
+        "/api/command",
+        Some(&cookie),
+        Some(&origin),
+        None,
+        Some(json!({"type":"remove_auto_allow","session":key,"rule":"allow?"})),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    assert!(
+        matches!(rx.recv().await,Some(Command::RemoveAutoAllow{session,rule}) if session==key&&rule=="allow?")
+    );
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn browser_settings_require_pairing_and_route_only_validated_commands() {
+    let (controller, address, cookie, _, mut commands, published) = setup().await;
+    let origin = format!("http://{address}");
+    let request = json!({"type":"settings","setting":{"action":"animation","enabled":false}});
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            None,
+            Some(&origin),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        401
+    );
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some("https://other.invalid"),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        403
+    );
+    assert!(commands.try_recv().is_err());
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request)
+        )
+        .await
+        .status,
+        200
+    );
+    #[cfg(target_os = "macos")]
+    assert!(matches!(
+        commands.recv().await,
+        Some(Command::Platform(
+            crate::macos::bridge::PlatformCommand::Animation(false)
+        ))
+    ));
+    #[cfg(target_os = "linux")]
+    assert!(matches!(
+        commands.recv().await,
+        Some(Command::SetAnimation(false))
+    ));
+    let invalid = json!({"type":"settings","setting":{"action":"application","id":"unknown","enabled":false}});
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(invalid)
+        )
+        .await
+        .status,
+        409
+    );
+    assert!(commands.try_recv().is_err());
+    let mut state = (**published.borrow()).clone();
+    state
+        .preferences
+        .applications
+        .observe(state.sessions.iter().map(|session| session.client));
+    let app = state.preferences.applications.list()[0].id.clone();
+    published.send_replace(Arc::new(state));
+    let snapshot = http(
+        address,
+        "GET",
+        "/api/snapshot",
+        Some(&cookie),
+        None,
+        None,
+        None,
+    )
+    .await;
+    let data: Value = serde_json::from_slice(&snapshot.body).unwrap();
+    assert!(data["settings"]["applications"].as_array().is_some());
+    assert!(data["settings"]["telegram"].get("token").is_none());
+    let request =
+        json!({"type":"settings","setting":{"action":"application","id":app,"enabled":false}});
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request)
+        )
+        .await
+        .status,
+        200
+    );
+    assert!(
+        matches!(commands.recv().await,Some(Command::SetApplicationEnabled{id,enabled:false}) if id==app)
+    );
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn worktree_operations_require_pairing_exact_origin_and_typed_confirmation() {
+    let (controller, address, cookie, _, mut commands, _) = setup().await;
+    let origin = format!("http://{address}");
+    let request = json!({"type":"repository-action","request":{"action":"confirm","id":"untrusted","option":"branch","message":""}});
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            None,
+            Some(&origin),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        401
+    );
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some("https://other.invalid"),
+            None,
+            Some(request.clone())
+        )
+        .await
+        .status,
+        403
+    );
+    assert!(commands.try_recv().is_err());
+    assert_eq!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(request)
+        )
+        .await
+        .status,
+        200
+    );
+    assert!(
+        matches!(commands.recv().await,Some(Command::RepositoryAction(crate::domain::repository_action::Request::Confirm{id,..})) if id=="untrusted")
+    );
+    let forged = json!({"type":"repository-action","request":{"action":"confirm","id":"untrusted","option":"branch","path":"/"}});
+    assert_ne!(
+        http(
+            address,
+            "POST",
+            "/api/command",
+            Some(&cookie),
+            Some(&origin),
+            None,
+            Some(forged)
+        )
+        .await
+        .status,
+        200
+    );
+    assert!(commands.try_recv().is_err());
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn explicit_reload_reaches_browsers_even_when_asset_bytes_are_unchanged() {
+    let (controller, address, cookie, _token, mut commands, published) = setup().await;
+    let (mut socket, _) = raw_websocket(address, &cookie, false).await;
+    let (_, _, initial) = read_raw_frame(&mut socket).await;
+    let version = serde_json::from_slice::<Value>(&initial).unwrap()["assetsVersion"].clone();
+    assert_eq!(
+        controller.control(Control::Reload).await.unwrap()["accepted"],
+        true
+    );
+    let command = commands.recv().await.unwrap();
+    assert!(matches!(
+        command,
+        Command::FrontendAssetsChanged { force: true, .. }
+    ));
+    // Isolated server fixtures have no monitor actor. Simulate its publication;
+    // the monitor's generation semantics are tested separately.
+    let mut state = (**published.borrow()).clone();
+    state.frontend_reload += 1;
+    state.revision += 1;
+    published.send_replace(Arc::new(state));
+    // Re-validating unchanged assets can notify the asset watch before the
+    // monitor publishes the forced reload. Browsers ignore that equal hash.
+    let packet = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let (_, _, frame) = read_raw_frame(&mut socket).await;
+            let packet: Value = serde_json::from_slice(&frame).unwrap();
+            if packet["type"] == "assets" {
+                assert_eq!(packet["version"], version);
+                continue;
+            }
+            break packet;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(packet["type"], "reload");
+    assert_eq!(packet["protocol"], 1);
+    assert_eq!(packet["generation"], 1);
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn explicit_reload_does_not_need_web_access_enabled() {
+    let (tx, mut commands) = tokio::sync::mpsc::channel(4);
+    let (_published, state) = tokio::sync::watch::channel(Arc::new(monitor::State::default()));
+    let controller = Controller::new(monitor::Handle {
+        tx,
+        state,
+        updates: None,
+    });
+    assert_eq!(
+        controller.control(Control::Reload).await.unwrap()["accepted"],
+        true
+    );
+    assert!(matches!(
+        commands.recv().await,
+        Some(Command::ReloadFrontend)
+    ));
+    assert_eq!(
+        controller.control(Control::Status).await.unwrap()["running"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn pasted_images_over_the_old_text_body_limit_reach_the_monitor() {
+    use base64::Engine;
+    let (controller, address, cookie, _token, mut commands, published) = setup().await;
+    let mut state = (**published.borrow()).clone();
+    state.sessions[0].activity = Activity::Idle;
+    state.sessions[0].set_approval(None);
+    published.send_replace(Arc::new(state));
+    let mut bytes = vec![0u8; 70 * 1024];
+    bytes[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+    let image = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    );
+    let expected = image.clone();
+    let origin = format!("http://{address}");
+    let request = tokio::spawn(async move {
+        http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,Some(json!({"type":"message","id":"0123456789abcdef0123456789abcdef","session":"codex:web-test","text":"","images":[image]}))).await
+    });
+    let command = tokio::time::timeout(Duration::from_secs(2), commands.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let Command::SendMessage {
+        id,
+        session,
+        text,
+        images,
+    } = command
+    else {
+        panic!("Expected image input");
+    };
+    assert!(text.is_empty());
+    assert_eq!(images, vec![expected]);
+    let mut state = (**published.borrow()).clone();
+    state.revision += 1;
+    state.message_sends.insert(
+        id,
+        monitor::MessageSend {
+            session,
+            status: monitor::MessageStatus::Sent,
+        },
+    );
+    published.send_replace(Arc::new(state));
+    assert_eq!(request.await.unwrap().status, 200);
+    controller.control(Control::Stop).await.unwrap();
 }

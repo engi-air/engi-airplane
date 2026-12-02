@@ -1,6 +1,44 @@
 use super::*;
 pub enum Command {
+    ReloadFrontend,
+    FrontendAssetsChanged {
+        version: String,
+        force: bool,
+    },
+    RepositoryAction(crate::domain::repository_action::Request),
+    Repository {
+        path: String,
+        add: bool,
+    },
+    RefreshPullRequest {
+        session: String,
+    },
+    ReadPullRequestDetails { session: String, force: bool, client: HistoryClient },
+    ReadSentMessages {
+        session: String,
+        client: HistoryClient,
+        before: Option<String>,
+        reply: tokio::sync::oneshot::Sender<Result<crate::domain::history::InputPage, String>>,
+    },
+    ChatPageObserved {
+        source: String,
+        token: u64,
+        page: crate::domain::history::Page,
+    },
     ReadUsageResets,
+    ObserveChats {
+        client: HistoryClient,
+        sessions: Vec<String>,
+    },
+    ConversationHistory {
+        key: HistoryKey,
+        generation: u64,
+        anchor: Option<String>,
+        count: usize,
+    },
+    ResetHistory {
+        key: HistoryKey,
+    },
     ForgetHistory {
         client: HistoryClient,
     },
@@ -26,7 +64,22 @@ pub enum Command {
         session: Box<Session>,
         response: Response,
     },
+    RememberAutoAllow {
+        session: Box<Session>,
+    },
+    RemoveAutoAllow {
+        session: String,
+        rule: String,
+    },
+    Interrupt {
+        session: String,
+    },
+    Interrupted {
+        session: String,
+        result: Result<(), String>,
+    },
     SendMessage {
+        images: Vec<String>,
         id: String,
         session: String,
         text: String,
@@ -55,6 +108,7 @@ pub enum Command {
     Refresh,
     ShowWindow,
     Open(String),
+    ActivateApplication(String),
     History {
         key: HistoryKey,
         cursor: Option<String>,
@@ -64,6 +118,11 @@ pub enum Command {
         key: HistoryKey,
         generation: u64,
         result: Result<Option<crate::agents::history::Message>, String>,
+    },
+    HistoryPageObserved {
+        key: HistoryKey,
+        generation: u64,
+        page: crate::domain::history::Page,
     },
     Telegram(crate::actors::human::telegram::Event),
     TelegramObserved(crate::actors::human::telegram::Status),
@@ -78,9 +137,20 @@ pub enum Command {
     Shutdown,
 }
 pub(crate) enum AgentCommand {
+    ChatPage {
+        session: Box<Session>,
+        source: String,
+        token: u64,
+        cursor: Option<String>,
+        stop_at: Option<String>,
+    },
+    Interrupt {
+        session: Box<Session>,
+    },
     Refresh,
     LiveRefresh,
     SendMessage {
+        images: Vec<String>,
         id: String,
         session: Box<Session>,
         text: String,
@@ -89,10 +159,5 @@ pub(crate) enum AgentCommand {
         session: Box<Session>,
         response: Response,
     },
-    History {
-        key: HistoryKey,
-        session: Box<Session>,
-        cursor: Option<String>,
-        generation: u64,
-    },
+
 }

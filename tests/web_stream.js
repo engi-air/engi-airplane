@@ -55,8 +55,17 @@ test('opaque entity keys cannot pollute object prototypes',()=>{
 
 test('remote host resyncs safely and sends history through WebSocket without HTTP or replay',async()=>{
  const renders=[],sockets=[],timers=new Map(),httpCalls=[];let nextTimer=0,dispatch;
- const element=()=>({hidden:true,append(){},setAttribute(){}});
- const browser={URLSearchParams,crypto:require('node:crypto').webcrypto,window:{addEventListener(){}},document:{body:{append(){}},createElement:element,querySelector:element,addEventListener(){}},
+ const element = () => ({
+  hidden: true,
+  style: {setProperty() {}},
+  append() {},
+  setAttribute() {},
+  addEventListener() {},
+  focus() {},
+  showModal() { this.open = true; },
+  close() { this.open = false; },
+ });
+ const browser={URLSearchParams,AbortController,crypto:require('node:crypto').webcrypto,window:{addEventListener(){}},document:{documentElement:element(),body:{append(){}},createElement:element,querySelector:element,addEventListener(){}},
   location:{protocol:'http:',host:'localhost:8765',hash:'',pathname:'/',search:''},history:{replaceState(){}},
   matchMedia:()=>({matches:false,addEventListener(){}}),
   fetch:async path=>{httpCalls.push(path);return {ok:true,status:200,json:async()=>new Stream().receive(initial())};},
@@ -105,10 +114,10 @@ test('remote host resyncs safely and sends history through WebSocket without HTT
 async function diagnosticBrowser() {
  const ids=new Map(),renders=[],sockets=[],httpCalls=[],intervals=new Map();let serial=0,dispatch;
  function element(){
-  let id='';const node={hidden:false,textContent:'',children:[],value:'',offsetHeight:110,style:{setProperty(){}},classList:{add(){}},setAttribute(){},append(...nodes){this.children.push(...nodes);},prepend(...nodes){this.children.unshift(...nodes);}};
+  let id='';const node={hidden:false,textContent:'',children:[],value:'',offsetHeight:110,style:{setProperty(){}},addEventListener(){},focus(){},showModal(){this.open=true;},close(){this.open=false;},classList:{add(){}},setAttribute(){},append(...nodes){this.children.push(...nodes);},prepend(...nodes){this.children.unshift(...nodes);}};
   Object.defineProperty(node,'id',{get:()=>id,set:value=>{id=value;ids.set(value,node);}});return node;
  }
- const browser={URLSearchParams,crypto:require('node:crypto').webcrypto,window:{addEventListener(){}},
+ const browser={URLSearchParams,AbortController,crypto:require('node:crypto').webcrypto,window:{addEventListener(){}},
   document:{hidden:false,body:element(),documentElement:element(),createElement:element,getElementById:element,querySelector:element,addEventListener(){}},
   location:{protocol:'http:',host:'localhost:8765',hash:'',pathname:'/',search:'?diagnostics=1'},history:{replaceState(){}},
   matchMedia:()=>({matches:false,addEventListener(){}}),ResizeObserver:class{observe(){}},

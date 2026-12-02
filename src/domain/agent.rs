@@ -21,7 +21,9 @@ impl Agent {
     }
     pub fn next_step(self) -> &'static str {
         match self {
-            Self::Codex => "Direct local connection.",
+            Self::Codex => {
+                "CLI and older clients connect automatically. Newer VS Code extensions require one-time bridge setup; see the README."
+            }
             Self::Claude => "Restart Claude Code to activate.",
             Self::Cline => {
                 "Turn on Enable Hooks in Cline, then reopen or resume a task. Approvals stay in Cline."

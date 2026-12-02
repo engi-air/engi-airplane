@@ -66,3 +66,32 @@ Sources: `src/web/settings.js` `AAMSettings.mount`; `monitor.js` settings routin
 ## Live HTTP host revision — 2026-11-13
 
 The shared renderer now also has a production HTTP host, separate from the iframe fixture host. `remote.js` pairs by one-time fragment token, uses an HttpOnly session cookie, receives an initial keyed snapshot and revisioned diffs over WebSocket and submits typed HTTP commands. Previous-message requests and their admission/error replies use the existing authenticated WebSocket; loaded history arrives through state diffs. `stream.js` atomically reconstructs ordinary renderer snapshots; a revision mismatch disables stale controls and requests a complete replacement. Unchanged state produces no data update. Standard negotiated WebSocket compression is transparent to the renderer; HTTP assets negotiate gzip separately. The host disables stale controls on disconnect and reconnects on foreground return. The preview-only settings gear is hidden, the power action logs out the browser, and title navigation targets the host computer. `remote.css` fills a dynamic phone viewport. Static files are embedded in the resident binary; no WebView is added to the native frontend. Transport contracts and the explicit remaining platform/runtime gaps are in [Web access](../../web-access.md). Public tunnels remain a separate unimplemented plan.
+
+<a id="html-live-assets"></a>
+## Live-host development assets
+
+The optional live browser host can read the shared frontend from a repository
+checkout instead of the embedded release copy. Source switching MUST retain the
+listener, tunnel addresses and paired-browser authorization. An asset revision
+change MUST be delivered independently of agent state; the browser reloads when
+its document revision differs. An unchanged revision MUST NOT cause a reload.
+The initial WebSocket snapshot carries the current revision to cover reconnects
+and edits made during page loading. This is a full page navigation, with the usual
+in-memory draft/presentation lifetime of browser refresh.
+
+This facility belongs to the live HTTP host; it does not change native rendering
+or the prototype's static host. Configuration lasts for one web-server lifetime.
+See [the development workflow](../../web-access.md#live-frontend-development) for
+commands, the file allowlist and invalid-save behavior. Sources:
+`web::assets::{Assets,Snapshot}`, `Controller::control`, `web::stream`,
+`remote.js::connect`. Verification includes
+`dev_assets_reload_versions_over_the_existing_authenticated_websocket` and
+`real_browser_dev_assets_refresh_without_losing_pairing`.
+
+General header compact geometry (2026-11-22, shared HTML/live web): 32×28px robot,
+15px title, 28px toolbar buttons, 9px column gap and 1px gap above the counters.
+Header insets are 8px top, 10px horizontal and 20px bottom, with a 28px decorative
+wave; the mobile safe-area top inset is retained. Source: stacked-header selectors
+in `monitor.css` and the safe-area override in `remote.css`. Native geometry is
+unchanged. The coarse-pointer fixture checks the general header as well as the
+fixed session header.

@@ -3,6 +3,8 @@ pub(crate) mod credentials;
 mod model;
 mod notifications;
 mod panel;
+mod repository_entries;
+mod repository_operations;
 mod requests;
 mod settings;
 mod style;
@@ -22,9 +24,8 @@ use std::{
         unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt},
     },
     process::{Command, Stdio},
-    sync::Arc,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 pub(super) fn open_session(target: &str, timestamp: u32) -> Result<()> {
     use gtk::prelude::*;
@@ -111,8 +112,8 @@ pub fn run(command: NativeCommand) -> Result<()> {
         .enable_all()
         .build()?;
     let (tx, rx) = mpsc::channel(256);
-    let (published, state) = watch::channel(Arc::new(monitor::State::default()));
-    let handle = monitor::Handle { tx, state };
+    let (published, state, updates) = monitor::Publisher::channel(monitor::State::default());
+    let handle = monitor::Handle { updates: Some(updates), tx, state };
     let (platform_tx, platform_rx) = mpsc::channel(128);
     let (telegram_tx, telegram_rx) = mpsc::channel(128);
     let mut ports = HashMap::new();

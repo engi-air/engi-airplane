@@ -1,4 +1,6 @@
-# macOS AppKit supplement
+> Current runtime (2026-11-28): the default window content uses the shared HTML frontend inside WKWebView. See [native host and lifecycle](../../macos-webkit.md) and [HTML component behavior](html.md). AppKit owns the native shell; the SwiftUI/AppKit rendering details below describe retained fallbacks and their established conventions, rather than the default content renderer.
+
+# macOS supplement
 
 The [2026-11-07 glass surface revision](../components/glass-surfaces.md) describes the current AppKit monitor layout, gradient drawing and remaining prototype differences. It supersedes older neutral surface colors and monitor geometry in this supplement.
 
@@ -10,13 +12,15 @@ Resident is an accessory NSApplication, no normal Dock/task-switcher app window 
 <a id="macos-detached-window"></a>
 ### Detaching and pinning the monitor
 
-The pin button occupies a 28×28-point circular target in the upper-left corner of the window content. The complete hover is inset 1 point from the top and left content edges when the list is at the top. It is a root overlay independent of the list’s 11-point horizontal gutter; its vertical position follows the header’s scroll offset and it becomes hidden once scrolled offscreen. Its tooltip/accessibility description is **Detach window**. It scrolls with the header rather than occupying an independent fixed bar. Clicking it ends native menu tracking, then reparents the existing root view into one titled NSWindow. It MUST preserve session disclosures, drafts, question choices and scroll position, allowing device-pixel rounding and viewport clamping. It MUST NOT create another monitor tree. The monitoring actor and connections are unchanged.
+The SwiftUI header matches the prototype's compact arrangement: a 40-point robot, a two-line identity (16-point semibold name, then a 10-point current version or available-release link), and the toolbar, in that order. Current versions have no visible checkmark; the tooltip retains check status. The toolbar aligns to the top of this row. Counters form a separate row, inset 52 points from the content edge to align with the name. Header padding is 12 points on top/left/right and 31 points below; the counter row gap is 4 points and the name/version stack has no additional gap. The available release remains an actionable flame label. The whole header scrolls with content.
+
+The SwiftUI header places its 28×28-point circular **Detach window** button at the right end of the button row, after GitHub, Settings and Quit. It uses the same hover styling as those buttons and scrolls with the header. It has no separate upper-left overlay. The diagnostic AppKit renderer retains the older upper-left overlay, inset 1 point from the content edges. Clicking it ends native menu tracking, then reparents the existing root view into one titled NSWindow. It MUST preserve session disclosures, drafts, question choices and scroll position, allowing device-pixel rounding and viewport clamping. It MUST NOT create another monitor tree. The monitoring actor and connections are unchanged.
 
 The detached window has the standard macOS title, traffic lights, movement, minimization, zoom and resize controls. Its content minimum is 460×200 points. The operating system supplies corner rounding and title-bar decoration; the content draws neither a separate rounded panel nor NSMenu padding extensions. Menu work-area anchoring and custom side-only resize/cursor handling do not apply to this host. Native resizing changes the viewport; changing width reflows session content. Live content updates MUST NOT reset the user's chosen window height or reposition the window.
 
 While a detached window exists, the app uses the Regular activation policy: it participates in Dock and the macOS Cmd+Tab application switcher, including while minimized. Pinning or closing that window restores Accessory policy and removes those entries; the status item remains available in both modes. This is an application-level switcher entry; third-party window switchers retain their own filtering rules. Source: `MenuController::set_detached_application_policy`. Hidden verification retains Prohibited policy and does not exercise actual Dock/switcher presentation.
 
-The scrolling header's detach button is hidden while detached. A native left title-bar accessory displays `pin.fill` with **Pin to menu bar** tooltip/accessibility description. Clicking it moves the same root back into the status menu and opens that menu. The existing focus target is retained rather than automatically focusing the first answer again. The standalone window is closed without treating that transition as a user close. Pin/detach mode is not persisted across launches.
+The scrolling header's detach button is hidden while detached. A native right title-bar accessory displays `pin.fill` with **Pin to menu bar** tooltip/accessibility description. Clicking it moves the same root back into the status menu and opens that menu. The existing focus target is retained rather than automatically focusing the first answer again. The standalone window is closed without treating that transition as a user close. Pin/detach mode is not persisted across launches.
 
 Pinned width and standalone geometry MUST be independent. `MonitorWindowWidth` remains the pinned menu's width preference. Detaching remembers that width; pinning restores it regardless of standalone resizing. The standalone frame (position and size) is saved with the native frame name `MonitorDetachedWindow` on movement, resize and close, and restored on subsequent detachment, including after relaunch. Changing the pinned width MUST NOT overwrite this frame. Native screen constraints may adjust a restored frame when displays change. With no saved standalone frame, the first detachment starts from the popup's current geometry. Neither preference changes the initial pinned mode after launch.
 
@@ -67,10 +71,79 @@ Application headings are click-through 26-point document views with an unboxed i
 
 ## Visual asset maintenance and renderer verification
 
-[Glass surfaces](../components/glass-surfaces.md#glass-scene) owns current geometry and appearance. Production rendering remains AppKit. `src/macos/visual.rs` draws surfaces, wave, glyphs, progress and thread gradients. `assets/monitor-mesh.png` contains transparent decorative art only, generated from the prototype SVG by `swift scripts/render-monitor-mesh.swift`. WebKit is a development-only asset generator, not a production dependency. Regenerate after changing the prototype mesh geometry/blur.
+[Glass surfaces](../components/glass-surfaces.md#glass-scene) owns current geometry and appearance. The retained AppKit fallback uses these rendering rules; the default SwiftUI frontend is described below. `src/macos/visual.rs` draws surfaces, wave, glyphs, progress and thread gradients. `assets/monitor-mesh.png` contains transparent decorative art only, generated from the prototype SVG by `swift scripts/render-monitor-mesh.swift`. WebKit is a development-only asset generator, not a production dependency. Regenerate after changing the prototype mesh geometry/blur.
 
 Run `AAM_VISUAL_PREVIEW_DIR=/tmp/aam-native-visual cargo test --offline --test visual_frontend` to export actual native view-tree PNGs in both appearances. The fixture exercises collapsed/expanded commands, questions, native field editing, working threads, quota, scrolling and all five inline settings tabs, including Web pairing QR, Telegram pane replacement, token editing and keyboard return. It does not start monitor actors or modify preferences. OS window outline, native menu tracking, VoiceOver, IME and increased contrast still require runtime checks.
 
 ### Approval split segments
 
 Main command and scoped decisions use `MenuController::action_disclosure`: a separate native action target overlays the trailing 28 points of the same decision pill, with a click-through vertical separator. The caption is centered within the text segment; the disclosure width is included in the decision’s natural measured width. `request_action_layout` wraps complete decision blocks without reserving an external arrow. Main command (section 0) and per-action scopes (section index + 1) remain independently keyed. Neither disclosure enters keyboard traversal or submits an approval. The existing parent surface supplies the common hover/focus treatment; the arrow uses native hand cursor rectangles and its own tooltip/accessibility label. Hidden AppKit tests check both segment bounds and actual `performClick` dispatch without monitor commands.
+
+<a id="macos-swiftui"></a>
+## Default SwiftUI session frontend
+
+The default macOS session surface is now `src/macos/swiftui/Views/MonitorView.swift`, hosted
+inside the existing AppKit NSMenu/detachable-window shell. AppKit still owns OS
+presentation. SwiftUI now renders all settings panes, Markdown, tables and images;
+the Rust Markdown callback transfers domain data rather than native views. `menu.rs::render_rows` describes the retained AppKit fallback,
+not the default session rendering path. Select it explicitly with
+`AAM_MACOS_FRONTEND=appkit` for diagnosis.
+
+The SwiftUI human actor subscribes to the same monitor and forwards the same typed
+commands. Its C ABI sends an initial state followed by sparse field changes with
+stable IDs and explicit nulls. Open views retain drafts, question choices and
+command disclosure state across unchanged updates. Closing releases the hosting
+tree/subscription and retains only presentation drafts in resident memory. See
+[implementation/lifecycle and verification](../../../src/macos/swiftui/README.md).
+
+The prior AppKit-specific geometry/control-tree descriptions in this supplement
+remain applicable to the native shell and diagnostic fallback.
+SwiftUI's session layout and accessibility tree are a separate implementation;
+legacy AppKit renderer checks alone do not prove its parity. The dedicated
+`swiftui_frontend` check exercises the default SwiftUI tree and its actual shell.
+OS-level menu tracking, accessibility and supported-version validation remain
+separate release checks.
+
+### SwiftUI settings and rich content
+
+All five settings screens now render in the same SwiftUI hosting tree. Existing
+Platform, Telegram and resident Web services retain their command/persistence
+contracts. Notification Answer opens the inline SwiftUI request. Markdown uses
+shared parsed runs and SwiftUI selectable text/code/table views, with horizontal
+table scrolling and a maximum table width of twice the message width. No custom
+AppKit message/settings views participate in the default frontend. See the
+[SwiftUI boundary and verification](../../../src/macos/swiftui/README.md).
+
+
+<a id="mac-swiftui-chat"></a>
+## Dedicated SwiftUI session chat
+
+The combined title/robot toggles the inline preview; the separate trailing chat-bubble
+button opens a local chat. Neither action launches the agent app.
+The separate application destination retains its native activate/open split.
+See [focused session contract](../components/sessions.md#ses-focused-web-view).
+`MonitorView` preserves the list underneath `SessionChatView`; the chat has a fixed
+compact `SessionHeader` plus shared `SessionCounts`, an independent message
+scroller, and a compact fixed `SessionComposer`/Stop footer. A floating down arrow
+scrolls to latest without clearing pages. Back/title/Escape restore the previous
+list reading boundary, expansion and query. Long titles truncate before the fixed
+application/status/Back controls. Sending from the list preserves latest-only mode.
+
+The content remains SwiftUI. `ChatScrollObserver` observes the enclosing native
+scroll view solely for viewport offset and exact document-height compensation
+while prepending five-message pages; it does not render Markdown or controls.
+Pending pages are guarded through delayed actor acknowledgments; an unchanged
+loading=false snapshot does not release the guard. A changed page, exhaustion,
+error or 15-second timeout releases it. Errors offer explicit Retry, without
+automatic retry loops. Scroll/keyboard handlers are scoped to the selected session.
+Sources: `State/{SessionChat,HistoryPaging,SessionCommands,KeyboardNavigation}.swift`,
+`Views/{MonitorView,SessionChatView,SessionChatScroll,SessionHeader,SessionComposer}.swift`.
+Regression: `verifySessionChat`, `verifySessionControls`, native actor fixture.
+
+## MAC-WK-VISIBILITY — pinned WebKit panel
+
+The pinned WKWebView uses a borderless nonactivating NSPanel anchored to the status item. The status menu's tracking cycle ends before the panel opens. Direct WebKit embedding in the glass menu window reports a hidden page; moving only the rendering to a child panel restores visibility but menu tracking still prevents normal pointer and keyboard delivery. Both native WebKit modes instead host the same view inline in ordinary windows.
+
+The pinned panel retains highlighting, width/position constraints, pin promotion, disposal on close, and outside-click dismissal. It does not participate in native left/right navigation between neighboring menu-bar items. Detached windows retain their separate geometry and application-switcher behavior.
+
+Sources: `MenuController::open_webkit_pinned` / `host_transient_panel`, `WebKitHost.syncOutsideTracking` and `WebKitSurface`. Verification: `scripts/check-webkit-panel.swift` (native pointer hit testing, Enter activation, keyboard typing and native key bridge) and `scripts/check-webkit-window.swift` (state/drafts/reload).

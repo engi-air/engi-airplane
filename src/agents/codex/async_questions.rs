@@ -2,6 +2,15 @@
 use serde_json::{Value, json};
 
 pub const METHOD: &str = "agent-monitor/asyncUserInput";
+/// Normalize generated context and public reply envelopes for conversation history.
+pub fn display_user_text(text: &str) -> String {
+    super::user_text::display(text)
+}
+
+pub fn user_question_replies(text: &str) -> Vec<crate::domain::history::QuestionReply> {
+    super::user_text::question_replies(text)
+}
+
 fn input(value: &Value) -> Value {
     Value::Array(value.as_array().into_iter().flatten().map(part).collect())
 }
@@ -23,11 +32,49 @@ fn item(value: &Value) -> Value {
     }
     result
 }
+/// App-server observation needs question identities and reply references, not
+/// agent prose, command output, or the generated context in user messages.
+pub(super) fn question_item(value: &Value) -> Value {
+    let mut projected =
+        json!({"type": value["type"], "id": value["id"], "questions": value["questions"]});
+    if matches!(
+        value["type"].as_str(),
+        Some("userMessage" | "steeringUserMessage")
+    ) {
+        let field = if value["type"] == "userMessage" {
+            "content"
+        } else {
+            "input"
+        };
+        let text = value[field]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = reply_ids(&text)
+            .map(|ids| {
+                let references = ids
+                    .into_iter()
+                    .map(|id| json!({"questionItemId": id}))
+                    .collect::<Vec<_>>();
+                format!(
+                    "<send_user_message_question_reply>{}</send_user_message_question_reply>",
+                    json!(references)
+                )
+            })
+            .unwrap_or_default();
+        projected[field] = json!([{"type": "text", "text": text}]);
+        projected["status"] = value["status"].clone();
+    }
+    projected
+}
 fn items(value: &Value) -> Value {
     Value::Array(value.as_array().into_iter().flatten().map(item).collect())
 }
 fn turn(value: &Value) -> Value {
-    json!({"turnId":value["turnId"],"turnStartedAtMs":value["turnStartedAtMs"],"items":items(&value["items"])})
+    json!({"turnId":value["turnId"],"status":value["status"],"turnStartedAtMs":value["turnStartedAtMs"],"items":items(&value["items"])})
 }
 fn entities(value: &Value) -> Value {
     Value::Object(
@@ -80,7 +127,14 @@ pub fn project_patch(path: &[Value], value: &Value) -> Option<Value> {
         _ => return None,
     };
     match rest {
-        [field] if field == "turnId" || field == "turnStartedAtMs" => Some(value.clone()),
+        [field]
+            if matches!(
+                field.as_str(),
+                Some("turnId" | "turnStartedAtMs" | "status")
+            ) =>
+        {
+            Some(value.clone())
+        }
         [field] if field == "items" => Some(items(value)),
         [field, _] if field == "items" => Some(item(value)),
         [field, _, attribute]
@@ -189,6 +243,20 @@ pub fn pending(state: &Value) -> Option<Value> {
     .ok()?;
     Some(json!({"method":METHOD,"id":id,"params":{"threadId":state["id"],"questions":questions}}))
 }
+pub(super) fn resets_questions(item: &Value) -> bool {
+    if item["type"] != "userMessage" {
+        return false;
+    }
+    let text = item["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    reply_ids(&text).is_none()
+}
+
 fn reply_ids(text: &str) -> Option<Vec<String>> {
     let data = text
         .trim()

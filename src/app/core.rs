@@ -217,7 +217,7 @@ pub fn vscode_path(value: &str) -> Option<PathBuf> {
         .ok()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
     pub title: String,
     pub body: String,

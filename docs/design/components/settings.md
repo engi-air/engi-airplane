@@ -3,7 +3,7 @@
 <a id="settings-shell"></a>
 ## Window, navigation, and sizing
 
-M: Settings replaces the session list and quota footer **inside the existing status-menu window**. It creates no separate window and does not activate a normal preferences window. The retained shell has a Sessions back button, Settings title, version, and icon-and-label tabs General (gear), Applications (grid), Agents (robot), Telegram (paper plane), Web (network). Content width460pt; header starts17pt from the top, navigation68pt with81.6×66pt targets and4pt gaps; pane content starts150pt. Header and navigation scroll with the pane. Pane height plus166pt determines the requested popup height, subject to the usual screen/Dock maximum. Overflow uses a transparent nonelastic vertical scroller. Navigation and Sessions use shared glass hover/focus surfaces. Pane action buttons use the same glass action treatment: 12pt medium captions, 12pt corner radius, muted violet fill and fine rim, shared hover and keyboard outline. Disabled actions retain their state and use 45% surface opacity. Native checkboxes and application switches retain their standard artwork. The session-header decorative wave is hidden on the settings screen. The mesh continues through native menu padding at both edges, including below the settings pane.
+M: Settings replaces the session list and quota footer **inside the existing status-menu window**. It creates no separate window and does not activate a normal preferences window. The retained shell has a Sessions back button, Settings title, version, and icon-and-label tabs General (gear), Repositories (folder), Integrations (puzzle piece), Web (network). Integrations stacks Applications, Agents and Telegram sections in that order. Content width460pt; header starts17pt from the top, navigation68pt with81.6×66pt targets and4pt gaps; pane content starts150pt. Header and navigation scroll with the pane. Pane height plus166pt determines the requested popup height, subject to the usual screen/Dock maximum. Overflow uses a transparent nonelastic vertical scroller. Navigation and Sessions use shared glass hover/focus surfaces. Pane action buttons use the same glass action treatment: 12pt medium captions, 12pt corner radius, muted violet fill and fine rim, shared hover and keyboard outline. Disabled actions retain their state and use 45% surface opacity. Native checkboxes and application switches retain their standard artwork. The session-header decorative wave is hidden on the settings screen. The mesh continues through native menu padding at both edges, including below the settings pane.
 
 M Sessions or Escape restores the retained session list, disclosure, drafts and saved scroll offset. Settings keystrokes do not filter session titles or invoke request actions. Tab/Shift-Tab and Up/Down wrap through visible enabled settings controls, including text inputs; Left/Right on a navigation tab selects the adjacent tab. Enter/Space activates the focused nontext control. Text fields use the native field editor, including Command-A/X/C/V; typing and Return remain in the editor. Shortcut recording consumes its own keys. Switching tabs ends recording and commits field editing. Closing the menu exits settings. The last selected tab remains in memory, not on disk. Snapshots continue updating actual controls, including Telegram connected/setup replacement; pane refresh does not replace an unchanged active view or discard its field editor.
 
@@ -42,13 +42,13 @@ G icon24 + label + GtkSwitch, row spacing inherited from page10, full list no de
 <a id="settings-integrations"></a>
 ## Agents and startup
 
-The tab is **Agents**, with a monochrome robot icon (AppKit template artwork; GTK drawing area). Header **Detected agents**. Each detected provider row: name, status, explanatory next step. Installed Codex detail is **Direct local connection.**; installed Claude Code detail is **Restart Claude Code to activate.** The **Check & set up** action is unchanged. Shared phases/status strings:
+The tab is **Agents**, with a monochrome robot icon (AppKit template artwork; GTK drawing area). Header **Detected agents**. Each detected provider row: name, status, explanatory next step. Installed Codex detail distinguishes automatic CLI/older-client connections from the one-time shared app-server bridge setup required by newer VS Code extensions (see [Codex setup](../../codex-vscode-connection.md)); installed Claude Code detail is **Restart Claude Code to activate.** The **Check & set up** action is unchanged. Shared phases/status strings:
 
 | Phase | Text | M presentation |
 |---|---|---|
 | Detected |Needs setup |secondary circle |
 | Installing |Setting up… |secondary circular-arrows symbol |
-| Installed Codex |No setup required |green filled check |
+| Installed Codex |Local connection |green filled check |
 | Installed other |Hooks installed |green filled check |
 | Failed |Needs attention |orange filled warning triangle |
 
@@ -106,7 +106,7 @@ Below the list, a thin separator precedes the selected URL, displayed without it
 QR, opened link and copied link MUST use the same selected address and single-use token. The visible URL and tooltip MUST omit the token. Renewal invalidates the previous token while preserving paired browsers. An expired/consumed token disables link/Copy and triggers renewal while the pane is visible. M retains the previous QR while the replacement is in flight; this does not make the old token valid. Errors appear inline and renewal retries with normal polling. A server stop hides the whole connection area and disconnects browsers while preserving authorization. QR modules remain absolute sRGB black in both themes. Sources: `WebSettings::{render,refresh_countdown_at,draw_qr}`, `RemoteTunnelSettings::{render,set_route}`, `InlineSettings::{style_actions,paint_at}`, `src/web/settings.js::webPane` and `src/web/monitor.css`.
 
 
-GNOME currently exposes management through CLI (`web tunnel-start` / `web tunnel-stop` for remote mode) rather than a settings tab; the prototype now has five simulated panes, including Web. Its Web pane starts disabled, automatically simulates a Cloudflare connection and a saved-token ngrok connection after enabling Web access, and shows inline LAN/loopback/remote radio addresses, a QR and a120-second renewing countdown. QR fixtures encode reserved example addresses; Copy link matches the selected fixture. Demo renewal alternates two synthetic tokens and does not implement authentication. No service starts and no network pairing occurs. Telegram setup simulates checking and waiting for activation; Open bot completes that activation, and Cancel during replacement keeps the old bot. Unlink is immediate, matching the native control. The settings container receives focus on entry without highlighting Back. The remote HTML host hides those mock settings controls. Browser behavior, expiry, persistence, errors and transport bounds: [Web access](../../web-access.md). Sources: `src/macos/web_settings.rs`, `src/web/server`, `src/macos/menu.rs` settings navigation; native visual and web transport tests.
+GNOME currently exposes management through CLI (`web tunnel-start` / `web tunnel-stop` for remote mode) rather than a settings tab; the prototype has four simulated panes: General, Repositories, Integrations and Web. Its Web pane starts disabled, automatically simulates a Cloudflare connection and a saved-token ngrok connection after enabling Web access, and shows inline LAN/loopback/remote radio addresses, a QR and a120-second renewing countdown. QR fixtures encode reserved example addresses; Copy link matches the selected fixture. Demo renewal alternates two synthetic tokens and does not implement authentication. No service starts and no network pairing occurs. Telegram setup simulates checking and waiting for activation; Open bot completes that activation, and Cancel during replacement keeps the old bot. Unlink is immediate, matching the native control. The settings container receives focus on entry without highlighting Back. The remote HTML host uses the authenticated live settings adapter rather than the mock controls. Browser behavior, expiry, persistence, errors and transport bounds: [Web access](../../web-access.md). Sources: `src/macos/web_settings.rs`, `src/web/server`, `src/macos/menu.rs` settings navigation; native visual and web transport tests.
 
 <a id="settings-tunnel-provider"></a>
 ### ngrok disclosure and simultaneous tunnel addresses
@@ -133,3 +133,95 @@ M and H place a key + external-browser-arrow button immediately after the unconf
 M and H add a separate Tuna disclosure directly after ngrok. Both account-backed sections use the same visual geometry and interaction contracts above; M now implements them through `src/macos/remote_tunnel_settings.rs::RemoteTunnelSettings` with `Provider::Ngrok` or `Provider::Tuna`. The label for Tuna is **API key:** above its input. The browser button opens `https://my.tuna.am/api_keys?lang=en`. Connect is disabled for an empty/whitespace key; the saved row says **API key: stored securely in macOS Keychain**, with Change and, on failure, Reconnect. Cancel restores the current saved configuration. Expansion/drafts are independent per provider and status polling does not replace input controls. The common settings shell draws only the chevron's circular hover/focus, never the section title/status.
 
 M reports a missing CLI inline with its installation command; credentials remain separate from Telegram/ngrok. Tuna, ngrok and Cloudflare can all publish origins together; failure or reconnection disconnects only the affected provider, retaining authorization. The common method list includes a **Tuna** row, and selected-address QR/copy/privacy instructions refer to Tuna. Web access off hides both provider sections. H uses a reserved `tuna-preview.example` origin and synthetic API-key setup; it never runs a CLI or contacts Tuna. G can use `web tuna-start` but has no native credential onboarding. Sources: `src/macos/web_settings.rs::render`, `RemoteTunnelSettings::set_report`, `take_action`, `src/web/settings.js::tunaPane`, `src/web/server/tuna.rs`, `Controller::control`. [Installation and verification limits](../../web-access.md#remote-access-with-tuna).
+
+
+<a id="settings-live-web"></a>
+## Live browser settings
+
+The paired browser now exposes General, Repositories, Integrations and Web
+inside the monitor window, using the shared settings classes, icons, hover and
+spatial focus rules. This is a production adapter, separate from the HTML prototype
+simulation. Settings values and agent/Telegram statuses come from monitor snapshots;
+accepted commands alone never manufacture success/connected states. Application
+visibility includes previously known/disabled applications even when absent from
+the session list. Settings retain the list scroll position, disclosure/history and
+message draft on return. Changing panes does not reset those session properties.
+
+General changes host login (where supported) and animation; the global shortcut is
+shown read-only with a host-computer instruction. Agents show actual detection/setup
+status and allow existing setup on supported hosts. Telegram replacement uses the
+same begin/connect/cancel actor events as native settings, preserving the current
+bot until activation. Tokens are masked, retained while editing across snapshots,
+and removed after acceptance/close. Web displays actual tunnel/interface addresses,
+credential-saved flags, errors and paired devices; QR comes from the resident's
+actual single-use pairing link, generated locally. Copy includes the pairing nonce
+while the visible URL omits it. Off stops access and leaves re-enabling to the host.
+Settings are available only after browser pairing and exact-Origin validation.
+
+Sources: `AAMLiveSettings` in `src/web/settings.js`, `src/web/server/settings.rs`,
+`src/actors/human/settings.rs`, `remote.js::send`. Regression:
+`scripts/check-web-live-settings.swift`, `browser_settings_require_pairing_and_route_only_validated_commands`.
+
+
+Integrations combines the former Applications, Agents and Telegram tabs into one
+scrolling pane. Its sections appear top-to-bottom in that exact order, separated
+by a thin divider and compact vertical space. Section headings use 18pt/px semibold
+text with their former tab icons (application grid, robot, paper plane) in a
+28pt/px slot, separated from the caption by 10pt/px; their controls and behavior are
+unchanged. General, Repositories and Web remain separate tabs. This layout is shared by SwiftUI,
+the live browser and the HTML prototype. Agent checks and bot activation continue
+updating while the combined pane is visible; editing/connecting a replacement bot
+preserves the existing connection until the actor reports successful activation.
+Sources: `IntegrationSettings.swift`, `settings.js::integrations`.
+
+
+## Repositories catalog {#settings-repositories}
+
+SwiftUI, live web and the prototype expose a Repositories tab between General
+and Integrations. Each entry shows the folder's name and local path with a remove
+button. Add accepts an absolute host path or `~/…`; the monitor resolves symlinks
+and requires an existing root folder with a `.git` directory or file (worktree).
+The catalog is manually maintained, independent of session discovery and filtering.
+Identical canonical paths are deduplicated and entries sort by name then path.
+Removing an entry does not delete files, stop agents or modify Git.
+
+The monitor owns the list. Successful changes are written atomically to
+`repositories.json` in the application state directory with mode 0600, then
+published to all consumers. Validation/write errors appear in the pane and leave
+the previously saved list unchanged. Limit: 256 entries; maximum path length:
+4096 bytes. Missing folders remain listed after restart until removed manually.
+An initially empty list says “No repositories added yet.” The browser's path
+refers to the host running the monitor, not the phone. The prototype simulates
+add/remove in memory using reserved demo paths; it performs no filesystem access.
+
+Sources: `domain/repository.rs`, `app/repositories.rs`, `monitor::Command::Repository`,
+`human/settings.rs`, `Settings/RepositorySettings.swift`, `settings.js::repositoryMarkup`.
+
+
+### Repository folder completion {#settings-repository-completion}
+
+Typing a nonempty path offers up to ten existing immediate subdirectories below
+the field. An existing folder lists its children; otherwise the last path component
+is a name prefix matched within its parent. Paths are sorted by character count
+(shortest first), then lexically for deterministic ties. Only directories appear;
+hidden names appear only when the typed prefix begins with a dot. No recursive
+scan or Git requirement is applied to suggestions, so navigation can pass through
+parent folders that are not repositories. Choosing a suggestion inserts its full
+path with a trailing slash and requests its children; it does not add an entry.
+Add retains its separate Git-root validation. Empty/invalid/nonexistent parents
+produce no suggestions.
+
+Lookup is debounced by 200 ms and executes on a filesystem worker on the host,
+not on the phone or native rendering thread. Native human-channel replies and
+browser request serials discard results for superseded input. Native replies are
+transient UI state, not persisted catalog data; authenticated browser lookup uses
+`repository_suggestions` through the existing settings API. The prototype uses a
+small synthetic folder hierarchy without filesystem access.
+
+Sources: `app/repositories.rs::suggestions`, `suggest_in`, SwiftUI human actor,
+`RepositorySettings`, `settings.js::lookupRepository`.
+
+Repository entries also show background-discovered worktree and open-PR counts,
+initial discovery/checking captions and discovery/cache errors. The monitor owns
+those values. See [Background repository inventory](../../repository-inventory.md)
+for matching, persistence and refresh rules.

@@ -13,6 +13,7 @@ pub struct Update {
     state: Value,
     revision: u64,
     pub text: String,
+    pub snapshot: bool,
 }
 
 impl Stream {
@@ -27,23 +28,24 @@ impl Stream {
             json!({"type":"snapshot","protocol":PROTOCOL,"revision":revision,"state":state})
                 .to_string()
         };
-        let text = if let Some(previous) = self.state.as_ref().filter(|_| !reset) {
+        let (text, snapshot) = if let Some(previous) = self.state.as_ref().filter(|_| !reset) {
             let mut changes = Vec::new();
             diff(previous, &state, &mut Vec::new(), &mut changes);
             let patch = json!({"type":"patch","protocol":PROTOCOL,"baseRevision":self.revision,"revision":revision,"changes":changes}).to_string();
             let full = full();
             if patch.len() < full.len() {
-                patch
+                (patch, false)
             } else {
-                full
+                (full, true)
             }
         } else {
-            full()
+            (full(), true)
         };
         Some(Update {
             state,
             revision,
             text,
+            snapshot,
         })
     }
 

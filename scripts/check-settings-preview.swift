@@ -21,20 +21,21 @@ final class Check:NSObject,WKNavigationDelegate {
    document.querySelector('[data-command="github"]').click();assert(events.at(-1)?.type==='link'&&events.at(-1).url==='https://github.com/melsomino/ai-agent-monitor','GitHub action opens the fixed project URL');
    window.aam.setSnapshot({...snapshot,versions:{current:'v0.3.0',available:{version:'v0.4.0',url:'https://github.com/melsomino/ai-agent-monitor/releases/tag/v0.4.0'}}});
    const release=document.querySelector('.aam-update-link'),version=document.querySelector('.aam-version');
-   assert(!release.hidden&&version.hidden&&release.textContent==='v0.4.0 available','Only new release shown');
+   assert(!release.hidden&&!version.hidden&&version.textContent==='v0.3.0'&&release.getAttribute('aria-label')?.includes('v0.4.0'),'Current version and available release remain visible');
    release.click();assert(events.at(-1).url.endsWith('/releases/tag/v0.4.0'),'Release opens through host');
    window.aam.setSnapshot({...snapshot,versions:{current:'v0.3.0',available:{version:'v0.4.0',url:'https://untrusted.example/'}}});assert(release.hidden&&!release.hasAttribute('href')&&!version.hidden,'Untrusted release destinations have no link');
-   window.aam.setSnapshot({...snapshot,versions:{current:'v0.3.0',available:null,checked_at:100}});assert(release.hidden&&version.textContent==='v0.3.0 ✓','Current version is a single checked line');window.aam.setSnapshot(snapshot);assert(version.title==='Not checked yet'&&!version.textContent.includes('✓'),'Unknown state never claims up to date');
+   window.aam.setSnapshot({...snapshot,versions:{current:'v0.3.0',available:null,checked_at:100}});assert(release.hidden&&version.textContent==='v0.3.0'&&version.title==='Up to date','Current version is a single up-to-date line');window.aam.setSnapshot(snapshot);assert(version.title==='Not checked yet'&&!version.textContent.includes('✓'),'Unknown state never claims up to date');
    document.querySelector('[data-command="settings"]').click();await pause(30);
-   assert(document.querySelectorAll('[role="tab"]').length===5,'Five settings tabs');
+   assert(document.querySelectorAll('[role="tab"]').length===4,'Four settings tabs');
    assert(document.activeElement.classList.contains('aam-settings-screen'),'No automatic Back keyboard focus');
    const login=document.querySelector('[data-preference="login"]');login.click();
    assert(events.some(e=>e.type==='preferences'&&e.preferences.login===true),'Login preference');
-   tab('applications');document.querySelector('[data-application="vscode"]').click();
+   tab('repositories');let repositoryInput=document.querySelector('[data-repository-path]');repositoryInput.value='~/dev/demo/';repositoryInput.dispatchEvent(new Event('input',{bubbles:true}));assert(document.querySelectorAll('.aam-repository-suggestions button').length===3,'Preview folder suggestions');document.querySelector('.aam-repository-suggestions button').click();repositoryInput=document.querySelector('[data-repository-path]');assert(repositoryInput.value==='~/dev/demo/task-board/','Preview shortest folder completion');repositoryInput.value='~/dev/demo/new-repo';repositoryInput.dispatchEvent(new Event('input',{bubbles:true}));repositoryInput.form.requestSubmit();assert(document.querySelector('.aam-repositories').textContent.includes('new-repo'),'Repository preview add');document.querySelector('[data-path="~/dev/demo/new-repo"]').click();assert(!document.querySelector('.aam-repositories').textContent.includes('new-repo'),'Repository preview remove');
+   tab('integrations');assert([...document.querySelectorAll('.aam-integration-section')].map(section=>section.dataset.renderKey).join(',')==='integration-applications,integration-agents,integration-telegram','Integration sections in order');document.querySelector('[data-application="vscode"]').click();
    assert(events.some(e=>e.type==='preferences'&&e.preferences.applications.vscode===false),'Application visibility preference');
-   tab('agents');action('check-agents');assert(document.querySelector('[data-setting-action="check-agents"]').disabled,'Agent setup busy');await pause(850);
+   tab('integrations');action('check-agents');assert(document.querySelector('[data-setting-action="check-agents"]').disabled,'Agent setup busy');await pause(850);
    assert(document.querySelector('.aam-agent-actions').textContent.includes('Setup complete'),'Agent setup completion');
-   tab('telegram');const original=document.querySelector('.aam-bot-connected strong').textContent;
+   tab('integrations');const original=document.querySelector('.aam-bot-connected strong').textContent;
    action('change-bot');assert(document.querySelector('.aam-bot-form').textContent.includes('current bot stays connected'),'Replacement warning');
    assert(!document.querySelector('[data-setting-action="activate-bot"]'),'No disabled Open bot before connect');
    action('cancel-bot');assert(document.querySelector('.aam-bot-connected strong').textContent===original,'Cancel restores connected bot');
@@ -104,9 +105,9 @@ final class Check:NSObject,WKNavigationDelegate {
     running().click();running().click();await pause(850);assert(!document.querySelector('[data-web-address]'),'Stop during tunnel startup stays stopped');
    }
    tab('general');document.querySelector('[data-pane="general"]').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));
-   assert(document.querySelector('[data-pane="web"]').getAttribute('aria-selected')==='true','Keyboard navigation reaches fifth tab');
+   assert(document.querySelector('[data-pane="web"]').getAttribute('aria-selected')==='true','Keyboard navigation reaches Web tab');
    document.querySelector('[data-web="running"]').click();await pause(850);
-   return 'Five panes, preferences, Telegram replacement/cancel/activation, Web toggles, address selection, QR renewal, keyboard and themes passed';
+   return 'Four tabs, repositories, preferences, Telegram replacement/cancel/activation, Web toggles, address selection, QR renewal, keyboard and themes passed';
   """,arguments:[:],in:nil,in:.page) {result in
    switch result {
     case .failure(let error):print("FAIL \(error)");exit(1)

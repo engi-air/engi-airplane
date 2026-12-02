@@ -1,4 +1,4 @@
-//! Embedded images emitted by Codex tools. User input images are never forwarded.
+//! Embedded tool images and bounded inline user attachments; never reads file URLs.
 use crate::domain::media::Image;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::Value;
@@ -14,6 +14,20 @@ use std::{
 pub const MAX_RECORD: usize = 24 * 1024 * 1024;
 const MAX_IMAGE: usize = 10 * 1024 * 1024;
 const MAX_TOTAL: usize = 20 * 1024 * 1024;
+
+pub fn input_images(content: &Value) -> Vec<Image> {
+    let urls: Vec<_> = content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|part| matches!(part["type"].as_str(), Some("image" | "input_image")))
+        .filter_map(|part| part["url"].as_str().or_else(|| part["image_url"].as_str()))
+        .filter(|url| url.starts_with("data:image/"))
+        .take(crate::domain::message_input::MAX_IMAGES + 1)
+        .map(str::to_owned)
+        .collect();
+    crate::domain::message_input::validate("Image attachment", &urls).unwrap_or_default()
+}
 
 pub fn output_images(value: &Value) -> Vec<Image> {
     let payload = &value["payload"];

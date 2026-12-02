@@ -6,7 +6,7 @@ The implemented session content model lives in [`session_activity.rs`](../src/do
 
 `SessionActivity` has three variants with their own structures and no generic block wrapper:
 
-- `Message(SessionMessage)`: `id`, `started_at`, `updated_at`, `role` (User / Agent), text and image payloads.
+- `Message(SessionMessage)`: `id`, `started_at`, `updated_at`, `role` (User / Agent), text and image payloads, plus optional `question_replies` pairs for confirmed user answers. Each pair retains explicit question and answer text; ordinary chat has no such metadata. Private replies are redacted before recording. The fallback text remains available for history anchors and echo reconciliation.
 - `Action(SessionAction)`: the same identity/times, action kind (Command / Tool / Reasoning / Other), public caption, execution status (Running / Completed / Failed), and `current` eligibility for the live caption. Completion alone does not erase a caption; a new item, message or turn supersedes it. Raw private reasoning and tool output are not activity captions.
 - `Request(SessionRequest)`: the same identity/times, opaque provider `Approval` delivery descriptor, neutral `Interaction`, and Pending / Answered / Superseded / Resolved / Expired state. The activity ID identifies the timeline record; the approval ID routes a response and must still be revalidated by its provider.
 
@@ -17,6 +17,8 @@ The total order is **`(started_at, id)`**, ascending, using UTC instants and Rus
 ## Bounds and synchronization
 
 The normal recent tail has soft limits of **30 ordinary activities** and **2 MiB of ordinary textual content per session**. Eviction removes only a chronological prefix. Pending requests are non-evictable barriers: once the oldest remaining entry is pending, eviction stops and retains every newer activity, even if either soft limit is exceeded. Pending requests do not consume the ordinary tail budget; provider request-count and transport limits remain in force (Codex observers retain at most 128 addressed pending requests per transport view). Once a boundary request becomes terminal, eviction resumes from the oldest entry until both limits are satisfied or the next pending boundary is reached. Old message images are cleared when the retained image-byte budget would exceed **40 MiB**; their text/identity remain. Cloned image data uses shared `Arc` storage. This is not a complete conversation archive.
+
+The latest visible agent message is a context barrier too: tool/reasoning activity cannot evict the only visible agent output. Visible means non-whitespace text or images. Its full newer tail remains in order, so the soft count/text limits may be exceeded until a newer visible agent message releases that boundary. A message exceeding the text budget cannot itself pin retention. Blank updates of the same message ID preserve existing text. The image-byte limit remains independent.
 
 `Session::merge_previous` merges provider snapshots with the monitor's previous tail by ID. Missing pending requests become terminal only with authoritative live evidence; explicit replies/superseding prompts can also settle read-only transcript question records; disconnects preserve their presentation while disabling replies. A confirmed response settles that exact request, not every request in the session. Settled records remain in the tail until eviction. Session closure removes its in-memory tail. There is no new persistent activity database.
 
@@ -52,3 +54,28 @@ The HTML preview host supplies typed `activities`; its renderer derives presenta
 8. The UI's current-caption projection, latest message, composer and existing paged history continue to work without parallel mutable content fields.
 
 Tests: `domain::session_activity::tests`, `actors::monitor::tests`, adapter tests, and the native visual frontend harness. GNOME runtime behavior requires Linux/desktop verification; macOS compilation does not certify cfg-gated GTK code.
+
+
+## Shared Codex app-server questions
+
+The shared app-server observer reads asynchronous questions from
+`agentMessage.questions`, in addition to explicit `item/tool/requestUserInput`
+requests and approval RPCs. Question identities use the native
+`["request_user_input_async", itemId, index]` format. Completed idle turns can
+still have unanswered questions, so thread idle status does not dismiss them.
+Item events update the question state; an ordinary user message or accepted
+question-reply envelope resolves the corresponding prompts.
+
+On subscription, the observer reads backwards through item pages to the latest
+ordinary user-message boundary. It keeps compact question metadata and reply
+references, without retaining command output or generated user context. Live
+item events received during hydration are merged in item order so an external
+answer cannot be replaced by an older history snapshot. History failure does
+not disable the live approval connection.
+
+Before an asynchronous answer is admitted, the observer refreshes the questions
+and validates the exact pending interaction. An idle thread receives `turn/start`;
+an active thread receives `turn/steer` with the fresh active turn ID. Both use
+the normal question-reply envelope and inherit the saved thread settings.
+Successful admission resolves the prompts; the actual user-message event supplies
+its transcript identity. An uncertain delivery is never retried automatically.

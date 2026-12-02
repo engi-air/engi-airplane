@@ -23,6 +23,10 @@ use std::io::{self, Read};
 
 fn run(command: Option<Command>) -> Result<()> {
     match command {
+        Some(Command::ConfigureCodexVscode { settings, codex }) => {
+            app::codex_bridge::install(settings, codex)?
+        }
+        Some(Command::CodexProxy { codex, args }) => app::codex_bridge::run(codex, args)?,
         Some(Command::AgentHook { agent, event }) => {
             let input: Value = serde_json::from_reader(io::stdin().take(2 * 1024 * 1024))
                 .context("invalid agent hook event")?;
@@ -86,7 +90,15 @@ fn run(command: Option<Command>) -> Result<()> {
                 }
             );
         }
-        Some(Command::Web { action }) => {
+        Some(Command::Web { mut action }) => {
+            if let web::Control::Dev {
+                directory: Some(directory),
+                ..
+            } = &mut action
+            {
+                // Resolve relative paths in the invoking shell, not in the app's cwd.
+                *directory = directory.canonicalize()?;
+            }
             let result = app::ipc::request(&app::ipc::Request::Web { action })?;
             if let Some(qr) = result["qr"].as_str() {
                 println!("{qr}");
@@ -106,7 +118,7 @@ fn run(command: Option<Command>) -> Result<()> {
             let result = app::ipc::request(&app::ipc::Request::Setup)?;
             anyhow::ensure!(
                 result["allowed"] == true,
-                "Notifications are disabled for AI Agent Monitor"
+                "Notifications are disabled for Engi Airplane"
             );
             println!("Notifications are ready");
         }

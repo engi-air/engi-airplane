@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=AI Agent Monitor
+Name=Engi Airplane
 Comment=Monitor coding agent sessions and answer requests
 Exec=AIAgentMonitor sessions
 Icon=ai-agent-monitor

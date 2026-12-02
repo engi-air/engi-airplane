@@ -17,15 +17,17 @@ final class Check:NSObject,WKNavigationDelegate {
    const session=(id,expanded)=>({id,title:id,appId:'test',app:'Test',status:'idle',expanded,authoritative:true,activities:[{id:'text',type:'message',role:'agent',startedAt:'2026-01-01T00:00:00Z',text:'A detailed status message for the disclosure animation. '.repeat(18)}],directory:'/demo',history:{messages:[]}});
    const data={theme:'dark',sessions:[session('first',false),session('second',true)],usage:[]};window.aam.setSnapshot(data);await pause(120);
    const first=document.querySelector('[data-session="first"]'),second=document.querySelector('[data-session="second"]');
-   const input=second.querySelector('.aam-compose-input'),list=document.querySelector('.aam-list'),detail=first.querySelector('.aam-detail'),clip=first.querySelector('.aam-clip');
+   const input=second.querySelector('.aam-compose-input'),list=document.querySelector('.aam-list'),detail=first.querySelector('.aam-detail');
+   let clip=first.querySelector('.aam-clip');
    const draft='Keep this multiline draft and its height stable while another session is opening. '.repeat(12);
    input.value=draft;input.dispatchEvent(new Event('input',{bubbles:true}));await pause(120);
    const inputHeight=input.getBoundingClientRect().height;assert(inputHeight>80,'Draft must be multiline');list.scrollTop=0;
    let zeroResets=0;
    const changes=new MutationObserver(records=>{for(const record of records)if(record.oldValue?.includes('height: 0px'))zeroResets++;});
    changes.observe(input,{attributes:true,attributeFilter:['style'],attributeOldValue:true});
-   const toggle=()=>first.querySelector('.aam-toggle').click();
+   const toggle=()=>first.querySelector('.aam-open[data-command="toggle"]').click();
    function seek(ms){
+    clip=first.querySelector('.aam-clip');
     detail.getBoundingClientRect();
     for(const element of [detail,clip])for(const animation of element.getAnimations()){animation.pause();animation.currentTime=ms;}
    }

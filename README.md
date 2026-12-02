@@ -31,8 +31,8 @@ Codex is fully supported. Claude Code and Cline support is experimental.
 | | macOS | Ubuntu GNOME |
 |---|---|---|
 | System integration | Menu bar | GNOME top panel extension |
-| Monitor interface | Native AppKit | Native GTK 3 |
-| Codex connection | Automatic, local | Automatic, local |
+| Monitor interface | SwiftUI with native macOS integration | Native GTK 3 |
+| Codex connection | Local; newer VS Code needs setup | Local; newer VS Code needs setup |
 | Notifications | Action buttons and text replies for supported requests | Action buttons; open the monitor for custom or multi-question replies |
 | Credential storage | macOS Keychain | Secret Service keyring |
 | Availability | Signed DMG; source builds | Source builds |
@@ -61,15 +61,15 @@ The GNOME Shell extension provides the panel icon, global shortcut, and Wayland 
 
 | Agent | Session monitoring | External responses | Setup |
 |---|---|---|---|
-| **Codex** | CLI, VS Code, desktop | Approvals, questions, custom answers | Automatic |
+| **Codex** | CLI, VS Code, desktop | Approvals, questions, custom answers | Local connection; [new VS Code setup](docs/codex-vscode-connection.md) |
 | **Claude Code** (experimental) | Terminal and VS Code | One-time permission approval | Hooks |
 | **Cline** (experimental) | Task activity and messages | Open the request in Cline | Hooks |
 
 ### Codex
 
-Codex sessions are discovered automatically. The monitor uses Codex's local client connection to receive requests and send responses.
+Codex sessions are discovered automatically. The monitor uses local Codex connections to receive requests and send responses. Older clients and the terminal app-server retain their existing connections.
 
-No hooks or changes to your Codex configuration are needed.
+Newer VS Code extensions (including 26.1117) require a one-time [shared app-server bridge setup](docs/codex-vscode-connection.md), followed by reloading the affected windows. The bridge changes the VS Code CLI executable setting; it does not install permission hooks or change Codex permissions.
 
 ### Claude Code
 
@@ -95,7 +95,7 @@ Requests appear in the monitor, but must currently be approved in Cline itself.
 
 The monitor appears as a robot icon in the menu bar.
 
-On first launch, it detects supported agents and sets up the required integrations. Codex needs no additional configuration. Claude Code may need to be restarted, and Cline requires hooks to be enabled.
+On first launch, it detects supported agents and sets up the required integrations. Newer Codex VS Code extensions require the [shared app-server bridge](docs/codex-vscode-connection.md). Claude Code may need to be restarted, and Cline requires hooks to be enabled.
 
 You can check or repeat setup under **Settings → Agents**.
 
@@ -107,7 +107,7 @@ Prebuilt releases require macOS 13 or later and Apple Silicon. Intel builds are 
 
 [Build and install from source](#build-from-source-ubuntu), including the companion GNOME Shell extension. There is no prebuilt Ubuntu package yet.
 
-Codex connects automatically. For Claude Code or Cline, open **Settings → Agents → Check & set up** to install the required hooks.
+For newer Codex VS Code extensions, configure the [shared app-server bridge](docs/codex-vscode-connection.md). For Claude Code or Cline, open **Settings → Agents → Check & set up** to install the required hooks.
 
 ![AI Agent Monitor on Ubuntu GNOME showing Codex sessions over VS Code](docs/images/ubuntu.png)
 
@@ -121,7 +121,7 @@ The counters use three colors: **green** for working sessions, **orange** for pe
 
 Completion indicators clear when you interact with that session. See the [completion rules](docs/design/state-models.md#state-activity) for details.
 
-Select a session to see its latest messages, working directory, Git branch, and any pending requests. Earlier messages can be loaded from the session history.
+Select a session to see its latest messages, working directory, Git branch, and any pending requests. Earlier messages can be loaded from the session history. On macOS, the native history also shows available user messages and confirmed answers to questions sent through the monitor. Permission decisions stay outside the conversation history. Your messages appear on the right; Previous reveals older entries and Latest returns to the newest message.
 
 When an agent requests permission or asks a question, the available responses appear in the session panel.
 
@@ -260,7 +260,7 @@ For development, run `cargo run --locked` from the project directory. See [Ubunt
 
 ## Build from source (macOS)
 
-Requires Rust with support for the 2024 edition and Xcode Command Line Tools.
+Requires Rust with support for the 2024 edition and Xcode Command Line Tools with Swift 6.
 
 ```sh
 git clone https://github.com/melsomino/ai-agent-monitor.git
@@ -289,13 +289,30 @@ This produces an ad-hoc signed build for local development. Public releases use 
 
 ## Development
 
+On macOS, rebuild, sign and restart the checkout's monitor with:
+
+```sh
+./scripts/restart-macos.py
+./scripts/restart-macos.py --web-dev  # Also serve live frontend files from this checkout
+```
+
+The script preserves web access, its listening address and the active frontend
+source. It stops managed tunnels before terminating only the monitor process;
+Codex and its App Servers keep running. The current signing identity is reused
+when its certificate is available; `AI_AGENT_MONITOR_SIGN_IDENTITY` overrides it.
+No DMG, notarization or publication is performed. `--no-build` restarts the existing
+bundle, `--bundled-web` restores embedded assets, and `--dry-run` only inspects the
+current state. Release builds use the local dependency cache (`--offline --locked`)
+and Cargo's reported executable path, including custom target directories.
+
+
 The application is written in Rust, using Tokio actors for session state, agent adapters, and user interactions.
 
 The native frontends, desktop notifications, and Telegram integration share the same monitor state.
 
 Agent adapters are separate from the interfaces that display requests and submit responses.
 
-The [UI/UX Specification](docs/design/README.md) is the authoritative cross-platform reference for behavior and presentation. It compares the interactive HTML prototype, macOS AppKit, and Ubuntu GNOME, with acceptance criteria and a [three-way parity matrix](docs/design/parity.md).
+The [UI/UX Specification](docs/design/README.md) is the authoritative cross-platform reference for behavior and presentation. It compares the interactive HTML prototype, macOS native UI, and Ubuntu GNOME, with acceptance criteria and a [three-way parity matrix](docs/design/parity.md).
 
 Additional technical documentation:
 
@@ -304,7 +321,7 @@ Additional technical documentation:
 
 ## Interactive UI prototype
 
-The [interactive HTML prototype](design/previews/monitor-ui.html) uses the HTML/CSS/JavaScript in `src/web/` with separate mock data. Open the preview directly from the repository; it requires no server. It is a design reference and does not connect to the running monitor. The application uses native AppKit on macOS and GTK on Ubuntu.
+The [interactive HTML prototype](design/previews/monitor-ui.html) uses the HTML/CSS/JavaScript in `src/web/` with separate mock data. Open the preview directly from the repository; it requires no server. It is a design reference and does not connect to the running monitor. The macOS application hosts this shared interface in WKWebView, with AppKit for the native window/menu-bar shell and system integration; Ubuntu uses GTK. Web access remains optional. See the [macOS frontend notes](docs/macos-webkit.md) and [state replication protocol](docs/state-replication.md).
 
 ## License
 

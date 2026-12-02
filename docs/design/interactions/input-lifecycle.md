@@ -35,7 +35,13 @@ Sources: [M menu](../../../src/macos/menu.rs) `show`, `will_open`, `resize_conte
 
 M continuously samples pointer in common menu-tracking run-loop modes. `pointer::target_at` considers current window bounds, clipped viewport, toolbar/buttons and measured title headers. At most one **pointer** target is chosen per sample; hidden/disabled controls excluded. Leaving window clears hover. Keyboard target is separate and may remain while another item is hovered; this does not mean two keyboard foci. A field editor takes keyboard-target precedence. Foreground title hover, robot hover, finished/check/chevron hover and action hover are independent hit regions. Decorative views ignore hit-testing. G uses GTK widget hover and standard single focused_widget; H CSS `:hover` can affect ancestors simultaneously, so global single-hover exclusivity is not established there.
 
-**IP-01 (S, native):** Title hit geometry MUST exclude status/disclosure controls. Robot and chevron MUST toggle identically. A completion status click MUST acknowledge without toggling or closing. Hover geometry should follow the actual allocated control bounds, not oversized drawing visibility. H finished disc has no click implementation; parity gap.
+**IP-01 (current SwiftUI/HTML):** The combined title/robot capsule toggles the
+inline preview; the independent trailing chat-bubble button opens dedicated chat. The
+chat icon does not rotate when the preview expands. Enter/Space activate the focused
+control; Left/Right on the title only collapse/expand. Application destination,
+status acknowledgement and chat navigation retain separate hit regions. The older
+robot/chevron-equivalence contract applies to legacy frontends only. See
+[combined disclosure](../components/sessions.md#ses-combined-disclosure).
 
 Previous-message pointer visibility is separately specified in [sessions](../components/sessions.md#sessions-history). H y-only first-message test can show history arrows in another column of the product; do not call it equivalent to native hit-testing.
 
@@ -72,3 +78,64 @@ M `keyboard_targets` excludes ContextToggle/robot/chevron/history/footer; includ
 M supports interrupted cubic240ms disclosure; redraw resizes all rows/footer and rotates chevron in same timeline. G Revealer240ms, toolkit animation disabled→0; H180ms ease/reduced-motion none. H keeps detail content visible until collapse finishes. Disclosure layout MUST NOT momentarily zero a live message field to measure it: draft height and viewport remain stable while other sections animate. Finishing/acknowledging an idle completion with unchanged detail content updates the badge in place and preserves the current disclosure animation. The shared web renderer batches layout work per animation frame (with an occluded-view fallback) and reuses unchanged thread masks and composer measurements. Regression: `swift scripts/check-web-disclosure.swift` checks disclosure geometry on a manually advanced WebKit animation timeline, draft preservation and badge updates; real-device frame pacing still requires runtime observation. Working status discs are static on all frontends. Session robot eye animation is independent of “Menu bar animation” and follows the system reduced-motion preference.
 
 Acceptance: use keyboard from no focus; traverse beginning/end; compare clamp/wrap without declaring them equal. Edit a custom response, use Left/Right/Up/Down/Enter/Space and copy/paste, verify only current keyboard target highlighted. Scroll with pointer on margins, message, request and last-row hover; footer stays fixed. Open near side/bottom Dock or on offset/scaled displays; verify real OS placement and non-jumping resizing separately from arithmetic tests.
+
+
+<a id="spatial-focus"></a>
+## Spatial arrow navigation (SwiftUI, prototype and live web)
+
+All four unmodified arrow keys move focus according to rendered geometry rather
+than source/DOM order. Up/Down select a control above/below; Left/Right select a
+control to the left/right. Targets must be beyond the originating control's edge
+in that direction (0.5pt/px tolerance), excluding same-row controls from vertical
+navigation. First choose the smallest forward edge gap, breaking ties by
+perpendicular edge distance from the source center, then perpendicular center
+distance. That anchor's span on the movement axis defines the nearest row for
+Up/Down or column for Left/Right. Include candidates overlapping that fixed span;
+do not grow the group transitively through neighboring controls. Within this
+group choose the smallest perpendicular edge distance from the source center,
+then perpendicular center distance, then forward gap, then stable traversal order.
+A farther aligned control cannot bypass the nearest row/column.
+Usage limit controls participate only when no other eligible target exists in
+the requested direction. They also have lower priority when focus first enters
+the interface; leaving the usage block follows the same geometry rules.
+Use current rectangles after wrapping, expansion and
+resizing. Hidden, collapsed, disabled and otherwise unavailable controls are
+excluded. At a directional boundary keep focus unchanged; do not wrap. With no
+focus, Down/Right start at the first eligible target, Up/Left at the last.
+
+This supersedes Left/Right header expansion and action-row wrapping. Enter/Space
+retain the current control's activation contract, including selecting an answer
+without sending it. Nonempty text editors own arrow keys, selection and IME composition;
+an empty field participates in spatial arrow navigation. Tab/Shift-Tab leave the editor and preserve ordinary sequential navigation.
+Command/Control/Option/Shift arrow combinations are not intercepted. All enabled visible buttons participate, including toolbar, history, PR refresh,
+settings and split/disclosure buttons. Composer Send is the sole button excluded
+from keyboard traversal (including Tab in the web); Enter in the composer still
+sends. Disabled and hidden buttons remain excluded.
+
+Native views publish control rectangles through `FocusFrames`; list and dedicated
+chat maintain independent registries. Moving to an offscreen control reveals that
+control with the minimum scroll, preserving the fixed header and current reading
+mode. Tab/Shift-Tab use the existing target order and wrapping. The browser measures
+live DOM rectangles (the full answer label for radio choices), calls `keyboardFocus`
+and scrolls the selected control into view. A custom answer is a single target,
+not a radio stop followed by a second field stop. Geometry collection does not
+send a monitor command, change a selection or activate a button.
+
+Sources: `State/SpatialNavigation.swift`, `Design/FocusGeometry.swift`,
+`State/KeyboardNavigation.swift`, `monitor.js::{focusRect,nearestFocus}`.
+Acceptance: the nearest nonoverlapping row/column wins over a farther aligned
+control, and perpendicular proximity chooses its member; horizontally adjacent buttons are reached by Left/Right; wrapping
+changes those neighbors; disabled controls are skipped; arrows at an outer edge
+retain focus; editor arrows do not submit or steal the caret. Regressions:
+`scripts/check-spatial-navigation.swift`, `scripts/check-web-spatial-focus.swift`.
+
+
+SwiftUI buttons use `FocusButton` to register current geometry, enabled state and
+the live action callback. Existing semantic targets preserve special keyboard
+activation (notably answer selection without submission). Registries are scoped
+independently to list/chat/settings and cleared during host destruction, releasing
+callbacks which can reference the store. The composer retains an ordinary Button
+for Send. Its unfocused enabled surface shows the standard glass hover, reverting
+to the human-card surface on pointer exit; focused editing retains its own surface
+and outline. The shared web renderer applies the same hover rule and discovers all
+buttons except composer Send directly from the current visible DOM.

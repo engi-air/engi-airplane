@@ -29,8 +29,11 @@ pub fn installed_location(mtm: MainThreadMarker) -> bool {
             .components()
             .any(|v| v.as_os_str() == "AppTranslocation")
     {
+        if super::swiftui::enabled() && super::swiftui::installation_notice(mtm).is_ok() {
+            return false;
+        }
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(ns_string!("Move AI Agent Monitor to Applications"));
+        alert.setMessageText(ns_string!("Move Engi Airplane to Applications"));
         alert.setInformativeText(ns_string!("Drag the app to Applications in the disk image, then open the installed copy. Agent integrations will be set up automatically there."));
         alert.addButtonWithTitle(ns_string!("OK"));
         activate(mtm);
@@ -74,7 +77,7 @@ pub fn rows(installing: u8) -> Vec<Row> {
             let (phase, detail) = if installing & bit(integration.agent) != 0 {
                 (
                     Phase::Installing,
-                    "Connecting hooks to AI Agent Monitor.".into(),
+                    "Connecting hooks to Engi Airplane.".into(),
                 )
             } else {
                 match integration.installed(&executable) {
@@ -207,7 +210,7 @@ impl Setup {
         } else if !allowed {
             save_string(
                 key,
-                "Enable notifications in System Settings → Notifications → AI Agent Monitor.",
+                "Enable notifications in System Settings → Notifications → Engi Airplane.",
             );
         } else {
             NSUserDefaults::standardUserDefaults().removeObjectForKey(key);

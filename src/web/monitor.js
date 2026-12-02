@@ -2,16 +2,46 @@
 (() => {
   'use strict';
   const paths = {
+    edit:'<path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/>',
+    trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
+    commit:'<circle cx="12" cy="12" r="4"/><path d="M2 12h6m8 0h6"/>',
+    undo:'<path d="m8 3-5 5 5 5M3 8h10a7 7 0 0 1 0 14"/>',
+    'folder-missing':'<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"/><path d="m10 11 6 6m0-6-6 6"/>',
+    vscode:'<path fill="#23a9f2" stroke="none" d="m17 2 5 2v16l-5 2-10-8-4 3-2-1V8l2-1 4 3Zm0 5-7 5 7 5ZM3 10v4l2-2Z"/>',
+    comments:'<path d="M20 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3Z"/><circle cx="7" cy="10" r=".8" fill="currentColor"/><circle cx="11.5" cy="10" r=".8" fill="currentColor"/><circle cx="16" cy="10" r=".8" fill="currentColor"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+    refresh:'<path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M18 18A8 8 0 0 1 4 12"/>',
+    plus:'<path d="M12 4v16M4 12h16"/>',
+    dot:'<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+    pull:'<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v10M18 17V9a4 4 0 0 0-4-4h-2m3-3-3 3 3 3"/>',
     github:'<path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7a5.44 5.44 0 0 0-1.5-3.78 5.07 5.07 0 0 0-.09-3.77S17.73.62 15 2.43a13.38 13.38 0 0 0-7 0C5.27.62 4.09.97 4.09.97A5.07 5.07 0 0 0 4 4.74a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 8 18.13V22"/>',
+    'arrow-left':'<path d="M19 12H5m6-6-6 6 6 6"/>',
+    'log-out':'<path d="M9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4M15 8l4 4-4 4M8 12h11"/>',
     'arrow-right':'<path d="M5 12h14m-6-6 6 6-6 6"/>',
     'arrow-up':'<path d="M12 19V5m-6 6 6-6 6 6"/>',
+    'arrow-down':'<path d="M12 5v14m-6-6 6 6 6-6"/>',
+    'history-previous':'<path d="M12 17V4m-6 6 6-6 6 6"/><circle cx="12" cy="21" r="1.3" fill="currentColor" stroke="none"/>',
+    'history-latest':'<path d="M12 3v14m-6-6 6 6 6-6M5 21h14"/>',
     'chevron-up':'<path d="m5 15 7-7 7 7"/>',
     'chevron-right':'<path d="m9 5 7 7-7 7"/>', 'chevron-down':'<path d="m5 9 7 7 7-7"/>',
+    "github-pr-merged":"<g transform=\"scale(1.5)\" fill=\"currentColor\" stroke=\"none\"><path d=\"M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z\"/></g>",
+    "github-pr-closed":"<g transform=\"scale(1.5)\" fill=\"currentColor\" stroke=\"none\"><path d=\"M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 5.5a.75.75 0 0 1 .75.75v3.378a2.251 2.251 0 1 1-1.5 0V7.25a.75.75 0 0 1 .75-.75Zm-2.03-5.273a.75.75 0 0 1 1.06 0l.97.97.97-.97a.748.748 0 0 1 1.265.332.75.75 0 0 1-.205.729l-.97.97.97.97a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-.97-.97-.97.97a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734l.97-.97-.97-.97a.75.75 0 0 1 0-1.06ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z\"/></g>",
+    "github-review-approved":"<g transform=\"scale(1.5)\" fill=\"currentColor\" stroke=\"none\"><path d=\"M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z\"/></g>",
+    "github-review-changes":"<g transform=\"scale(1.5)\" fill=\"currentColor\" stroke=\"none\"><path d=\"M1 1.75C1 .784 1.784 0 2.75 0h7.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V4.664a.25.25 0 0 0-.073-.177l-2.914-2.914a.25.25 0 0 0-.177-.073ZM8 3.25a.75.75 0 0 1 .75.75v1.5h1.5a.75.75 0 0 1 0 1.5h-1.5v1.5a.75.75 0 0 1-1.5 0V7h-1.5a.75.75 0 0 1 0-1.5h1.5V4A.75.75 0 0 1 8 3.25Zm-3 8a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1-.75-.75Z\"/></g>",
+    'github-pr-draft':'<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10"/><circle cx="18" cy="5" r="1.5"/><circle cx="18" cy="12" r="1.5"/><circle cx="18" cy="19" r="1.5"/>',
+    'github-review-pending':'<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+    "github-review-waiting":"<g transform=\"scale(1.5)\" fill=\"currentColor\" stroke=\"none\"><path d=\"M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm7-3.25v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.751.751 0 0 1 7 8.25v-3.5a.75.75 0 0 1 1.5 0Z\"/></g>",
+    'circle-check':'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    'github-ci-passed':'<circle cx="12" cy="12" r="11" fill="currentColor" stroke="none"/><path d="m7 12 3.5 3.5 6.5-7" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round"/>',
     check:'<path d="m20 6-11 11-5-5"/>', x:'<path d="m6 6 12 12M6 18 18 6"/>',
+    robot:'<rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 3v3M1 10v5m22-5v5"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>',
+    'robot-sleeping':'<rect x="4" y="6" width="16" height="13" rx="4"/><path d="M1 10v5m22-5v5M8 12h2m4 0h2" stroke-linecap="round"/>',
     folder:'<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"/>',
     branch:'<path d="M6 3v12m12-6a9 9 0 0 1-9 9"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>',
     cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3"/>',
     terminal:'<path d="m4 6 4 4-4 4m8 4h8"/>', copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+    person:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+    chat:'<path d="M14 14H6l-4 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2Z"/><path d="M8 17v1a2 2 0 0 0 2 2h8l4 3V10a2 2 0 0 0-2-2h-1"/>',
     message:'<path d="M21 15a2 2 0 0 1-2 2H7l-5 4V5a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2Z"/>',
     sparkles:'<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM3 2v4M1 4h4"/>',
     power:'<path d="M12 2v10m-6.4-7.4a9 9 0 1 0 12.8 0"/>',
@@ -23,20 +53,27 @@
     chart:'<rect x="2" y="13" width="3.5" height="8" rx="1"/><rect x="9" y="7" width="3.5" height="14" rx="1"/><path d="M16 11v10h4V11"/><circle cx="18" cy="3.5" r="2.2"/>'
   };
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const icon = name => `<span class="aam-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${paths[name] || paths.message}</svg></span>`;
-  const image = url => /^data:image\/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(url || '') ? url : '';
+  const icon = name => name === 'engi'
+    ? '<span class="aam-icon aam-engi-icon" aria-hidden="true"></span>'
+    : `<span class="aam-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${paths[name] || paths.message}</svg></span>`;
+  const image = url => /^data:image\/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(url || '') || (location.protocol==='aam-resource:'&&/^\/api\/application\/[A-Za-z0-9_-]+$/.test(url||'')) ? url : '';
   function safeHTML(html) {
     const template = document.createElement('template'); template.innerHTML = html || '';
     const allowed = new Set(['P','BR','STRONG','B','EM','I','CODE','PRE','UL','OL','LI','BLOCKQUOTE','H1','H2','H3','H4','HR','A','TABLE','THEAD','TBODY','TR','TH','TD','DEL','IMG']);
     for (const element of Array.from(template.content.querySelectorAll('*'))) {
-      if (!allowed.has(element.tagName)) { element.replaceWith(document.createTextNode(element.textContent)); continue; }
+      const dark=element.getAttribute('data-code-dark'),light=element.getAttribute('data-code-light');
+      const language=element.tagName==='PRE'?element.getAttribute('data-code-language'):null;
+      const syntax=element.tagName==='SPAN'&&element.parentElement?.tagName==='CODE'&&element.parentElement.parentElement?.tagName==='PRE'&&/^[0-9a-f]{6}$/.test(dark||'')&&/^[0-9a-f]{6}$/.test(light||'');
+      if (!syntax && !allowed.has(element.tagName)) { element.replaceWith(document.createTextNode(element.textContent)); continue; }
       for (const attribute of Array.from(element.attributes)) if (!(element.tagName === 'A' && attribute.name === 'href' && /^(https?:|mailto:)/i.test(attribute.value)) && !(element.tagName === 'IMG' && attribute.name === 'src' && /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) element.removeAttribute(attribute.name);
+      if(language&&Array.from(language).length<=64&&!/[\x00-\x1f\x7f]/.test(language))element.setAttribute('data-code-language',language);
+      if(syntax){element.className='aam-code-token';element.style.setProperty('--aam-code-dark','#'+dark);element.style.setProperty('--aam-code-light','#'+light);}
     }
     return template.innerHTML;
   }
-  // Reconcile in place: persistent session/clip/editor nodes must survive snapshots
-  // arriving during a disclosure transition or while the user is typing.
-  const stableParts = new Set(['aam-row','aam-detail','aam-clip','aam-detail-content','aam-messages','aam-latest','aam-meta','aam-composer','aam-work-status']);
+  // Legacy settings and the repository operation dialog still reconcile markup.
+  // Session cards and quota components use data-driven updaters in components/.
+  const stableParts = new Set(['aam-row','aam-detail','aam-clip','aam-detail-content','aam-messages','aam-latest','aam-meta','aam-pr','aam-composer','aam-work-status','aam-session-body','aam-session-footer']);
   function nodeKey(node) {
     if(node.nodeType!==Node.ELEMENT_NODE)return null;
     if(node.hasAttribute('data-render-key'))return node.getAttribute('data-render-key');
@@ -52,7 +89,7 @@
     if(node.matches('.aam-composer')&&node.classList.contains('is-inline'))next.classList.add('is-inline');
     for(const attr of [...node.attributes]) {
       // These attributes belong to live layout/focus, not snapshot markup.
-      if(attr.name==='data-initial-keyboard-focus'||(attr.name==='style'&&node.matches('.aam-session,.aam-row,.aam-compose-input,.aam-previous')))continue;
+      if(attr.name==='data-initial-keyboard-focus'||(attr.name==='style'&&node.matches('.aam-session,.aam-row,.aam-compose-input,.aam-previous,.aam-message-dot,.aam-user-marker')))continue;
       if(attr.name==='hidden'&&node.matches('.aam-command-expand'))continue;
       if(!next.hasAttribute(attr.name))node.removeAttribute(attr.name);
     }
@@ -124,28 +161,686 @@
     };
     image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));
   }
+  function focusRect(node) {
+    return (node.matches('input[type="radio"]')?node.closest('.aam-answer'):node)?.getBoundingClientRect();
+  }
+  function nearestFocus(current, targets, direction) {
+    const source = focusRect(current);
+    if (!source) return null;
+
+    const sourceX = (source.left + source.right) / 2;
+    const sourceY = (source.top + source.bottom) / 2;
+    const horizontal = direction === 'ArrowLeft' || direction === 'ArrowRight';
+    const candidates = [];
+
+    for (const element of targets) {
+      if (element === current) continue;
+      const rect = focusRect(element);
+      if (!rect || !rect.width || !rect.height) continue;
+
+      const centerX = (rect.left + rect.right) / 2;
+      const centerY = (rect.top + rect.bottom) / 2;
+      let gap;
+      let forward;
+      let cross;
+
+      switch (direction) {
+        case 'ArrowUp':
+          gap = source.top - rect.bottom;
+          forward = sourceY - centerY;
+          cross = Math.max(0, rect.left - sourceX, sourceX - rect.right);
+          break;
+        case 'ArrowDown':
+          gap = rect.top - source.bottom;
+          forward = centerY - sourceY;
+          cross = Math.max(0, rect.left - sourceX, sourceX - rect.right);
+          break;
+        case 'ArrowLeft':
+          gap = source.left - rect.right;
+          forward = sourceX - centerX;
+          cross = Math.max(0, rect.top - sourceY, sourceY - rect.bottom);
+          break;
+        case 'ArrowRight':
+          gap = rect.left - source.right;
+          forward = centerX - sourceX;
+          cross = Math.max(0, rect.top - sourceY, sourceY - rect.bottom);
+          break;
+        default:
+          return null;
+      }
+
+      if (gap < -0.5 || forward <= 0.5) continue;
+      candidates.push({
+        element,
+        usage: element.closest('.aam-usage-windows') !== null,
+        gap: Math.max(0, gap),
+        crossDistance: cross,
+        sameRow: rect.top < source.bottom - 0.5 && rect.bottom > source.top + 0.5,
+        crossCenterDistance: horizontal
+          ? Math.abs(centerY - sourceY)
+          : Math.abs(centerX - sourceX),
+        forwardStart: horizontal ? rect.left : rect.top,
+        forwardEnd: horizontal ? rect.right : rect.bottom,
+      });
+    }
+
+    // Usage controls are a fallback only after checking the requested direction.
+    const regularCandidates = candidates.filter(candidate => !candidate.usage);
+    const preferred = regularCandidates.length ? regularCandidates : candidates;
+    // Left/right stays in the current visual row whenever it has a neighbor.
+    const sameRow = horizontal ? preferred.filter(candidate => candidate.sameRow) : [];
+    const available = sameRow.length ? sameRow : preferred;
+
+    // First find the nearest nonoverlapping row/column along the arrow.
+    // Keep its bounds fixed: overlapping neighbors must not grow it transitively.
+    const anchor = available.reduce((nearest, candidate) => {
+      if (!nearest || candidate.gap < nearest.gap ||
+          (candidate.gap === nearest.gap &&
+           (candidate.crossDistance < nearest.crossDistance ||
+            (candidate.crossDistance === nearest.crossDistance &&
+             candidate.crossCenterDistance < nearest.crossCenterDistance)))) {
+        return candidate;
+      }
+      return nearest;
+    }, null);
+    if (!anchor) return null;
+
+    let best = null;
+    for (const candidate of available) {
+      const overlapsAnchor = candidate.forwardStart < anchor.forwardEnd &&
+        candidate.forwardEnd > anchor.forwardStart;
+      if (!overlapsAnchor) continue;
+      if (!best || candidate.crossDistance < best.crossDistance ||
+          (candidate.crossDistance === best.crossDistance &&
+           (candidate.crossCenterDistance < best.crossCenterDistance ||
+            (candidate.crossCenterDistance === best.crossCenterDistance &&
+             candidate.gap < best.gap)))) {
+        best = candidate;
+      }
+    }
+    return best?.element ?? null;
+  }
+
   function mount(root, send, options = {}) {
+    root.classList.add('aam-initial-render');
     root.classList.add('aam-inset-composer');
+    root.classList.add('aam-user-timeline');
     root.classList.toggle('aam-preview-lighter-quota',options.live!==true&&new URLSearchParams(location.search).get('quota')==='light');
-    root.classList.toggle('aam-preview-compact-hovers',options.live!==true&&new URLSearchParams(location.search).get('hovers')==='compact');
+    root.classList.add('aam-preview-compact-hovers');
     root.innerHTML = '<div class="aam-stage"><div class="aam-product"></div></div>';
     const product = root.querySelector('.aam-product');
     product.append(document.getElementById('aam-shell').content.cloneNode(true)); product.tabIndex = -1;
-    if(options.live!==true&&new URLSearchParams(location.search).get('pin')==='true'){
-      const pin=document.createElement('button');pin.type='button';pin.className='aam-preview-unpin';pin.dataset.command='preview-pin';pin.setAttribute('aria-label','Detach window from menu bar');pin.title='Detach window from menu bar';pin.innerHTML=icon('pin');product.querySelector('.aam-brand').prepend(pin);
+    root.classList.add('aam-preview-stacked-header');
+    {
+      const brand=product.querySelector('.aam-brand');
+      brand.append(brand.querySelector('.aam-overview'));
+      brand.append(product.querySelector('.aam-usage-windows'));
+      const menu=brand.closest('.aam-menu'),backdrop=menu.querySelector('.aam-backdrop');
+      const wave=brand.querySelector('.aam-wave');
+      if(wave){wave.classList.add('aam-scrolling-header-wave');backdrop.append(wave);}
+      menu.insertBefore(brand,menu.querySelector('.aam-list'));
+    }
+    if(options.native||(options.live!==true&&new URLSearchParams(location.search).get('pin')==='true')){
+      const pin=document.createElement('button');pin.type='button';pin.className='aam-icon-button aam-preview-unpin';pin.dataset.command='preview-pin';pin.setAttribute('aria-label','Detach window from menu bar');pin.title='Detach window from menu bar';pin.innerHTML=icon('pin');product.querySelector('.aam-tools').append(pin);
     }
     product.querySelector('[data-command="github"]').innerHTML = icon('github');
     product.querySelector('[data-command="settings"]').innerHTML = icon('settings');
     product.querySelector('[data-command="quit"]').innerHTML = icon('power');
     const list = product.querySelector('.aam-list'), groups = product.querySelector('.aam-session-groups');
-    const expanded = new Set(), contexts = new Set(), histories = new Set(), signatures = new Map();
+    const sessionRail = document.createElement('nav');
+    sessionRail.className = 'aam-session-rail';
+    sessionRail.setAttribute('aria-label', 'Sessions');
+    sessionRail.hidden = true;
+    list.before(sessionRail);
+    sessionRail.addEventListener('click', event => {
+      const card = event.target.closest('.aam-session-summary');
+      if (!card) return;
+      if (event.target.closest('[data-part="summary-request"]')) return;
+      const control = event.target.closest('a, button, input, textarea, select, label');
+      if (control && !control.matches('.aam-open')) return;
+      event.stopPropagation();
+      openSession(card.dataset.session);
+    });
+    const splitViewport = window.matchMedia('(min-width: 1100px)');
+    let splitMode = splitViewport.matches;
+    let compactPullRequest = false;
+    let railModels = [];
+    const chatPositions = new Map();
+    root.classList.toggle('aam-split-mode', splitMode);
+    function updateSplitMode() {
+      splitMode = splitViewport.matches;
+      if (splitMode) { compactPullRequest = false; root.classList.remove('aam-pr-mode'); }
+      root.classList.toggle('aam-split-mode', splitMode);
+      updateSplitWidth();
+      setSnapshot(snapshot);
+    }
+    splitViewport.addEventListener('change', updateSplitMode);
+    const splitMenu = list.closest('.aam-menu');
+    let pullRequestPanelWidth = 280;
+    splitMenu.style.setProperty('--aam-pr-panel-width', `${pullRequestPanelWidth}px`);
+    const pullRequestPanel = document.createElement('aside');
+    splitMenu.append(pullRequestPanel);
+    const detailFailures = new Map();
+    const updatePullRequestPanel = window.AAMViews.createPullRequestPanel({icon, safeHTML,
+      refresh: () => requestPullRequestDetails(true),
+    });
+    function openPullRequest() {
+      if (!selectedSession || !window.AAMViews.pullRequestPanelModel(snapshot, selectedSession).items.length) return;
+      if (!splitMode) {
+        chatPositions.set(selectedSession, readingPosition(sessionNode(selectedSession)));
+        compactPullRequest = true;
+        root.classList.add('aam-pr-mode');
+        document.activeElement?.blur();
+      }
+      setSnapshot(snapshot);
+      pullRequestPanel.querySelector('.aam-pr-back')?.focus({preventScroll: true});
+    }
+    function backToChat() {
+      compactPullRequest = false;
+      root.classList.remove('aam-pr-mode');
+      setSnapshot(snapshot);
+      requestAnimationFrame(() => {
+        restoreReadingPosition(sessionNode(selectedSession), chatPositions.get(selectedSession), false);
+        sessionNode(selectedSession)?.querySelector('.aam-open-pr')?.focus({preventScroll: true});
+      });
+    }
+    function requestPullRequestDetails(force) {
+      const item = pullRequestPanelModel?.items[0];
+      if (!selectedSession || !item) return;
+      const url = item.pullRequest.pullRequest.pull_request.url;
+      detailFailures.delete(url);
+      const failed = error => {
+        detailFailures.set(url, error?.message || 'Could not load pull request details. Try refreshing.');
+        if (!destroyed) setSnapshot(snapshot);
+      };
+      Promise.resolve(emit({type: 'pull_request_details', session: selectedSession, force}))
+        .then(accepted => { if (accepted === false) failed(); }, failed);
+    }
+    let pendingCommentsUrl = null;
+    function scrollPullRequestComments() {
+      const current = pullRequestPanelModel?.items[0];
+      if (!current || current.pullRequest.pullRequest.pull_request.url !== pendingCommentsUrl) return;
+      const discussion = pullRequestPanel.querySelector('[data-discussion-heading]');
+      if (!discussion) return;
+      pendingCommentsUrl = null;
+      const scroller = pullRequestPanel.querySelector('.aam-pull-request-list');
+      scroller.scrollTop += discussion.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    }
+    let detailsSelection = null;
+    let pullRequestPanelModel = null;
+    updatePullRequestPanel(pullRequestPanel, {items: [], loading: true});
+    function createDivider(label, className) {
+      const divider = document.createElement('div');
+      divider.className = `aam-split-divider ${className}`;
+      divider.tabIndex = 0;
+      divider.setAttribute('role', 'separator');
+      divider.setAttribute('aria-label', label);
+      divider.setAttribute('aria-orientation', 'vertical');
+      splitMenu.append(divider);
+      return divider;
+    }
+    const splitDivider = createDivider('Resize session list', 'aam-session-divider');
+    const prDivider = createDivider('Resize pull request panel', 'aam-pr-divider');
+    let splitRatio = 0.42;
+    try {
+      const saved = Number(localStorage.getItem('aam.splitRatio'));
+      if (saved > 0 && saved < 1) splitRatio = saved;
+      const savedWidth = Number(localStorage.getItem('aam.prPanelWidth'));
+      if (savedWidth >= 240 && savedWidth <= 2000) pullRequestPanelWidth = savedWidth;
+    } catch { /* Storage may be unavailable in an embedded view. */ }
+
+    function updateSplitWidth() {
+      if (!splitMode) return;
+      const width = splitMenu.clientWidth;
+      if (!width) return;
+      const right = Math.max(240, Math.min(pullRequestPanelWidth, width - 320 - 400));
+      const left = Math.max(320, Math.min(width - 400 - right, width * splitRatio));
+      for (const [property, value] of [['--aam-split-width', left], ['--aam-pr-panel-width', right]]) {
+        if (splitMenu.style.getPropertyValue(property) !== `${value}px`) {
+          splitMenu.style.setProperty(property, `${value}px`);
+          scheduleLayout();
+        }
+      }
+      for (const [divider, minimum, maximum, value] of [
+        [splitDivider, 320, width - 400 - right, left],
+        [prDivider, 240, width - left - 400, right],
+      ]) {
+        divider.setAttribute('aria-valuemin', String(Math.round(minimum / width * 100)));
+        divider.setAttribute('aria-valuemax', String(Math.round(maximum / width * 100)));
+        divider.setAttribute('aria-valuenow', String(Math.round(value / width * 100)));
+      }
+    }
+    function saveSplitWidth() {
+      try {
+        localStorage.setItem('aam.splitRatio', String(splitRatio));
+        localStorage.setItem('aam.prPanelWidth', String(pullRequestPanelWidth));
+      } catch { /* Optional preferences. */ }
+    }
+    function moveSplitDivider(clientX) {
+      const bounds = splitMenu.getBoundingClientRect();
+      const right = pullRequestPanel.getBoundingClientRect().width;
+      const left = Math.max(320, Math.min(bounds.width - 400 - right, clientX - bounds.left));
+      splitRatio = left / bounds.width;
+      updateSplitWidth();
+    }
+    function movePrDivider(clientX) {
+      const bounds = splitMenu.getBoundingClientRect();
+      const left = sessionRail.getBoundingClientRect().width;
+      pullRequestPanelWidth = Math.max(240, Math.min(bounds.width - left - 400, bounds.right - clientX));
+      updateSplitWidth();
+    }
+    function bindDivider(divider, move, limits, reset) {
+      let pointer = null;
+      divider.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        closeSessionMenus();
+        pointer = event.pointerId;
+        divider.setPointerCapture(pointer);
+        root.classList.add('aam-resizing-split');
+        divider.focus({preventScroll: true});
+      });
+      divider.addEventListener('pointermove', event => {
+        if (event.pointerId === pointer) move(event.clientX);
+      });
+      const finish = event => {
+        if (event.pointerId !== pointer) return;
+        pointer = null;
+        root.classList.remove('aam-resizing-split');
+        saveSplitWidth();
+      };
+      for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) divider.addEventListener(event, finish);
+      divider.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();event.stopPropagation();
+        const [minimum, maximum] = limits();
+        const bounds = divider.getBoundingClientRect();
+        move(event.key === 'Home' ? minimum : event.key === 'End' ? maximum
+          : bounds.left + bounds.width / 2 + (event.key === 'ArrowLeft' ? -20 : 20));
+        saveSplitWidth();
+      });
+      divider.addEventListener('dblclick', () => { reset(); updateSplitWidth(); saveSplitWidth(); });
+    }
+    bindDivider(splitDivider, moveSplitDivider, () => {
+      const bounds = splitMenu.getBoundingClientRect();
+      return [bounds.left + 320, bounds.right - 400 - pullRequestPanel.getBoundingClientRect().width];
+    }, () => { splitRatio = 0.42; });
+    bindDivider(prDivider, movePrDivider, () => {
+      const bounds = splitMenu.getBoundingClientRect();
+      return [bounds.left + sessionRail.getBoundingClientRect().width + 400, bounds.right - 240];
+    }, () => { pullRequestPanelWidth = 280; });
+    const splitResizeObserver = new ResizeObserver(updateSplitWidth);
+    splitResizeObserver.observe(splitMenu);
+    const repositoryRows=document.createElement('section');repositoryRows.className='aam-repository-entries';repositoryRows.setAttribute('aria-label','Inactive worktrees and pull requests');groups.after(repositoryRows);
+    const repositoryDialog=document.createElement('dialog');repositoryDialog.className='aam-repository-operation';repositoryDialog.setAttribute('aria-labelledby','aam-repository-operation-title');product.append(repositoryDialog);
+    let previewRepositoryOperation=null,operationMessage='';
+    let renameTarget = null;
+    let readyTarget = null;
+    function closeReady() {
+      if (readyTarget?.pending) return;
+      readyTarget = null;
+      repositoryDialog.close();
+      requestRepository({action: 'cancel'});
+    }
+    repositoryDialog.addEventListener('click', event => {
+      if (event.target.closest('[data-ready-cancel]')) { closeReady(); return; }
+      if (!event.target.closest('[data-ready-confirm]') || !readyTarget || readyTarget.pending) return;
+      readyTarget.pending = true;
+      readyTarget.error = null;
+      readyTarget.operation = crypto.randomUUID();
+      const request = {action: 'ready_pull_request', id: readyTarget.operation, url: readyTarget.url};
+      Promise.resolve(requestRepository(request)).catch(error => {
+        if (!readyTarget) return;
+        readyTarget.pending = false;
+        readyTarget.error = error?.message || 'Could not mark pull request ready';
+        renderRepositoryOperation();
+      });
+      renderRepositoryOperation();
+    });
+    function closeRename() {
+      if (renameTarget?.pending) return;
+      renameTarget = null;
+      repositoryDialog.close();
+      requestRepository({action: 'cancel'});
+    }
+    repositoryDialog.addEventListener('submit', event => {
+      if (!event.target.matches('[data-rename-form]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!renameTarget || renameTarget.pending) return;
+      const name = renameTarget.name.trim();
+      if (!name || Array.from(name).length > 200) return;
+      renameTarget.pending = true;
+      renameTarget.error = null;
+      renameTarget.operation = crypto.randomUUID();
+      const request = {action: 'rename', id: renameTarget.operation, session: renameTarget.session, name};
+      Promise.resolve(requestRepository(request)).catch(error => {
+        if (!renameTarget) return;
+        renameTarget.pending = false;
+        renameTarget.error = error?.message || 'Could not rename conversation';
+        renderRepositoryOperation();
+      });
+      renderRepositoryOperation();
+    });
+    repositoryDialog.addEventListener('input', event => {
+      if (!event.target.matches('[data-rename-name]') || !renameTarget) return;
+      renameTarget.name = event.target.value;
+      const button = repositoryDialog.querySelector('[data-rename-save]');
+      button.disabled = !renameTarget.name.trim() || Array.from(renameTarget.name.trim()).length > 200;
+    });
+    repositoryDialog.addEventListener('click', event => {
+      if (!event.target.closest('[data-rename-cancel]')) return;
+      event.stopPropagation();
+      closeRename();
+    });
+    repositoryDialog.addEventListener('cancel',event=>{event.preventDefault();if(readyTarget){closeReady();return;}if(renameTarget){closeRename();return;}if(!repositoryDialog.querySelector('[data-repository-cancel]')?.disabled)requestRepository({action:'cancel'});});
+    repositoryDialog.addEventListener('input',event=>{if(event.target.hasAttribute('data-repository-message')){operationMessage=event.target.value;repositoryDialog.querySelectorAll('[data-repository-choice]').forEach(button=>button.disabled=!operationMessage.trim());}event.stopPropagation();});
+    repositoryDialog.addEventListener('keydown',event=>event.stopPropagation());
+    repositoryDialog.addEventListener('click',event=>{event.stopPropagation();const button=event.target.closest('button, input.aam-only-latest');if(!button||button.disabled)return;if(button.hasAttribute('data-repository-cancel'))requestRepository({action:'cancel'});if(button.dataset.repositoryChoice){button.disabled=true;const status=options.preview?previewRepositoryOperation:snapshot.repositoryAction;requestRepository({action:'confirm',id:status.plan.id,option:button.dataset.repositoryChoice,message:operationMessage});}});
+    const expandedRepositoryEntries=new Set(),repositoryHistoryMode=new Set(),repositoryHistoryRequested=new Set(),repositoryHistoryErrors=new Map(),repositorySources=new Map();
+    const repositoryStarting = new Set(), repositoryDrafts = new Map();
+    let repositoryLaunchPending = null, repositoryLaunchObserved = false;
+    function needsInitialRepositoryHistory(entry) {
+      const history = entry?.history;
+      return Boolean(entry?.savedSession && !repositoryHistoryRequested.has(entry.id) &&
+        !history?.messages?.length && !history?.loading);
+    }
+    repositoryRows.addEventListener('click', event => {
+      const disclosure = event.target.closest('[data-repository-toggle]');
+      if (disclosure) {
+        const id = disclosure.dataset.repositoryToggle;
+        const entry = (snapshot.repositoryEntries || []).find(row => row.id === id);
+        if (expandedRepositoryEntries.has(id)) {
+          expandedRepositoryEntries.delete(id);
+        } else {
+          expandedRepositoryEntries.add(id);
+          if (!entry?.history?.messages?.length && !entry?.history?.loading) {
+            repositoryHistoryRequested.delete(id);
+            repositoryHistoryErrors.delete(id);
+          }
+          if (needsInitialRepositoryHistory(entry)) loadRepositoryHistory(entry, 1);
+        }
+        renderRepositoryEntries();
+        scheduleLayout();
+        return;
+      }
+      const historyButton = event.target.closest('[data-repository-history]');
+      if (historyButton) {
+        const entry = (snapshot.repositoryEntries || []).find(row => row.id === historyButton.dataset.candidate);
+        if (!entry) return;
+        if (historyButton.dataset.repositoryHistory === 'latest') {
+          automaticHistoryPaused.add(entry.id);
+          if (repositoryHistoryMode.has(entry.id)) {
+            repositoryHistoryMode.delete(entry.id);
+            repositoryMessageStarts.delete(entry.id);
+          } else {
+            repositoryHistoryMode.add(entry.id);
+            repositoryMessageStarts.set(entry.id, entry.history?.messages?.at(-1)?.id);
+          }
+        } else {
+          automaticHistoryPaused.delete(entry.id);
+          repositoryHistoryMode.add(entry.id);
+          const hiddenMessages = repositoryMessageStarts.has(entry.id);
+          repositoryMessageStarts.delete(entry.id);
+          if (!hiddenMessages || (entry.history?.messages?.length || 0) <= 1) loadRepositoryHistory(entry, 5);
+        }
+        renderRepositoryEntries();
+        scheduleLayout();
+        return;
+      }
+      const button = event.target.closest('[data-repository-action]');
+      if (!button || button.disabled) return;
+      event.stopPropagation();
+      const request = {action: button.dataset.repositoryAction, candidate: button.dataset.candidate};
+      if (request.action === 'plan') request.operation = button.dataset.operation;
+      if (request.action === 'open') request.target = button.dataset.target;
+      if (request.action === 'open' && request.target === 'monitor') {
+        const entry = (snapshot.repositoryEntries || []).find(row => row.id === request.candidate);
+        if (entry && !entry.savedSession) {
+          repositoryStarting.add(entry.id);
+          expandedRepositoryEntries.add(entry.id);
+          renderRepositoryEntries();
+          scheduleLayout();
+          return;
+        }
+      }
+      requestRepository(request);
+    });
+    const chatReadStates = new Map();
+    const chatReadKeys = new Map();
+    const unreadStorageKey = 'aam.chatReadStates.v1';
+    function restoreChatReadStates(rows, force = false) {
+      if (!Array.isArray(rows)) return;
+      for (const [key, state] of rows.slice(-512)) {
+        if (typeof key !== 'string' || !state || !Array.isArray(state.ids) ||
+            !state.ids.every(id => typeof id === 'string') || state.ids.length > 200 ||
+            !Number.isSafeInteger(state.count) || state.count < 0 ||
+            !Number.isFinite(state.time) || !Number.isFinite(state.savedAt)) continue;
+        if (force || (chatReadStates.get(key)?.savedAt || 0) <= state.savedAt) {
+          chatReadStates.set(key, {...state, ids: [...state.ids]});
+        }
+      }
+    }
+    if (options.live && !options.preview) {
+      try { restoreChatReadStates(JSON.parse(localStorage.getItem(unreadStorageKey))); } catch {}
+    }
+    function saveChatReadStates() {
+      if (!options.live || options.preview) return;
+      try { localStorage.setItem(unreadStorageKey, JSON.stringify([...chatReadStates].slice(-512))); } catch {}
+    }
+    function unreadMessageId(message) {
+      const id = message.id || '';
+      if (id.startsWith('codex-db:')) {
+        try {
+          const cursor = JSON.parse(id.slice('codex-db:'.length));
+          return `codex-db:${cursor.thread}:${cursor.item}`;
+        } catch {}
+      }
+      const parts = id.split(':');
+      if (parts.length === 5 && parts.every(part => /^\d+$/.test(part))) return parts.slice(0, 4).join(':');
+      return id;
+    }
+    function updateChatReadState(id, key, messages, selected, savedConversation = false) {
+      chatReadKeys.set(id, key);
+      const incoming = messages.filter(message => message.role === 'agent' &&
+        message.id && (message.html || message.text || message.images?.length));
+      const state = chatReadStates.get(key);
+      if (savedConversation && !incoming.length) return false;
+      const ids = incoming.map(unreadMessageId);
+      const time = incoming.reduce((latest, message) => Math.max(latest, Date.parse(message.startedAt) || 0), state?.time || 0);
+      let count = state?.count || 0;
+      if (state && !selected) {
+        const known = new Set(state.ids);
+        let boundary = -1;
+        for (let index = 0; index < ids.length; index++) if (known.has(ids[index])) boundary = index;
+        for (let index = 0; index < incoming.length; index++) {
+          if (known.has(ids[index])) continue;
+          const newer = boundary >= 0 ? index > boundary :
+            state.time ? (Date.parse(incoming[index].startedAt) || 0) > state.time : true;
+          if (newer) count++;
+        }
+      }
+      if (selected) count = 0;
+      // An empty transient snapshot must not erase the last observed boundary.
+      const nextIds = ids.length ? ids.slice(-200) : state?.ids || [];
+      if (state && count === state.count && time === state.time &&
+          nextIds.length === state.ids.length && nextIds.every((id, index) => id === state.ids[index])) return false;
+      chatReadStates.set(key, {ids: nextIds, time, count, savedAt: Date.now()});
+      return true;
+    }
+    function observeChatMessages(value) {
+      let changed = false;
+      for (const session of value.sessions) {
+        const messages = (session.activities || []).filter(activity => activity.type === 'message');
+        changed = updateChatReadState(session.id, session.id, messages, session.id === selectedSession) || changed;
+      }
+      for (const entry of value.repositoryEntries || []) {
+        if (!entry.savedSession) continue;
+        changed = updateChatReadState(entry.id, 'codex:' + entry.savedSession.id,
+          entry.history?.messages || [], entry.id === selectedSession, true) || changed;
+      }
+      if (changed) saveChatReadStates();
+    }
+    function markChatRead(id) {
+      const key = chatReadKeys.get(id) || id;
+      const state = chatReadStates.get(key);
+      if (state) {
+        chatReadStates.set(key, {...state, count: 0, savedAt: Date.now()});
+        saveChatReadStates();
+      }
+    }
+    function chatUnreadCount(id) {
+      return chatReadStates.get(chatReadKeys.get(id) || id)?.count || 0;
+    }
+    const acknowledgedCompletions = new Map();
+    const imageDrafts = new Map();
+    const imageErrors = new Map();
+    const maxImageBytes = 4 * 1024 * 1024;
+    let imageSerial = 0;
+    const imageUrls = id => (imageDrafts.get(id) || []).map(image => image.url);
+    const imageModels = id => (imageDrafts.get(id) || []).map(image => ({id: image.id, src: image.preview}));
+    const expanded = new Set(), contexts = new Set(), histories = new Set();
+    const initializedSessions = new Set();
+    let overviewCounts = null;
     const titleHighlights = new WeakMap();
+    const historyInitialized = new Set();
+    const recentStarts = new Map();
+    // Append mode retains messages already shown, including those evicted from live snapshots.
+    const accumulating = new Set();
+    const retainedMessages = new Map();
+    const repositoryMessageStarts = new Map();
+    const historyLoads = new Map(), automaticHistoryPaused = new Set(), historyFailures = new Set();
+    const mutedHistoryScroll = new WeakSet();
+    const chatScrollPositions = new WeakMap();
+    const chatClips = new WeakMap();
+    const composerHistory = new WeakMap();
+    const inputHistoryErrors = new Map();
     const historySignatures = new Map(), drafts = new Map(), composerSizes = new WeakMap(), threadMasks = new WeakMap();
     let snapshot = {sessions:[],usage:[],version:'',loading:true}, query = '', counter = 0, composing = false, resetsExpanded = false, resetsPendingGeneration = null;
-    let layoutPending = false, destroyed = false, pointerY = null;
+    let layoutPending = false, destroyed = false, selectedSession = null, listQuery = '', listScroll = 0, listReading = null;
     const emit = message => send(message);
-    const settings = options.settings === false ? {active:()=>false,update:()=>{},open:()=>{},close:()=>{},destroy:()=>{}} : window.AAMSettings.mount(product, emit, scheduleLayout);
+    function closeSessionMenus(restoreFocus = false) {
+      for (const menu of product.querySelectorAll('.aam-session-actions-popover:popover-open')) {
+        menu.hidePopover();
+        const trigger = menu.parentElement.querySelector('[data-session-menu-toggle]');
+        trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) trigger.focus({preventScroll: true});
+      }
+    }
+    function openSessionMenu(trigger, keyboard = false) {
+      const menu = trigger.parentElement.querySelector('[popover]');
+      const wasOpen = menu.matches(':popover-open');
+      closeSessionMenus();
+      if (wasOpen) return;
+      const viewport = window.visualViewport;
+      const bounds = {
+        left: viewport?.offsetLeft || 0,
+        top: viewport?.offsetTop || 0,
+        width: viewport?.width || window.innerWidth,
+        height: viewport?.height || window.innerHeight,
+      };
+      const anchor = trigger.getBoundingClientRect();
+      const inset = 6;
+      let top = Math.max(bounds.top, anchor.top - inset);
+      menu.style.maxWidth = `${Math.max(0, bounds.width - 16)}px`;
+      menu.style.paddingTop = `${Math.max(0, anchor.top - top - 1)}px`;
+      menu.querySelector('[data-session-menu-close]').style.top = menu.style.paddingTop;
+      menu.style.maxHeight = `${Math.max(44, bounds.top + bounds.height - top - 8)}px`;
+      menu.showPopover();
+      const firstItem = menu.querySelector('.aam-session-menu-item');
+      const closeButton = menu.querySelector('[data-session-menu-close]');
+      const centerOffset = firstItem ? (firstItem.getBoundingClientRect().height - closeButton.getBoundingClientRect().height) / 2 : 0;
+      top = Math.max(bounds.top, anchor.top - inset - centerOffset);
+      const paddingTop = Math.max(0, anchor.top - top - 1 - centerOffset);
+      menu.style.paddingTop = `${paddingTop}px`;
+      closeButton.style.top = `${paddingTop + centerOffset}px`;
+      menu.style.maxHeight = `${Math.max(44, bounds.top + bounds.height - top - 8)}px`;
+      const rect = menu.getBoundingClientRect();
+      menu.style.top = `${top}px`;
+      menu.style.left = `${Math.max(bounds.left + 8, Math.min(anchor.right + inset - rect.width, bounds.left + bounds.width - rect.width - 8))}px`;
+      trigger.setAttribute('aria-expanded', 'true');
+      if (keyboard) menu.querySelector('.aam-session-menu-item:enabled')?.focus({preventScroll: true});
+    }
+    const dismissMenusForResize = () => closeSessionMenus();
+    let menuPointerIntent = null;
+    product.addEventListener('pointerdown', event => {
+      const button = event.target.closest('[data-session-menu-toggle], [data-session-menu-close]');
+      if (!button) { menuPointerIntent = null; return; }
+      const owner = button.closest('.aam-session-actions');
+      const menu = owner.querySelector('[popover]');
+      menuPointerIntent = {
+        menu,
+        dismiss: button.hasAttribute('data-session-menu-close') || menu.matches(':popover-open'),
+        time: performance.now(),
+      };
+    }, true);
+    window.addEventListener('resize', dismissMenusForResize);
+    window.visualViewport?.addEventListener('resize', dismissMenusForResize);
+    product.addEventListener('scroll', event => {
+      if (!event.target.closest('.aam-session-actions-popover')) closeSessionMenus();
+    }, true);
+    product.addEventListener('click', event => {
+      const pointerIntent = menuPointerIntent;
+      menuPointerIntent = null;
+      if (event.target.closest('[data-session-menu-close]')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        closeSessionMenus(event.detail === 0);
+        return;
+      }
+      const trigger = event.target.closest('[data-session-menu-toggle]');
+      if (trigger) {
+        event.preventDefault();
+        const menu = trigger.parentElement.querySelector('[popover]');
+        // Native popover light-dismiss may run before click, or a tap may land
+        // on the trigger underneath the close button. Keep the original intent.
+        if (pointerIntent?.menu === menu && pointerIntent.dismiss && performance.now() - pointerIntent.time < 1500) {
+          event.stopImmediatePropagation();
+          closeSessionMenus();
+          return;
+        }
+        openSessionMenu(trigger, event.detail === 0);
+      } else if (event.target.closest('.aam-session-menu-item:enabled')) {
+        closeSessionMenus();
+      } else if (!event.target.closest('.aam-session-actions-popover')) {
+        closeSessionMenus();
+      }
+    }, true);
+    const settings = options.settings === false ? {active:()=>false,update:()=>{},open:()=>{},close:()=>{},destroy:()=>{}} : window.AAMSettings.mount(product, emit, scheduleLayout, navigateFocus, options.live===true&&!options.preview, patchChildren);
     if(options.settings === false) product.querySelector('[data-command="settings"]').hidden = true;
+    let viewModel = {sessions: [], repositoryEntries: [], usage: null};
+    let focusUpdatePending = false;
+    let initialRenderFrame = null;
+    let initialRenderTimer = null;
+
+    function finishInitialRender() {
+      if (initialRenderFrame !== null) cancelAnimationFrame(initialRenderFrame);
+      clearTimeout(initialRenderTimer);
+      initialRenderFrame = initialRenderTimer = null;
+      if (destroyed) return;
+
+      // Commit the final restored geometry while transitions are still disabled.
+      // Enabling them afterward must not animate from an earlier collapsed state.
+      product.getBoundingClientRect();
+      root.classList.remove('aam-initial-render');
+    }
+
+    function scheduleInitialRenderCompletion() {
+      if (!root.classList.contains('aam-initial-render') || snapshot.loading === true) return;
+      if (initialRenderFrame !== null) cancelAnimationFrame(initialRenderFrame);
+      clearTimeout(initialRenderTimer);
+      initialRenderFrame = requestAnimationFrame(finishInitialRender);
+      // Hidden WKWebViews can defer animation frames until the window is shown.
+      initialRenderTimer = setTimeout(finishInitialRender, 50);
+    }
+
+    const updateUsage = window.AAMViews.createUsage({quotaStyle});
+    const updateSession = window.AAMViews.createSession({
+      icon, image, safeHTML, highlight,
+      statusMarkup: status,
+      requestMarkup,
+      progressMarkup,
+    });
     const sessionFor = node => snapshot.sessions.find(session => session.id === node.closest('.aam-session')?.dataset.session);
     const words = () => query.toLowerCase().split(/\s+/u).filter(Boolean);
     const matches = session => words().every(word => session.title.toLowerCase().includes(word));
@@ -154,7 +849,11 @@
       const label = {working:'Working',finished:'Finished (unseen)',request:'Needs response',unknown:'Unknown status'}[session.status] || 'Unknown status';
       let art = '<circle cx="12" cy="12" r="10"/><path class="aam-cutout" d="M11 5h2v9h-2Zm0 11h2v3h-2Z"/>';
       if (session.status === 'finished') art = '<circle cx="12" cy="12" r="10"/><path class="aam-cutout" d="m6 12 2-2 3 3 6-6 2 2-8 8Z"/>';
-      return `<${session.status === 'finished' ? 'button type="button" data-command="seen"' : 'span'} class="aam-state" data-status="${esc(session.status)}" aria-label="${label}" title="${session.status === 'finished' ? 'Mark as seen' : label}"><span class="aam-icon"><svg viewBox="0 0 24 24">${art}</svg></span></${session.status === 'finished' ? 'button' : 'span'}>`;
+      if (session.status === 'finished') {
+        return `<button type="button" class="aam-state" data-status="finished" data-command="seen"
+          aria-label="Mark as seen" title="Mark as seen"><span class="aam-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${art}</svg></span></button>`;
+      }
+      return `<span class="aam-state" data-status="${esc(session.status)}" aria-label="${label}" title="${label}"><span class="aam-icon"><svg viewBox="0 0 24 24">${art}</svg></span></span>`;
     }
     function commandBlock(text, key, caption) {
       if (!text) return '';
@@ -166,6 +865,8 @@
       const request = session.request; if (!request) return '';
       const disabled = !request.enabled, busy = request.phase === 'sending' || request.phase === 'reconciling';
       const off = disabled || busy ? 'disabled' : '';
+      const sendingControl = key => busy && request.sendingControl === key;
+      const sendingIcon = key => sendingControl(key) ? '<span class="aam-send-spinner" aria-hidden="true"></span>' : '';
       let controls = '';
       if (request.questions?.some(question => !question.freeform && !question.choices.length)) {
         return `<div class="aam-question"><p class="aam-question-title">${esc(request.body)}</p><button type="button" class="aam-action" data-command="open">Answer in editor…</button></div>`;
@@ -173,17 +874,17 @@
       if (request.questions?.length) {
         const single = request.questions.length === 1;
         controls += `<form class="aam-question-form ${single ? 'aam-single' : ''}" data-context="${esc(request.context)}" data-enabled="${!disabled && !busy}">${request.questions.map((q,index) => {
-          const own = `<input type="${q.secret ? 'password' : 'text'}" class="aam-custom" aria-label="Your own answer" placeholder="Your own answer" data-question="${esc(q.id)}" data-focus="custom:${esc(q.id)}" autocomplete="off" ${off}>`;
+          const own = options.native&&!q.secret?`<textarea rows="1" class="aam-custom" aria-label="Your own answer" placeholder="Your own answer" data-question="${esc(q.id)}" data-focus="custom:${esc(q.id)}" autocomplete="off" ${off}></textarea>`:`<input type="${q.secret ? 'password' : 'text'}" class="aam-custom" aria-label="Your own answer" placeholder="Your own answer" data-question="${esc(q.id)}" data-focus="custom:${esc(q.id)}" autocomplete="off" ${off}>`;
           const choices = q.choices.map((choice,i) => single
-            ? `<button type="button" class="aam-action" data-preset="${esc(choice.label)}" data-question="${esc(q.id)}" data-focus="choice:${index}:${i}" ${off}>${esc(choice.label)}</button>${choice.description ? `<p class="aam-answer-description">${esc(choice.description)}</p>` : ''}`
+            ? `<input type="radio" name="q-${index}-${esc(session.id)}" value="${esc(choice.label)}" ${i === 0 ? 'checked' : ''} hidden ${off}><button type="button" class="aam-action" data-preset="${esc(choice.label)}" data-question="${esc(q.id)}" data-focus="choice:${index}:${i}" ${off} aria-busy="${sendingControl(`choice:${q.id}:${choice.label}`)}">${sendingIcon(`choice:${q.id}:${choice.label}`)}${esc(choice.label)}</button>${choice.description ? `<p class="aam-answer-description">${esc(choice.description)}</p>` : ''}`
             : `<label class="aam-answer"><input type="radio" name="q-${index}-${esc(session.id)}" value="${esc(choice.label)}" data-focus="choice:${index}:${i}" ${i === 0 ? 'checked' : ''} ${off}><span class="aam-answer-text">${esc(choice.label)}</span></label>${choice.description ? `<p class="aam-answer-description">${esc(choice.description)}</p>` : ''}`).join('');
-          return `<fieldset data-question="${esc(q.id)}"><legend class="aam-question-title">${esc(q.title)}</legend>${choices}${q.freeform ? `<div class="${single ? 'aam-single-own' : ''}"><label class="aam-answer"><input type="radio" name="q-${index}-${esc(session.id)}" value="custom" data-own="true" tabindex="-1" data-focus="own:${index}" ${single ? 'hidden' : ''} ${off}>${own}</label>${single ? `<button type="submit" class="aam-action aam-primary" data-focus="submit" ${off}>Send answer</button>` : ''}</div>` : ''}</fieldset>`;
-        }).join('')}${single ? '' : `<button type="submit" class="aam-action aam-primary aam-send" data-focus="submit" ${off}>Send answer</button>`}</form>`;
+          return `<fieldset data-question="${esc(q.id)}"><legend class="aam-question-title">${esc(q.title)}</legend>${choices}${q.freeform ? `<div class="${single ? 'aam-single-own' : ''}"><label class="aam-answer"><input type="radio" name="q-${index}-${esc(session.id)}" value="custom" data-own="true" tabindex="-1" data-focus="own:${index}" ${single ? 'hidden' : ''} ${off}>${own}</label>${single ? `<button type="submit" class="aam-action aam-primary" data-focus="submit" ${off} aria-busy="${sendingControl('submit')}">${sendingIcon('submit')}Send answer</button>` : ''}</div>` : ''}</fieldset>`;
+        }).join('')}${single && request.questions[0].freeform ? '' : `<button type="submit" class="aam-action aam-primary aam-send" data-focus="submit" ${off} aria-busy="${sendingControl('submit')}">${sendingIcon('submit')}Send answer</button>`}</form>`;
       } else controls += `<p class="aam-question-title">${esc(request.body)}</p>`;
       const commandAction = request.command ? (request.actions || []).find(action => !action.detail && (action.primary || /^allow once$/i.test(action.label))) : null;
       if(!commandAction) controls += commandBlock(request.command, `${session.id}:${request.context}:command`, 'Command');
       const immediate = (request.actions || []).filter(action => !action.detail), scoped = (request.actions || []).filter(action => action.detail);
-      const button = action => `<button type="button" class="aam-action ${action.primary ? 'aam-primary' : ''}" data-response="${esc(action.id)}" data-focus="action:${esc(action.id)}" ${off}>${action.label === 'Allow similar' ? '' : icon(action.id === 'deny' || /deny|decline/i.test(action.label) ? 'x' : 'check')}${esc(action.label)}</button>`;
+      const button = action => `<button type="button" class="aam-action ${action.primary ? 'aam-primary' : ''}" data-response="${esc(action.id)}" data-focus="action:${esc(action.id)}" ${off} aria-busy="${sendingControl(`action:${action.id}`)}">${sendingIcon(`action:${action.id}`)}${esc(action.label)}</button>`;
       const scopedButton = action => {
         const key=`${session.id}:${request.context}:${action.id}:scope`, open=contexts.has(key), id=`aam-scope-${++counter}`;
         return `<div class="aam-action-detail"><div class="aam-scope-row aam-action ${action.primary?'aam-primary':''} aam-command-split">${button({...action,primary:false})}<button type="button" class="aam-scope-toggle" data-scope="${esc(key)}" tabindex="-1" aria-controls="${id}" aria-expanded="${open}" aria-label="${open?'Hide':'Show'} command scope">${icon('chevron-down')}</button></div><pre id="${id}" class="aam-command is-expanded" ${open?'':'hidden'}><code>${esc(action.detail)}</code></pre></div>`;
@@ -195,22 +896,21 @@
       const ordered=root.classList.contains('aam-preview-compact-hovers')?(request.actions||[]):[...immediate,...scoped];
       controls += `<div class="aam-actions">${ordered.map(action=>action===commandAction?commandButton(action):action.detail?scopedButton(action):button(action)).join('')}</div>`;
       if (!request.actions?.length && !request.questions?.length) controls += '<button type="button" class="aam-action" data-command="open">Answer in editor…</button>';
-      const note = busy ? (request.phase === 'sending' ? 'Sending…' : 'Checking delivery…') : request.error || (!request.enabled ? 'Waiting for a live connection to the agent.' : '');
-      return `<div class="aam-question ${request.questions?.length ? '' : 'aam-approval'}" data-render-key="request:${esc(request.context)}"><span class="aam-request-mark" aria-hidden="true">${icon('circle-alert')}</span>${controls}${note ? `<p class="aam-status-note" role="status">${esc(note)}</p>` : ''}</div>`;
+      const note = busy ? (request.sendingControl ? '' : request.phase === 'sending' ? 'Sending…' : 'Checking delivery…') : request.error || (!request.enabled ? 'Waiting for a live connection to the agent.' : '');
+      return `<div class="aam-question ${request.questions?.length ? '' : 'aam-approval'}" data-render-key="request:${esc(request.context)}"><span class="aam-request-mark" aria-hidden="true">${icon('circle-alert')}</span>${controls}${note ? `<p class="aam-status-note" data-bind="delivery-note" role="status">${esc(note)}</p>` : ''}</div>`;
     }
     function progressMarkup(session) {
       const text=Array.from(typeof session.progress==='string'&&session.progress.trim()?session.progress:'Working…').slice(0,512).join('');
-      return session.status==='working'&&!session.request&&text ? `<p class="aam-work-status" title="${esc(text)}"><span class="aam-work-glow" aria-hidden="true">${esc(text)}</span><span class="aam-work-text">${esc(text)}</span></p>` : '';
+      if(session.status!=='working'||session.request)return options.preview&&session.interrupted?'<p class="aam-preview-interrupted" role="status">Interrupted</p>':'';
+      const caption=session.interrupting?'Stopping…':text;
+      const progress=`<p class="aam-work-status" title="${esc(caption)}"><span class="aam-work-text">${esc(caption)}</span></p>`;
+      return `<div class="aam-preview-work-row${session.interrupting ? ' is-stopping' : ''}">${progress}</div>`;
     }
-    function composerMarkup(session) {
-      if (session.request || !['idle','finished'].includes(session.status)) return '';
-      const text=drafts.get(session.id)||'', enabled=session.authoritative!==false;
-      return `<form class="aam-composer${text.trim()?' has-draft':''}"><textarea class="aam-compose-input" rows="1" aria-label="Message agent" placeholder="Message agent…" data-focus="compose" autocomplete="off" ${enabled?'':'disabled'}>${esc(text)}</textarea><button type="submit" class="aam-action" data-focus="compose-send" aria-label="Send message" title="Send message" ${enabled&&text.trim()&&Array.from(text).length<=16000?'':'disabled'}>${icon('arrow-up')}</button></form>`;
-    }
-    function sessionMarkup(session) {
-      const history = session.history || {}, messages = histories.has(session.id) ? history.messages || [] : [];
-      const metadata = [[icon('folder'),session.directory,session.fullDirectory || session.directory],[icon('branch'),session.branch,session.branch],[icon('cpu'),session.model,session.model]];
-      return `<article class="aam-session ${expanded.has(session.id) ? 'is-expanded' : ''}" data-session="${esc(session.id)}" data-status="${esc(session.status)}"><div class="aam-row"><span class="aam-group-marker"><button type="button" class="aam-robot-open" data-command="toggle" aria-label="Collapse / expand session" aria-expanded="${expanded.has(session.id)}"><span class="aam-session-mark" aria-hidden="true"></span></button></span><button type="button" class="aam-open" data-command="open" data-focus="title" title="Switch to ${esc(session.app)}"><span class="aam-open-title">${esc(session.title)}</span><span class="aam-open-destination">${icon('arrow-right')}<img src="${image(session.icon)}" width="16" height="16" alt=""></span></button><span class="aam-state-slot">${status(session)}</span><button type="button" class="aam-toggle" data-command="toggle" aria-label="Collapse / expand session" aria-expanded="${expanded.has(session.id)}">${icon('chevron-right')}</button></div><div class="aam-detail"><div class="aam-clip"><div class="aam-detail-content"><div class="aam-messages ${messages.length ? 'has-history' : ''}">${messages.map(message => `<div class="aam-message"><span class="aam-message-dot" aria-hidden="true"></span>${safeHTML(message.html)}</div>`).join('')}<div class="aam-latest aam-message"><span class="aam-message-dot" aria-hidden="true"></span>${session.html ? safeHTML(session.html) : '<p>No messages yet</p>'}</div><button type="button" class="aam-previous" data-command="history" aria-label="Previous message" title="Previous message" ${history.loading || (history.exhausted && (histories.has(session.id) || !history.messages?.length)) ? 'disabled' : ''}>${icon('chevron-up')}</button>${history.loading ? '<p class="aam-status-note">Loading previous message…</p>' : ''}${history.error ? `<p class="aam-status-note" role="status">${esc(history.error)}</p>` : ''}</div>${progressMarkup(session)}${requestMarkup(session)}${composerMarkup(session)}<div class="aam-meta">${metadata.filter(([,value]) => value).map(([art,value,hint]) => `<div class="aam-meta-line">${art}<span title="${esc(hint)}">${esc(value)}</span></div>`).join('')}</div></div></div></div></article>`;
+    function conversationStart(session) {
+      const messages=session.conversation||[];
+      if(!histories.has(session.id))return Math.max(0,messages.length-1);
+      if(recentStarts.has(session.id))return Math.max(0,messages.findIndex(m=>m.id===recentStarts.get(session.id)));
+      return 0;
     }
     function updateFormValidity(form) {
       const button=form.querySelector('button[type="submit"]');if(!button)return;
@@ -218,16 +918,20 @@
         const selected=fieldset.querySelector('input[type="radio"]:checked');
         return selected && (!selected.dataset.own || !!fieldset.querySelector('.aam-custom')?.value.trim());
       });
+      for(const preset of form.querySelectorAll('[data-preset]')){
+        const selected=preset.closest('fieldset').querySelector('input[type="radio"]:checked');
+        preset.setAttribute('aria-pressed',String(!!selected&&!selected.dataset.own&&selected.value===preset.dataset.preset));
+      }
       button.disabled=form.dataset.enabled!=='true'||!valid;
     }
     function preserve(node) {
       if (!node) return null;
       return {context:node.querySelector('.aam-question-form')?.dataset.context, focus:node.contains(document.activeElement) ? document.activeElement.dataset.focus : null,
-        inputs:Array.from(node.querySelectorAll('.aam-question-form input, .aam-compose-input')).map(input => ({key:input.dataset.focus,value:input.value,checked:input.checked,start:input.selectionStart,end:input.selectionEnd}))};
+        inputs:Array.from(node.querySelectorAll('.aam-question-form input, .aam-question-form textarea')).map(input => ({key:input.dataset.focus,value:input.value,checked:input.checked,start:input.selectionStart,end:input.selectionEnd}))};
     }
     function restore(node, saved) {
       if (!saved || saved.context !== node.querySelector('.aam-question-form')?.dataset.context) return;
-      for (const input of node.querySelectorAll('.aam-question-form input, .aam-compose-input')) {
+      for (const input of node.querySelectorAll('.aam-question-form input, .aam-question-form textarea')) {
         const old = saved.inputs.find(item => item.key === input.dataset.focus); if (!old) continue;
         if(input.value!==old.value)input.value=old.value; if(input.checked!==old.checked)input.checked=old.checked;
         if (old.start !== null && (input.selectionStart!==old.start||input.selectionEnd!==old.end)) try { input.setSelectionRange(old.start,old.end); } catch {}
@@ -235,25 +939,47 @@
       const focus = Array.from(node.querySelectorAll('[data-focus]')).find(item => item.dataset.focus === saved.focus);
       if (focus && !focus.disabled && document.activeElement!==focus) focus.focus({preventScroll:true});
     }
-    function renderUsageResets(){
-      const quota=product.querySelector('.aam-usage');let summary=snapshot.usageResets;
-      if(!quota||!summary)return;
-      if(resetsPendingGeneration!==null){
-        if((summary.generation||0)>=resetsPendingGeneration||summary.phase==='error')resetsPendingGeneration=null;
-        else summary={...summary,phase:'loading',credits:null,availableCount:null};
+    function renderUsageResets() {
+      let summary = snapshot.usageResets;
+      if (summary && resetsPendingGeneration !== null) {
+        if ((summary.generation || 0) >= resetsPendingGeneration || summary.phase === 'error') {
+          resetsPendingGeneration = null;
+        } else {
+          summary = {...summary, phase: 'loading', credits: null, availableCount: null};
+        }
       }
-      quota.classList.add('aam-usage-resets');
-      let panel=quota.querySelector('.aam-reset-list');
-      if(!panel){panel=document.createElement('section');panel.id='aam-reset-list';panel.className='aam-reset-list';panel.setAttribute('aria-label','Usage limit resets');quota.prepend(panel);}
-      let toggle=quota.querySelector('[data-command="reset-credits"]');
-      if(!toggle){toggle=document.createElement('button');toggle.type='button';toggle.className='aam-resets-toggle';toggle.dataset.command='reset-credits';toggle.setAttribute('aria-controls',panel.id);quota.querySelector('.aam-usage-date').append(toggle);}
-      toggle.setAttribute('aria-expanded',String(resetsExpanded));toggle.setAttribute('aria-label',resetsExpanded?'Hide usage limit resets':'Show usage limit resets');toggle.title=resetsExpanded?'Hide usage limit resets':'Show usage limit resets';toggle.disabled=snapshot.usageResetsEnabled===false;
-      patchHTML(toggle,icon('more'));
-      panel.hidden=!resetsExpanded;
-      const loading=summary.phase==='idle'||summary.phase==='loading';panel.setAttribute('aria-busy',String(loading));
-      const rows=Array.isArray(summary.credits)?summary.credits:[];
-      const date=value=>new Date(value*1000).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
-      patchHTML(panel,summary.phase==='error'?`<p role="alert">${esc(summary.error||'Could not load usage limit resets. Close and reopen to retry.')}</p>`:loading?'<div class="aam-resets-loading" role="status"><span class="aam-resets-spinner" aria-hidden="true"></span><span>Loading usage limit resets…</span></div>':`<h3><span class="aam-reset-heading">Usage limit resets${Number.isInteger(summary.availableCount)?` <span class="aam-reset-count">${summary.availableCount} available</span>`:''}</span><span>Expires</span></h3>${rows.length?rows.map(credit=>`<div class="aam-reset-row"><span>${esc(credit.title||'Usage reset')}</span><span class="aam-reset-expiry">${credit.expiresAt==null?'No expiration':esc(date(credit.expiresAt))}</span></div>`).join(''):`<p>${summary.availableCount===0?'No resets available.':'Expiration details unavailable.'}</p>`}`);
+      const windows = snapshot.usage?.length ? snapshot.usage : summary
+        ? [{label: 'usage', remaining: null, reset: '—'}] : [];
+      const date = value => new Date(value * 1000).toLocaleString('en-GB', {
+        day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      });
+      const model = {
+        windows: windows.map((window, index) => ({
+          _key: `${window.label}:${index}`,
+          label: window.label,
+          remaining: window.remaining ?? null,
+          reset: Number.isFinite(window.resetsAt)
+            ? new Date(window.resetsAt * 1000).toLocaleString('en-GB', {
+              day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+            }) : window.reset || '',
+          panelId: 'aam-reset-list',
+          resetsDisabled: snapshot.usageResetsEnabled === false,
+          resets: index === 0 && summary ? {
+            expanded: resetsExpanded,
+            loading: summary.phase === 'idle' || summary.phase === 'loading',
+            error: summary.phase === 'error'
+              ? summary.error || 'Could not load usage limit resets. Close and reopen to retry.' : null,
+            availableCount: summary.availableCount ?? null,
+            resets: (summary.credits || []).map((credit, creditIndex) => ({
+              _key: `${credit.expiresAt}:${credit.title}:${creditIndex}`,
+              title: credit.title || 'Usage reset',
+              expiration: credit.expiresAt == null ? 'No expiration' : date(credit.expiresAt),
+            })),
+          } : null,
+        })),
+      };
+      updateUsage(product.querySelector('.aam-usage-windows'), model, viewModel.usage);
+      viewModel = {...viewModel, usage: model};
     }
     function quotaStyle(remaining){
       if(remaining===null||!Number.isFinite(remaining))return '';
@@ -265,54 +991,358 @@
       const color=from.map((channel,index)=>Math.round(channel+(to[index]-channel)*fraction)).join(' ');
       return `--aam-quota-color:${color};--aam-quota-text-color:${remaining<=50?`rgb(${color})`:'light-dark(#776385,#c0afd8)'};--aam-quota-text-weight:${remaining<=40?'700':'400'}`;
     }
+    function sessionNode(id) { return [...groups.children, ...repositoryRows.children].find(node=>node.dataset.session===id); }
+    function atChatBottom(body) {
+      return body.scrollHeight - body.clientHeight - body.scrollTop <= 1;
+    }
+    function rememberChatScroll(body, following = atChatBottom(body)) {
+      chatScrollPositions.set(body, {
+        following, top: body.scrollTop, height: body.scrollHeight, viewport: body.clientHeight,
+      });
+    }
+    function chatFollowsBottom(body) {
+      const saved = chatScrollPositions.get(body);
+      if (!saved) return atChatBottom(body);
+      // A direct scroll changes the offset; a resize can change the bottom
+      // without changing the offset. Only the former cancels following.
+      if (saved.height === body.scrollHeight && saved.viewport === body.clientHeight &&
+          Math.abs(saved.top - body.scrollTop) > 1) {
+        rememberChatScroll(body);
+      }
+      return chatScrollPositions.get(body).following;
+    }
+    function scrollChatToBottom(body) {
+      body.scrollTop = body.scrollHeight;
+      rememberChatScroll(body, true);
+    }
+    function releaseChatBottom(body) {
+      rememberChatScroll(body, false);
+      const load = historyLoads.get(body.closest('.aam-session')?.dataset.session);
+      if (load) load.bottom = false;
+    }
+    function readingPosition(node) {
+      const body=node?.querySelector('.aam-session-body');
+      if(!body||!selectedSession)return null;
+      const viewport=body.getBoundingClientRect();
+      const anchor=Array.from(body.querySelectorAll('.aam-message[data-render-key]')).find(message=>message.getBoundingClientRect().bottom>viewport.top+1);
+      return {key:anchor?.dataset.renderKey,offset:anchor?anchor.getBoundingClientRect().top-viewport.top:0,top:body.scrollTop,height:body.scrollHeight,
+        atBottom:chatFollowsBottom(body),
+        followsLatest:body.scrollHeight-body.clientHeight-body.scrollTop <= body.clientHeight * 0.25};
+    }
+    function restoreReadingPosition(node, position, bottom=false) {
+      const body=node?.querySelector('.aam-session-body');if(!body)return;
+      if(bottom || position?.atBottom){scrollChatToBottom(body);return;}
+      if(!position)return;
+      const anchor=Array.from(body.querySelectorAll('.aam-message[data-render-key]')).find(message=>message.dataset.renderKey===position.key);
+      if(anchor)body.scrollTop+=anchor.getBoundingClientRect().top-body.getBoundingClientRect().top-position.offset;
+      else body.scrollTop=position.top+Math.max(0,body.scrollHeight-position.height);
+      rememberChatScroll(body, false);
+    }
+    function historyPage(session) { return JSON.stringify([session.history?.messages?.map(message=>message.id)||[],!!session.history?.exhausted]); }
+    function clearHistoryLoad(id) {
+      const load=historyLoads.get(id);if(load)clearTimeout(load.timer);
+      historyLoads.delete(id);
+    }
+    function observeHistoryLoad(id, history) {
+      const load = historyLoads.get(id);
+      if (load && !history?.error) load.errorCleared = true;
+      if (load && !history?.loading && (historyPage({history}) !== load.page ||
+          (history?.error && (load.errorCleared || history.error !== load.initialError)))) load.finished = true;
+      return load;
+    }
+    function previousMessages(session,{bottom=false,automatic=false}={}) {
+      if(!session||historyLoads.has(session.id)||session.history?.loading)return;
+      if(automatic&&(automaticHistoryPaused.has(session.id)||historyFailures.has(session.id)||session.history?.error))return;
+      if(!automatic){automaticHistoryPaused.delete(session.id);historyFailures.delete(session.id);}
+      seen(session);
+      const wasHistory=histories.has(session.id),start=conversationStart(session);
+      if(wasHistory&&!accumulating.has(session.id)&&start===0&&session.history?.exhausted)return;
+      accumulating.delete(session.id);
+      if(!recentStarts.has(session.id)&&session.conversation[start])recentStarts.set(session.id,session.conversation[start].id);
+      let count=5;
+      if(start>0){const cached=Math.min(count,start);recentStarts.set(session.id,session.conversation[start-cached].id);count-=cached;}
+      histories.add(session.id);
+      const position=selectedSession===session.id?readingPosition(sessionNode(session.id)):null;
+      let load;
+      if(count>0&&!session.history?.exhausted){
+        load={page:historyPage(session),bottom,finished:false,initialError:session.history?.error,errorCleared:!session.history?.error,timer:null};historyLoads.set(session.id,load);
+        load.timer=setTimeout(()=>{
+          if(historyLoads.get(session.id)!==load)return;
+          clearHistoryLoad(session.id);historyFailures.add(session.id);setSnapshot(snapshot);
+        },15000);
+      }
+      setSnapshot(snapshot);
+      if(selectedSession===session.id)restoreReadingPosition(sessionNode(session.id),wasHistory?position:null,bottom);
+      if(load){
+        const anchor=session.conversation?.find(message=>!message.id.startsWith('monitor-'))?.id;
+        const result=emit({type:'history',session:session.id,count,anchor});
+        if(result&&typeof result.then==='function')Promise.resolve(result).then(accepted=>{
+          if(accepted===false&&historyLoads.get(session.id)===load){clearHistoryLoad(session.id);historyFailures.add(session.id);setSnapshot(snapshot);}
+        },()=>{if(historyLoads.get(session.id)===load){clearHistoryLoad(session.id);historyFailures.add(session.id);setSnapshot(snapshot);}});
+      }
+    }
+    function loadAtTop(body,gesture=false) {
+      if(compactPullRequest||!selectedSession||body.closest('.aam-session')?.dataset.session!==selectedSession)return;
+      if(gesture)automaticHistoryPaused.delete(selectedSession);
+      if(body.scrollTop>48)return;
+      const session = snapshot.sessions.find(session=>session.id===selectedSession);
+      if (session) { previousMessages(session,{automatic:true}); return; }
+      const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === selectedSession);
+      if (!entry?.savedSession || automaticHistoryPaused.has(entry.id) || entry.history?.loading || historyLoads.has(entry.id) ||
+          entry.history?.error || repositoryHistoryErrors.has(entry.id)) return;
+      const hiddenMessages = !repositoryHistoryMode.has(entry.id) || repositoryMessageStarts.has(entry.id);
+      repositoryHistoryMode.add(entry.id);
+      repositoryMessageStarts.delete(entry.id);
+      if (!hiddenMessages || (entry.history?.messages?.length || 0) <= 1) loadRepositoryHistory(entry, 5);
+      renderRepositoryEntries();
+      scheduleLayout();
+    }
+    function openSession(id) {
+      if (selectedSession === id) return;
+      if (compactPullRequest) { compactPullRequest = false; root.classList.remove('aam-pr-mode'); }
+      const session = snapshot.sessions.find(session => session.id === id);
+      const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === id);
+      if (!session && !entry) return;
+      closeSessionMenus();
+      if (selectedSession) markChatRead(selectedSession);
+      markChatRead(id);
+      if (selectedSession) chatPositions.set(selectedSession, readingPosition(sessionNode(selectedSession)));
+      const restoreChat = () => {
+        const position = chatPositions.get(id);
+        restoreReadingPosition(sessionNode(id), position, !position || position.followsLatest);
+      };
+      if (!session) {
+        if (!selectedSession) { listQuery = query; listScroll = list.scrollTop; }
+        selectedSession = id;
+        query = '';
+        root.classList.add('aam-session-mode');
+        expandedRepositoryEntries.add(id);
+        setSnapshot(snapshot);
+        if (needsInitialRepositoryHistory(entry)) loadRepositoryHistory(entry, 1);
+        restoreChat();
+        return;
+      }
+      if(!selectedSession){listQuery=query;listScroll=list.scrollTop;}
+      listReading={id,history:histories.has(id),start:recentStarts.get(id),accumulating:accumulating.has(id)};
+      selectedSession=id;query='';root.classList.add('aam-session-mode');
+      automaticHistoryPaused.delete(id);
+      // Commit the complete chat header before history loading can return early.
+      setSnapshot(snapshot);
+      const visibleCount=(session.history?.messages?.length||0)+session.conversation.slice(conversationStart(session)).length;
+      if(!accumulating.has(id)&&(!histories.has(id)||(visibleCount<=1&&!session.history?.exhausted))&&!session.history?.loading)previousMessages(session,{bottom:true});
+      else {seen(session);histories.add(id);setSnapshot(snapshot);}
+      restoreChat();
+    }
+    function backToSessions() {
+      if (compactPullRequest) { backToChat(); return; }
+      if(!selectedSession)return;
+      const id=selectedSession;
+      if (splitMode) {
+        sessionRail.querySelector(`[data-session="${CSS.escape(id)}"] .aam-open`)?.focus({preventScroll: true});
+        return;
+      }
+      markChatRead(id);
+      clearHistoryLoad(id);automaticHistoryPaused.add(id);
+      if(listReading?.id===id){
+        if(listReading.history)histories.add(id);else histories.delete(id);
+        if(listReading.accumulating)accumulating.add(id);else accumulating.delete(id);
+        if(listReading.start===undefined)recentStarts.delete(id);else recentStarts.set(id,listReading.start);
+      }
+      listReading=null;document.activeElement?.blur();
+      selectedSession=null;query=listQuery;root.classList.remove('aam-session-mode');
+      setSnapshot(snapshot);
+      requestAnimationFrame(()=>{list.scrollTop=listScroll;Array.from(groups.children).find(node=>node.dataset.session===id)?.querySelector('.aam-open')?.focus({preventScroll:true});});
+    }
+    let observedChats = null, observationScheduled = false, observerVisible = true;
+    function reportObservedChats() {
+      if (!options.observeChats || observationScheduled || destroyed) return;
+      observationScheduled = true;
+      queueMicrotask(() => {
+        observationScheduled = false;
+        if (destroyed) return;
+        const sessions = !observerVisible || document.hidden || settings.active() ? [] :
+          [...product.querySelectorAll('.aam-list .aam-session:not([hidden])')]
+            .map(node => node.dataset.session)
+            .filter(id => id === selectedSession || expanded.has(id) || expandedRepositoryEntries.has(id))
+            .slice(0, 32).sort();
+        const signature = JSON.stringify(sessions);
+        if (signature === observedChats) return;
+        for (const id of historyLoads.keys()) {
+          if (!sessions.includes(id)) clearHistoryLoad(id);
+        }
+        observedChats = signature;
+        Promise.resolve(emit({type:'observe_chats',sessions})).catch(() => {
+          if (observedChats === signature) observedChats = null;
+        });
+      });
+    }
+    function observerVisibilityChanged() { reportObservedChats(); }
+    if (options.observeChats) {
+      document.addEventListener('visibilitychange', observerVisibilityChanged);
+      product.addEventListener('click', reportObservedChats);
+    }
     function setSnapshot(value) {
+      if (value.repositoryAction?.phase === 'opening') repositoryLaunchObserved = true;
+      else if (repositoryLaunchObserved || value.repositoryAction?.error ||
+        (repositoryLaunchPending && !value.repositoryEntries?.some(entry => entry.id === repositoryLaunchPending))) {
+        if (repositoryLaunchObserved && repositoryLaunchPending && !value.repositoryAction?.error) {
+          discardImageDraft(repositoryLaunchPending);
+          repositoryDrafts.delete(repositoryLaunchPending);
+          repositoryStarting.delete(repositoryLaunchPending);
+        }
+        repositoryLaunchPending = null;
+        repositoryLaunchObserved = false;
+      }
       if (!value || !Array.isArray(value.sessions)) return;
+      observeChatMessages(value);
       const project = session => {
         const activities = [...(session.activities || [])].sort((a,b) => a.startedAt.localeCompare(b.startedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const message = activities.findLast(a => a.type === 'message' && a.role === 'agent');
         const request = activities.find(a => a.type === 'request' && a.status === 'pending');
         const action = activities.findLast(a => a.type === 'action' && a.current);
-        return {...session, activities, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
+        let conversation=activities.filter(a=>a.type==='message'&&((a.html||a.text||'').trim()));
+        if (histories.has(session.id)) {
+          const retained = retainedMessages.get(session.id) || [];
+          const byId = new Map(retained.map(message => [message.id, message]));
+          const currentIds = new Set(conversation.map(message => message.id));
+          const pairedEchoes = new Set();
+          for (const local of retained) {
+            const acknowledgement = local.id.startsWith('monitor-input:') || local.id.startsWith('monitor-answer:');
+            if (!acknowledgement || currentIds.has(local.id)) continue;
+            // The monitor replaces its acknowledgement with the provider's
+            // message. Retention must replace it too, rather than resurrect it.
+            const echo = conversation.find(message =>
+              message.role === 'user' && !message.id.startsWith('monitor-') &&
+              !pairedEchoes.has(message.id) && message.html === local.html &&
+              Date.parse(message.startedAt) >= Date.parse(local.startedAt));
+            if (!echo) continue;
+            pairedEchoes.add(echo.id);
+            byId.delete(local.id);
+            if (recentStarts.get(session.id) === local.id) recentStarts.set(session.id, echo.id);
+          }
+          for (const message of conversation) byId.set(message.id, message);
+          conversation = [...byId.values()].sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || '') || a.id.localeCompare(b.id));
+          retainedMessages.set(session.id, conversation.slice(conversationStart({...session, conversation})));
+        } else {
+          retainedMessages.delete(session.id);
+        }
+        const status = session.status === 'finished' && acknowledgedCompletions.has(session.id) && acknowledgedCompletions.get(session.id) === session.completion
+          ? 'idle' : session.status;
+        return {...session, status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
       };
       snapshot = {...value,sessions:value.sessions.map(project)};
+      if(selectedSession&&!snapshot.sessions.some(session=>session.id===selectedSession)&&
+        !(snapshot.repositoryEntries || []).some(entry => entry.id === selectedSession)){
+        selectedSession=null;query=listQuery;compactPullRequest=false;root.classList.remove('aam-session-mode','aam-pr-mode');
+        requestAnimationFrame(()=>list.scrollTop=listScroll);
+      }
       const update=product.querySelector('.aam-update-link');
       const release=value.versions?.available;
       const releaseUrl=typeof release?.url==='string'&&/^https:\/\/github\.com\/melsomino\/ai-agent-monitor\/releases\/tag\/[^/?#]+$/.test(release.url);
       const currentVersion=product.querySelector('.aam-version');
-      currentVersion.hidden=!!releaseUrl;
+      currentVersion.hidden=false;
+      text(currentVersion, snapshot.versions?.current || snapshot.version || '');
       update.hidden=!releaseUrl;
-      if(releaseUrl){text(update,`${release.version} available`);update.href=release.url;update.setAttribute('aria-label',`Update available: ${release.version}. Open release on GitHub`);}
-      else{const checked=!release&&value.versions?.checked_at!=null;text(currentVersion,`${snapshot.versions?.current||snapshot.version||''}${checked?' ✓':''}`);currentVersion.title=checked?'Up to date':'Not checked yet';text(update,'');update.removeAttribute('href');update.removeAttribute('aria-label');}
-      settings.update(value);
-      root.style.colorScheme = snapshot.theme || 'dark'; root.dataset.theme = snapshot.theme || 'dark';
+      text(update, '');
+      if (releaseUrl) {
+        const label = `Update available: ${release.version}. Open release on GitHub`;
+        update.href = release.url;
+        update.title = label;
+        update.setAttribute('aria-label', label);
+        currentVersion.title = 'Installed version';
+      } else {
+        const checked = !release && value.versions?.checked_at != null;
+        currentVersion.title = checked ? 'Up to date' : 'Not checked yet';
+        update.removeAttribute('href');
+        update.removeAttribute('title');
+        update.removeAttribute('aria-label');
+      }
+      settings.update(value);renderRepositoryOperation();
+      const theme = snapshot.theme || 'dark';
+      if (root.style.colorScheme !== theme) root.style.colorScheme = theme;
+      if (root.dataset.theme !== theme) root.dataset.theme = theme;
       product.classList.toggle('reduce-motion',snapshot.animate === false);
       const ids = new Set(snapshot.sessions.map(session => session.id));
-      for (const node of groups.querySelectorAll('.aam-session')) if (!ids.has(node.dataset.session)) { signatures.delete(node.dataset.session); expanded.delete(node.dataset.session); drafts.delete(node.dataset.session); node.remove(); }
+      for (const node of groups.querySelectorAll('.aam-session')) if (!ids.has(node.dataset.session)) { initializedSessions.delete(node.dataset.session); expanded.delete(node.dataset.session); drafts.delete(node.dataset.session); clearHistoryLoad(node.dataset.session); automaticHistoryPaused.delete(node.dataset.session); historyFailures.delete(node.dataset.session); recentStarts.delete(node.dataset.session); accumulating.delete(node.dataset.session); retainedMessages.delete(node.dataset.session); histories.delete(node.dataset.session); acknowledgedCompletions.delete(node.dataset.session); historyInitialized.delete(node.dataset.session); node.remove(); }
       const nodes=new Map([...groups.querySelectorAll('.aam-session')].map(node=>[node.dataset.session,node]));
-      let cursor=groups.firstElementChild;
+      const previousSessions = new Map(viewModel.sessions.map(session => [session._key, session]));
+      const nextSessions = [];
+      const counts = snapshot.sessions.reduce((counts, session) => {
+        const state = session.request || session.status === 'request' ? 'waiting' : session.status;
+        counts[state] = (counts[state] || 0) + 1;
+        return counts;
+      }, {});
+      let cursor = groups.firstElementChild;
       for (const session of snapshot.sessions) {
-        if (session.expanded && !signatures.has(session.id)) expanded.add(session.id);
+        if (session.expanded && !initializedSessions.has(session.id)) expanded.add(session.id);
         if (session.request && !historySignatures.has(session.id + ':' + session.request.context)) { expanded.add(session.id); historySignatures.set(session.id + ':' + session.request.context,true); }
+        if(!historyInitialized.has(session.id)){
+          historyInitialized.add(session.id);
+          if(session.history?.show||session.history?.messages?.length||session.history?.loading||session.history?.exhausted||session.history?.error){
+            histories.add(session.id);
+            if(session.conversation.length)recentStarts.set(session.id,session.conversation[0].id);
+          }
+        }
         let node=nodes.get(session.id);
-        const signature=JSON.stringify({...session,activities:undefined,expanded:undefined,completion:undefined});
-        if(signatures.get(session.id)===signature&&node){placeNode(groups,node,cursor);cursor=node.nextElementSibling;continue;}
-        const saved=preserve(node),template=document.createElement('template');template.innerHTML=sessionMarkup(session);
-        const fresh=template.content.firstElementChild;
-        if(node)patchNode(node,fresh);else node=fresh;
-        placeNode(groups,node,cursor);cursor=node.nextElementSibling;
-        restore(node,saved);signatures.set(session.id,signature);
+        const load = observeHistoryLoad(session.id, session.history);
+        const position=selectedSession===session.id?readingPosition(node):null;
+        const history = {
+          ...session.history,
+          loading: session.history?.loading || Boolean(load && !load.finished),
+        };
+        const model = window.AAMViews.sessionModel(session, {
+          splitMode,
+          selected: selectedSession === session.id,
+          expanded: expanded.has(session.id),
+          history,
+          historyVisible: histories.has(session.id),
+          fileHistoryVisible: histories.has(session.id) && !accumulating.has(session.id) && conversationStart(session) === 0,
+          conversationStart: conversationStart(session),
+          draft: drafts.get(session.id) || '',
+          images: imageModels(session.id),
+          imageError: imageErrors.get(session.id),
+          inputHistoryError: inputHistoryErrors.get(session.id),
+          composerFocused: node?.querySelector('.aam-compose-input') === document.activeElement,
+          filter: query,
+          preview: options.preview === true,
+          historyError: history.error || (historyFailures.has(session.id)
+            ? 'Could not load earlier messages.' : null),
+          chatSettingsOpen: contexts.has('chat-settings:' + session.id),
+          counts,
+          contexts: [...contexts],
+        });
+        const saved = preserve(node);
+        if (!node) node = document.createElement('article');
+        updateSession(node, model, previousSessions.get(session.id) || null);
+        placeNode(groups, node, cursor);
+        cursor = node.nextElementSibling;
+        restore(node, saved);
+        nextSessions.push(model);
+        initializedSessions.add(session.id);
+        if(selectedSession===session.id) {
+          const previous = previousSessions.get(session.id);
+          const oldLatest = previous?.messages.items.at(-1);
+          const newLatest = model.messages.items.at(-1);
+          const latestChanged = oldLatest && newLatest &&
+            (oldLatest.id !== newLatest.id || oldLatest.html !== newLatest.html);
+          const newRequest = !compactPullRequest && model.approval &&
+            (!previous?.approval || model.approval.request.context !== previous.approval.request.context);
+          restoreReadingPosition(node, position, load?.bottom || newRequest || (position?.followsLatest && latestChanged));
+        }
+        if(load?.finished)clearHistoryLoad(session.id);
       }
-      const usage=product.querySelector('.aam-usage-windows');
-      const resetInventory=snapshot.usageResets;
-      const quotaWindows=snapshot.usage?.length?snapshot.usage:resetInventory?[{label:'usage',remaining:null,reset:'—'}]:[];
-      const resetPanel=resetInventory?usage.querySelector('.aam-reset-list'):null;
-      const resetToggle=resetInventory?usage.querySelector('[data-command="reset-credits"]'):null;
-      patchHTML(usage,quotaWindows.map((window,index) => `<div class="aam-usage" style="${quotaStyle(window.remaining)}">${index===0&&resetInventory?resetPanel?.outerHTML||'':''}<div class="aam-usage-main"><span class="aam-usage-name">Codex ${esc(window.label)}</span><div class="aam-usage-track" role="progressbar" aria-label="${esc(window.label)} remaining" ${window.remaining === null ? '' : `aria-valuenow="${window.remaining}"`} aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.max(0,Math.min(100,window.remaining || 0))}%"></span></div><span class="aam-usage-percent">${window.remaining === null ? '—' : esc(window.remaining)+'%'}</span></div><span class="aam-usage-date">${esc(window.reset || '')}${index===0&&resetInventory?resetToggle?.outerHTML||'':''}</span></div>`).join('') || '<p class="aam-status-note">Codex usage unavailable</p>');
+      viewModel = {...viewModel, sessions: nextSessions};
       renderUsageResets();
       const note=product.querySelector('.aam-list > .aam-status-note');text(note,snapshot.error || '');note.hidden=!snapshot.error;
       product.querySelectorAll('.aam-question-form').forEach(updateFormValidity);
       applyFilter(false); scheduleLayout();
       if (snapshot.focusSession && !settings.active()) reveal(snapshot.focusSession,true);
+      scheduleInitialRenderCompletion();
+      reportObservedChats();
+      if (splitMode && !selectedSession) {
+        const first = snapshot.sessions[0] || snapshot.repositoryEntries?.[0];
+        if (first) openSession(first.id);
+      }
     }
     function highlight(element,title) {
       const key=JSON.stringify([title,query]);if(titleHighlights.get(element)===key)return;titleHighlights.set(element,key);
@@ -330,18 +1360,240 @@
       element.addEventListener('blur',()=>element.removeAttribute('data-initial-keyboard-focus'),{once:true});
       element.focus({preventScroll:true,focusVisible:true});
     }
+    function loadRepositoryHistory(entry, count) {
+      const history = entry.history;
+      if (historyLoads.has(entry.id) || history?.loading ||
+          (history?.exhausted && (count !== 1 || history.messages?.length))) return;
+      repositoryHistoryRequested.add(entry.id);
+      repositoryHistoryErrors.delete(entry.id);
+      const load = {page: historyPage(entry), bottom: count === 1, finished: false,
+        initialError: history?.error, errorCleared: !history?.error, timer: null};
+      const failed = error => {
+        if (historyLoads.get(entry.id) !== load) return;
+        clearHistoryLoad(entry.id);
+        repositoryHistoryErrors.set(entry.id, error?.message || 'Could not load saved messages. Try again.');
+        renderRepositoryEntries();
+        scheduleLayout();
+      };
+      load.timer = setTimeout(failed, 15000);
+      historyLoads.set(entry.id, load);
+      renderRepositoryEntries();
+      Promise.resolve(emit({type:'history',session:entry.id,count})).then(accepted => {
+        if (accepted === false) failed();
+      }, failed);
+    }
+    function repositorySession(entry) {
+      const pr=entry.pullRequests?.[0],local=entry.worktree?.local;
+      return {id:entry.id,title:entry.title,canRename:Boolean(entry.savedSession),status:'idle',activities:[],conversation:[],
+        directory:entry.directoryLabel||entry.directory,fullDirectory:entry.directory,branch:entry.branch,
+        history:entry.history,pullRequest:{pull_request:{number:pr?.number||0,title:pr?.title||'',url:pr?.url||'',base:pr?.base,state:pr?.state,draft:pr?.draft,ci:pr?.ci,review:pr?.details?.review,new_comments:pr?.details?.newComments===true,
+          local_changes:local?.dirty===true,local_diff:local?{ahead:local.ahead,added:local.added,removed:local.removed}:null}},authoritative:false};
+    }
+    function renderRepositoryEntries() {
+      const entries=(snapshot.repositoryEntries||[]).filter(entry=>!words().length||words().every(word=>[entry.title,entry.repositoryName,entry.directory,entry.branch,...(entry.pullRequests||[]).flatMap(pr=>[String(pr.number),pr.title,pr.base])].filter(Boolean).join(' ').toLowerCase().includes(word)));
+      repositoryRows.hidden = !entries.length || Boolean(selectedSession &&
+        !entries.some(entry => entry.id === selectedSession));
+      for(const entry of entries) {
+        const source=entry.savedSession?.id;
+        if(repositorySources.has(entry.id)&&repositorySources.get(entry.id)!==source){clearHistoryLoad(entry.id);repositoryHistoryRequested.delete(entry.id);repositoryHistoryMode.delete(entry.id);repositoryMessageStarts.delete(entry.id);}
+        repositorySources.set(entry.id,source);
+        observeHistoryLoad(entry.id, entry.history);
+        if((expandedRepositoryEntries.has(entry.id) || selectedSession === entry.id) && needsInitialRepositoryHistory(entry)) {
+          repositoryHistoryRequested.add(entry.id);queueMicrotask(()=>loadRepositoryHistory(entry,1));
+        }
+      }
+      const models = entries.map(entry => window.AAMViews.repositoryModel(entry, {
+        session: repositorySession(entry),
+        history: {...entry.history, loading: entry.history?.loading || Boolean(historyLoads.get(entry.id) && !historyLoads.get(entry.id).finished)},
+        opening: snapshot.repositoryAction?.phase === 'opening' || repositoryLaunchPending === entry.id,
+        starting: repositoryStarting.has(entry.id),
+        draft: repositoryDrafts.get(entry.id) || '',
+        images: imageModels(entry.id),
+        imageError: imageErrors.get(entry.id),
+        inputHistoryError: inputHistoryErrors.get(entry.id),
+        historyVisible: repositoryHistoryMode.has(entry.id),
+        messageStart: repositoryMessageStarts.get(entry.id),
+        hideEarlierMessages: repositoryMessageStarts.has(entry.id),
+        historyError: repositoryHistoryErrors.get(entry.id) || null,
+        expanded: expandedRepositoryEntries.has(entry.id) || selectedSession === entry.id,
+        selected: selectedSession === entry.id,
+      }));
+      const reading = entries.some(entry => entry.id === selectedSession)
+        ? readingPosition(sessionNode(selectedSession)) : null;
+      const load = historyLoads.get(selectedSession);
+      window.AAMViews.core.updateList(repositoryRows, models, viewModel.repositoryEntries, updateSession, 'article');
+      if (reading) restoreReadingPosition(sessionNode(selectedSession), reading, load?.bottom);
+      for (const entry of entries) if (historyLoads.get(entry.id)?.finished) clearHistoryLoad(entry.id);
+      viewModel = {...viewModel, repositoryEntries: models};
+      for (const node of repositoryRows.children) {
+        node.hidden = Boolean(selectedSession && node.dataset.session !== selectedSession);
+      }
+      renderSessionRail();
+      if (splitMode || compactPullRequest) {
+        const model = window.AAMViews.pullRequestPanelModel(snapshot, selectedSession);
+        for (const item of model.items) {
+          const failure = detailFailures.get(item.pullRequest.pullRequest.pull_request.url);
+          if (failure) { item.detailsError = failure; item.detailsLoading = false; }
+        }
+        updatePullRequestPanel(pullRequestPanel, model, pullRequestPanelModel);
+        pullRequestPanelModel = model;
+        if (pendingCommentsUrl && !model.items.some(item => item.pullRequest.pullRequest.pull_request.url === pendingCommentsUrl)) {
+          pendingCommentsUrl = null;
+        }
+        scrollPullRequestComments();
+        const selection = model.items.length ? `${selectedSession}:${model.items[0]._key}` : null;
+        if (selection !== detailsSelection) {
+          detailsSelection = selection;
+          if (selection) queueMicrotask(() => {
+            if (!destroyed && (splitMode || compactPullRequest) && detailsSelection === selection) {
+              requestPullRequestDetails(false);
+            }
+          });
+        }
+      } else {
+        detailsSelection = null;
+      }
+      return entries.length;
+    }
+    function renderSessionRail() {
+      sessionRail.hidden = !splitMode;
+      if (!splitMode) return;
+      // Requests stay in the selected chat; other sessions expose them in the rail.
+      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].map(model => ({
+        _key: model._key, id: model.id, title: model.title, filter: query,
+        status: model.status, expanded: true, selected: false, summary: true,
+        repository: model.repository || null, metadata: model.metadata,
+        pullRequest: model.pullRequest, hasDraft: model.hasDraft, unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
+        approval: model.id === selectedSession ? null : model.approval,
+      }));
+      window.AAMViews.core.updateList(sessionRail, summaries, railModels, updateSession, 'article');
+      railModels = summaries;
+      sessionRail.querySelectorAll('.aam-question-form').forEach(updateFormValidity);
+      for (const article of sessionRail.children) {
+        const session = snapshot.sessions.find(session => session.id === article.dataset.session);
+        article.hidden = Boolean(session && !matches(session));
+        const current = article.dataset.session === selectedSession;
+        article.classList.toggle('is-current', current);
+        const title = article.querySelector('.aam-open');
+        if (current) title.setAttribute('aria-current', 'true');
+        else title.removeAttribute('aria-current');
+      }
+    }
+    function repositoryOpenPreview(request) {
+      const entry=(snapshot.repositoryEntries||[]).find(row=>row.id===request.candidate);
+      if(request.target==='monitor')return 'Preview only: Codex would '+(entry?.savedSession?'resume the saved conversation':'start a new conversation')+' in Engi, without opening Terminal.';
+      if(request.target!=='terminal')return 'Preview only: the selected folder would open in VS Code.';
+      return 'Preview only: Terminal would run '+(entry?.savedSession?'codex resume '+entry.savedSession.id:'codex')+' in '+(entry?.directory||'the selected folder')+'.';
+    }
+    function requestRepository(request) {
+      if(options.preview){
+        if(request.action==='cancel')previewRepositoryOperation=null;
+        else if(request.action==='confirm')previewRepositoryOperation={phase:'done',message:'Preview only: no files or Git data were changed.'};
+        else if(request.action==='ready_pull_request')previewRepositoryOperation={phase:'ready',operationId:request.id};
+        else if(request.action==='rename')previewRepositoryOperation={phase:'renamed',operationId:request.id};
+        else if(request.action==='open_session')previewRepositoryOperation={phase:'done',message:request.target==='terminal'?'Preview only: resume this conversation in Terminal.':'Preview only: open this workspace in VS Code.'};
+        else if(request.action==='start')previewRepositoryOperation={phase:'done',message:'Preview only: the first message would start a Codex conversation in Engi.'};
+        else if(request.action==='open'||request.action==='refresh')previewRepositoryOperation={phase:'done',message:request.action==='open'?repositoryOpenPreview(request):'Preview only: repository data refreshed.'};
+        else if(request.action==='plan'){
+          const entry=(snapshot.repositoryEntries||[]).find(row=>row.id===request.candidate);if(!entry)return;
+          const choices=request.operation==='delete'?[{id:'worktree',title:'Remove worktree only',destructive:true},{id:'branch',title:'Remove worktree and local branch',destructive:true}]:request.operation==='discard'?[{id:'keep_new',title:'Discard changes; keep new files',destructive:true},{id:'delete_new',title:'Discard changes and listed new files',destructive:true}]:[{id:request.operation,title:request.operation==='commit'?'Commit reviewed changes':'Create worktree',destructive:false}];
+          previewRepositoryOperation={phase:'preview',plan:{id:'preview-'+request.candidate+'-'+request.operation,candidate:entry.id,operation:request.operation,title:request.operation==='create'?'Create or restore worktree':request.operation==='delete'?'Remove worktree':request.operation==='commit'?'Commit changes':'Discard uncommitted changes',path:entry.directory||entry.repository+'--'+entry.branch,branch:entry.branch,head:'preview',files:request.operation==='commit'||request.operation==='discard'?[{path:'src/main.rs',status:' M'}]:[],choices,messageRequired:request.operation==='commit'}};
+        }
+        renderRepositoryOperation();return;
+      }
+      return emit({type:'repository-action',request});
+    }
+    function renderRepositoryOperation() {
+      const status=options.preview?previewRepositoryOperation:snapshot.repositoryAction;
+      if (readyTarget) {
+        const current = readyTarget.pending && status?.operationId === readyTarget.operation;
+        if (current && status?.phase === 'ready') {
+          readyTarget = null;
+          repositoryDialog.close();
+          return;
+        }
+        if (current && status?.phase === 'done' && status.error) {
+          readyTarget.pending = false;
+          readyTarget.error = status.error;
+        }
+        const busy = readyTarget.pending;
+        patchHTML(repositoryDialog, `
+          <h2 id="aam-repository-operation-title">Mark pull request ready for review?</h2>
+          <p>${esc(readyTarget.url)}</p>
+          <p>This removes Draft status and makes the pull request ready for review.</p>
+          ${readyTarget.error ? `<p role="alert">${esc(readyTarget.error)}</p>` : ''}
+          <div class="aam-repository-confirm-choices">
+            <button type="button" class="aam-action" data-ready-confirm ${busy ? 'disabled' : ''}>${busy ? 'Updating…' : 'Ready for review'}</button>
+            <button type="button" class="aam-action" data-ready-cancel ${busy ? 'disabled' : ''}>Cancel</button>
+          </div>
+        `);
+        if (!repositoryDialog.open) {
+          repositoryDialog.showModal();
+          repositoryDialog.querySelector('[data-ready-cancel]').focus();
+        }
+        return;
+      }
+      if (renameTarget) {
+        const current = renameTarget.pending && status?.operationId === renameTarget.operation;
+        if (current && status?.phase === 'renamed') {
+          renameTarget = null;
+          repositoryDialog.close();
+          return;
+        }
+        if (current && status?.phase === 'done' && status.error) {
+          renameTarget.pending = false;
+          renameTarget.error = status.error;
+        }
+        const busy = renameTarget.pending;
+        patchHTML(repositoryDialog, `
+          <h2 id="aam-repository-operation-title">Rename conversation</h2>
+          <form data-rename-form>
+            <input type="text" data-rename-name data-focus="rename-name" aria-label="Conversation name"
+              value="${esc(renameTarget.name)}" required ${busy ? 'disabled' : ''} autocomplete="off">
+            ${renameTarget.error ? `<p role="alert">${esc(renameTarget.error)}</p>` : ''}
+            <div class="aam-repository-confirm-choices">
+              <button type="submit" class="aam-action" data-rename-save ${busy || !renameTarget.name.trim() ? 'disabled' : ''}>${busy ? 'Saving…' : 'Save'}</button>
+              <button type="button" class="aam-action" data-rename-cancel ${busy ? 'disabled' : ''}>Cancel</button>
+            </div>
+          </form>
+        `);
+        if (!repositoryDialog.open) {
+          repositoryDialog.showModal();
+          const input = repositoryDialog.querySelector('[data-rename-name]');
+          input.focus();
+          input.select();
+        }
+        return;
+      }
+      if (['renaming', 'renamed', 'ready'].includes(status?.phase)) {
+        if (repositoryDialog.open) repositoryDialog.close();
+        return;
+      }
+      if(!status?.phase&&!status?.error){if(repositoryDialog.open)repositoryDialog.close();return;}
+      const plan=status.plan,busy=['planning','running','opening'].includes(status.phase),key=plan?.id||status.phase;
+      if(repositoryDialog.dataset.plan!==key){operationMessage='';repositoryDialog.dataset.plan=key;}
+      patchHTML(repositoryDialog,`<h2 id="aam-repository-operation-title">${esc(plan?.title||(status.phase==='opening'?'Opening Codex conversation':'Worktree operation'))}</h2>${busy?'<p role="status">Working…</p>':''}${plan?`<p>${esc(plan.path)}</p>${plan.branch?`<p>Branch: ${esc(plan.branch)}</p>`:''}${plan.head?`<p>HEAD: ${esc(plan.head)}</p>`:''}${plan.remoteBranch?`<p>Origin branch: ${esc(plan.remoteBranch)}</p>`:''}${plan.originHead?`<p>Origin HEAD: ${esc(plan.originHead)}</p>`:''}${(plan.warnings||[]).map(text=>`<p class="aam-repository-warning">${esc(text)}</p>`).join('')}${plan.files?.length?`<pre class="aam-repository-file-list">${plan.files.map(file=>esc(file.status+'  '+(file.oldPath?file.oldPath+' → ':'')+file.path)).join('\n')}</pre>`:''}${plan.messageRequired&&status.phase==='preview'?`<textarea data-repository-message rows="2" aria-label="Commit message" placeholder="Commit message" ${busy?'disabled':''}>${esc(operationMessage)}</textarea>`:''}${status.phase!=='preview'?'':`<div class="aam-repository-confirm-choices">${plan.choices.map(choice=>`<button type="button" class="aam-action${choice.destructive?' is-destructive':''}" data-repository-choice="${esc(choice.id)}" ${plan.messageRequired&&!operationMessage.trim()?'disabled':''}>${esc(choice.title)}</button>`).join('')}</div>`}`:''}${status.message?`<p>${esc(status.message)}</p>`:''}${status.error?`<p role="alert" class="aam-repository-warning">${esc(status.error)}</p>`:''}<button type="button" class="aam-action" data-repository-cancel ${busy?'disabled':''}>${status.phase==='done'?'Close':'Cancel'}</button>`);
+      if(!repositoryDialog.open){repositoryDialog.showModal();repositoryDialog.querySelector('[data-repository-cancel]')?.focus();}
+    }
     function applyFilter(moveFocus=true) {
       let count=0;const counts={waiting:0,working:0,finished:0,idle:0,unknown:0};
       for(const article of groups.querySelectorAll('.aam-session')) {
         const session=snapshot.sessions.find(session=>session.id===article.dataset.session);
-        article.hidden=!matches(session);article.classList.remove('aam-session-first');
+        const hidden = selectedSession ? session.id !== selectedSession : !matches(session);
+        if (article.hidden !== hidden) article.hidden = hidden;
         highlight(article.querySelector('.aam-open-title'),session.title);
-        if(!article.hidden) {count++;if(count===1)article.classList.add('aam-session-first');const state=session.request||session.status==='request'?'waiting':session.status;counts[Object.hasOwn(counts,state)?state:'unknown']++;}
+        if (!article.hidden) count++;
+        article.classList.toggle('aam-session-first', !article.hidden && count === 1);
+        if(selectedSession||!article.hidden){const state=session.request||session.status==='request'?'waiting':session.status;counts[Object.hasOwn(counts,state)?state:'unknown']++;}
       }
       const status=product.querySelector('.aam-filter-status');text(status,query?`Filter: ${query}`:'');status.hidden=!query;
-      const empty=product.querySelector('.aam-filter-empty');empty.hidden=!!count;text(empty,snapshot.loading?'Loading sessions…':query.trim()?'No matching sessions':'No open sessions');
+      const candidateCount=renderRepositoryEntries();
+      const empty=product.querySelector('.aam-filter-empty');empty.hidden=!!count||(!selectedSession&&candidateCount>0);text(empty,snapshot.loading?'Loading sessions…':query.trim()?'No matching sessions':'No open sessions');
       const overview=product.querySelector('.aam-overview');
-      patchHTML(overview,[['waiting','waiting for you'],['working','working'],['finished','finished'],['idle','idle']].filter(([state])=>counts[state]>0).map(([state,label])=>`<span class="aam-overview-count" data-state="${state}">${counts[state]} ${label}</span>`).join(' · '));
+      window.AAMViews.updateOverview(overview, counts, overviewCounts);
+      const chatOverview=product.querySelector('.aam-chat-overview [data-chat-counts]');
+      if (chatOverview) window.AAMViews.updateOverview(chatOverview, counts, overviewCounts);
+      overviewCounts = counts;
       overview.title=overview.textContent+(counts.unknown?`\nStatus unavailable: ${counts.unknown}`:'');
       if(document.activeElement.closest('.aam-session[hidden]'))document.activeElement.blur();
       if(moveFocus && (!product.contains(document.activeElement)||document.activeElement===product))keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')||product);
@@ -349,7 +1601,8 @@
     }
     function reveal(id,answer=false) {
       const node=Array.from(groups.querySelectorAll('.aam-session')).find(node=>node.dataset.session===id);if(!node)return;
-      query='';expanded.add(id);node.classList.add('is-expanded');node.querySelectorAll('[data-command="toggle"]').forEach(button=>button.setAttribute('aria-expanded','true'));applyFilter(false);
+      if (splitMode && selectedSession !== id) openSession(id);
+      query='';expanded.add(id);setSnapshot(snapshot);
       requestAnimationFrame(()=>{const target=answer?node.querySelector('.aam-action:not(:disabled), .aam-answer input:not([data-own]):not(:disabled)'):null;keyboardFocus(target||node.querySelector('.aam-open'));(target||node).scrollIntoView({block:'nearest'});});
     }
     function scheduleLayout() {
@@ -359,28 +1612,145 @@
       // Batch visible work once per frame, with a fallback for occluded WebKit views.
       if(document.hidden)queueMicrotask(run);else {requestAnimationFrame(run);timer=setTimeout(run,50);}
     }
+    const approvalSizes = new WeakMap();
+    function fitApprovals() {
+      for (const card of product.querySelectorAll('.aam-approval')) {
+        if (!card.getClientRects().length) continue;
+        const title = card.querySelector(':scope > .aam-question-title');
+        if (!title) continue;
+        const key = JSON.stringify([card.parentElement.clientWidth, card.textContent,
+          [...card.querySelectorAll('[aria-expanded]')].map(node => node.getAttribute('aria-expanded'))]);
+        const previous = approvalSizes.get(card);
+        if (previous?.key === key && card.style.width === previous.width) continue;
+        card.style.removeProperty('width');
+        // Expanded command details need their available reading width.
+        if (!card.querySelector('[aria-expanded="true"]')) {
+          const range = document.createRange();
+          range.selectNodeContents(title);
+          let contentWidth = Math.max(0, ...Array.from(range.getClientRects(), rect => rect.width));
+          const actions = card.querySelector(':scope > .aam-actions');
+          if (actions) {
+            const bounds = [...actions.children].filter(node => node.getClientRects().length).map(node => node.getBoundingClientRect());
+            if (bounds.length) contentWidth = Math.max(contentWidth, Math.max(...bounds.map(rect => rect.right)) - Math.min(...bounds.map(rect => rect.left)));
+          }
+          const style = getComputedStyle(card);
+          const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, name) => sum + parseFloat(style[name]), 0);
+          card.style.width = Math.ceil(contentWidth + inset + 1) + 'px';
+        }
+        approvalSizes.set(card, {key, width: card.style.width});
+      }
+    }
+    function clipChatAtComposer(body) {
+      const composer = body.closest('.aam-session').querySelector('.aam-composer');
+      if (!composer?.getClientRects().length) {
+        body.style.removeProperty('clip-path');
+        chatClips.delete(body);
+        return;
+      }
+      const viewport = body.getBoundingClientRect();
+      const panel = composer.getBoundingClientRect();
+      const rounded = value => Math.round(value * 100) / 100;
+      const width = rounded(viewport.width);
+      const left = rounded(Math.max(0, panel.left - viewport.left));
+      const right = rounded(Math.min(width, panel.right - viewport.left));
+      const bottom = rounded(Math.min(viewport.height, panel.bottom - viewport.top));
+      const radius = rounded(Math.min(parseFloat(getComputedStyle(composer).borderBottomLeftRadius) || 0,
+        panel.height / 2, (right - left) / 2));
+      const geometry = [width, left, right, bottom, radius].join(':');
+      if (chatClips.get(body) === geometry) return;
+      // The scroll surface ends along the panel's lower rounded contour.
+      // Its corner gaps and the space below it cannot expose scrolling text.
+      const shoulder = rounded(bottom - radius);
+      const path = `M0 0 H${width} V${shoulder} H${right} ` +
+        `A${radius} ${radius} 0 0 1 ${rounded(right - radius)} ${bottom} ` +
+        `H${rounded(left + radius)} A${radius} ${radius} 0 0 1 ${left} ${shoulder} H0 Z`;
+      body.style.clipPath = `path('${path}')`;
+      chatClips.set(body, geometry);
+    }
     function layout() {
+      const chatBody = selectedSession ? sessionNode(selectedSession)?.querySelector('.aam-session-body') : null;
+      const followsLatest = chatBody && chatFollowsBottom(chatBody);
+      if (chatBody !== observedChatBody) {
+        if (observedChatBody) {
+          observedChatBody.style.removeProperty('clip-path');
+          chatClips.delete(observedChatBody);
+        }
+        chatResize.disconnect();
+        observedChatBody = chatBody;
+        if (chatBody) {
+          for (const node of [chatBody, chatBody.querySelector('.aam-messages'), sessionNode(selectedSession).querySelector('.aam-session-footer')]) {
+            if (node) chatResize.observe(node);
+          }
+        }
+      }
       if (settings.active()) {
         const screen=product.querySelector('.aam-settings-screen'),backdrop=product.querySelector('.aam-backdrop');
         backdrop.style.height=Math.max(screen.scrollHeight,screen.clientHeight)+'px';
         backdrop.style.transform='translate3d(0,0,0)';
         emit({type:'size',height:screen.scrollHeight,ready:true});return;
       }
-      for(const article of groups.querySelectorAll('.aam-session:not([hidden])')) {
+      if (compactPullRequest && !splitMode) {
+        emit({type:'size', height:splitMenu.getBoundingClientRect().height, ready:snapshot.loading!==true});
+        return;
+      }
+      fitApprovals();
+      // Read geometry first. Apply only changed values after the whole pass,
+      // so one session's style writes cannot force layout for the next one.
+      const writes = [];
+      const setStyle = (node, name, value) => {
+        if (node.style.getPropertyValue(name) !== value) writes.push(() => node.style.setProperty(name, value));
+      };
+      const setAttribute = (node, name, value) => {
+        if (node.getAttribute(name) !== value) writes.push(() => node.setAttribute(name, value));
+      };
+      setStyle(product, '--aam-sticky-header-height', product.querySelector('.aam-brand').offsetHeight+'px');
+      for(const article of product.querySelectorAll('.aam-session:not([hidden]):not(.aam-session-summary),.aam-repository-entry:not([hidden])')) {
+        if(!article.getClientRects().length)continue;
         const row=article.querySelector('.aam-row'), title=row.querySelector('.aam-open'), box=row.getBoundingClientRect();
-        row.style.setProperty('--aam-title-highlight-width',Math.max(0,title.getBoundingClientRect().right-box.left-29+12)+'px');
-        article.style.setProperty('--aam-header-height',box.height+'px');
-        const articleBox=article.getBoundingClientRect(),lineTop=articleBox.top+box.height/2+5.8;
+        const messageControls = article.querySelector('.aam-message-controls');
+        if (messageControls) {
+          const contentLeft = messageControls.parentElement.getBoundingClientRect().left;
+          const metadataIcon = article.querySelector('.aam-session-context .aam-meta-line .aam-icon');
+          const previousIcon = messageControls.querySelector('.aam-history-previous .aam-icon');
+          const drawingLeft = icon => {
+            const svg = icon.querySelector('svg');
+            const matrix = svg?.getScreenCTM();
+            if (!matrix) return icon.getBoundingClientRect().left;
+            const bounds = svg.getBBox();
+            return new DOMPoint(bounds.x, bounds.y).matrixTransform(matrix).x;
+          };
+          const anchorLeft = metadataIcon ? drawingLeft(metadataIcon) : contentLeft;
+          const iconInset = previousIcon
+            ? drawingLeft(previousIcon) - messageControls.getBoundingClientRect().left : 0;
+          setStyle(article, '--aam-history-offset', (Math.round((anchorLeft - contentLeft - iconInset) * 100) / 100) + 'px');
+        }
+        setStyle(row, '--aam-title-highlight-width',Math.max(0,title.getBoundingClientRect().right-box.left-29+12)+'px');
+        setStyle(article, '--aam-header-height',box.height+'px');
+        const footerHeight=selectedSession===article.dataset.session&&article.querySelector('.aam-composer')?article.querySelector('.aam-session-footer').getBoundingClientRect().height:0;
+        setStyle(article, '--aam-session-footer-height',footerHeight+'px');
+        const articleBox=article.getBoundingClientRect();
+        const lineTop = selectedSession === article.dataset.session
+          ? article.querySelector('.aam-session-body').getBoundingClientRect().top
+          : articleBox.top + box.height / 2 + 5.8;
+        setStyle(article, '--aam-thread-top', (lineTop - articleBox.top) + 'px');
         const lineX=articleBox.left+parseFloat(getComputedStyle(product.closest('.aam-stage')).getPropertyValue('--aam-inset'))+5.5;
-        const marks=Array.from(article.querySelectorAll('.aam-message-dot,.aam-request-mark'));
+        const marks=Array.from(article.querySelectorAll('.aam-message-dot,.aam-request-mark,.aam-user-marker'));
         const rounded=value=>Math.round(value*100)/100;
+        {
+          const height=Math.max(1,articleBox.bottom-footerHeight-12-lineTop)+'px';
+          setStyle(article, '--aam-thread-height', height);
+          for(const mark of marks.filter(mark=>mark.classList.contains('aam-message-dot')||mark.classList.contains('aam-user-marker'))){
+            const offset=rounded(mark.getBoundingClientRect().top-lineTop)+'px';
+            setStyle(mark, '--aam-thread-offset', offset);
+          }
+        }
         const maskKey=JSON.stringify([box.height,lineX-articleBox.left,...marks.map(mark=>{const b=mark.getBoundingClientRect();return [rounded(b.left-articleBox.left),rounded(b.top-articleBox.top),b.width,b.height,getComputedStyle(mark).display];})]);
         if(threadMasks.get(article)===maskKey)continue;
         threadMasks.set(article,maskKey);
         const cuts=marks
           .filter(mark=>mark.getClientRects().length&&getComputedStyle(mark).display!=='none')
           .map(mark=>{
-            if(mark.classList.contains('aam-message-dot')){const bounds=mark.getBoundingClientRect();return {top:bounds.top+.1,bottom:bounds.bottom-.1};}
+            if(mark.classList.contains('aam-message-dot')){const bounds=mark.getBoundingClientRect();if(root.classList.contains('aam-preview-stacked-header')){const radius=7.6*Math.min(bounds.width/22,bounds.height/16);return {top:bounds.top+bounds.height/2-radius,bottom:bounds.top+bounds.height/2+radius};}return {top:bounds.top+.1,bottom:bounds.bottom-.1};}
             const svg=mark.querySelector('svg');if(!svg)return null;
             const bounds=svg.getBoundingClientRect();
             const shapes=Array.from(svg.querySelectorAll('path,circle,rect,line,polyline,polygon,ellipse')).map(shape=>({shape,matrix:shape.getScreenCTM()?.inverse(),filled:getComputedStyle(shape).fill!=='none'})).filter(item=>item.matrix&&typeof item.shape.isPointInStroke==='function');
@@ -388,24 +1758,36 @@
             for(let y=bounds.top;y<=bounds.bottom;y+=.05){const point=new DOMPoint(lineX,y);if(shapes.some(({shape,matrix,filled})=>{const local=point.matrixTransform(matrix);return shape.isPointInStroke(local)||(filled&&shape.isPointInFill(local));})){if(top===null)top=y;bottom=y;}}
             return top===null?null:{top:top+.1,bottom:bottom-.1};
           }).filter(cut=>cut&&cut.bottom>lineTop).sort((a,b)=>a.top-b.top);
-        const stops=['#000 0px'];for(const cut of cuts){const start=Math.max(0,cut.top-lineTop),end=Math.max(start,cut.bottom-lineTop);stops.push(`#000 ${start}px`,`transparent ${start}px`,`transparent ${end}px`,`#000 ${end}px`);}stops.push('#000 100%');article.style.setProperty('--aam-thread-mask',`linear-gradient(to bottom,${stops.join(',')})`);
+        const stops=['#000 0px'];for(const cut of cuts){const start=Math.max(0,cut.top-lineTop),end=Math.max(start,cut.bottom-lineTop);stops.push(`#000 ${start}px`,`transparent ${start}px`,`transparent ${end}px`,`#000 ${end}px`);}stops.push('#000 100%');setStyle(article, '--aam-thread-mask',`linear-gradient(to bottom,${stops.join(',')})`);
 
       }
       for(const input of product.querySelectorAll('.aam-compose-input')) {if(input.getClientRects().length)resizeComposer(input);}
+      // Apply geometry before choosing the final scroll offset.
+      for (const write of writes.splice(0)) write();
+      if (chatBody) clipChatAtComposer(chatBody);
+      if (followsLatest) scrollChatToBottom(chatBody);
+      else if (chatBody) rememberChatScroll(chatBody, false);
+      if (chatBody) {
+        const shortcut = sessionNode(selectedSession).querySelector('.aam-scroll-latest');
+        const distanceToLatest = chatBody.scrollHeight - chatBody.clientHeight - chatBody.scrollTop;
+        const hidden = distanceToLatest <= chatBody.clientHeight * 0.25;
+        if (shortcut && shortcut.hidden !== hidden) shortcut.hidden = hidden;
+      }
       for(const button of product.querySelectorAll('.aam-command-expand')) button.hidden=false;
       const backdrop=product.querySelector('.aam-backdrop'),footer=product.querySelector('.aam-footer');
-      product.style.setProperty('--aam-footer-height',footer.offsetHeight+'px');
-      const height=list.scrollHeight;backdrop.style.height=height+'px';
+      setStyle(product, '--aam-footer-height', footer.offsetHeight+'px');
+      const overlap=Math.max(0,-parseFloat(getComputedStyle(list).marginTop)||0);
+      const height=list.scrollHeight+product.querySelector('.aam-brand').offsetHeight-overlap;setStyle(backdrop, 'height', height+'px');
       const mesh=backdrop.querySelector('.aam-mesh');
       if(mesh){
-        const logical=height*460/Math.max(backdrop.clientWidth,1);mesh.setAttribute('viewBox',`0 0 460 ${logical}`);mesh.querySelector(':scope > rect').setAttribute('height',logical);
+        const logical=height*460/Math.max(backdrop.clientWidth,1);setAttribute(mesh, 'viewBox', `0 0 460 ${logical}`);setAttribute(mesh.querySelector(':scope > rect'), 'height', String(logical));
         const tiles=mesh.querySelector('.aam-mesh-tiles'), count=Math.max(1,Math.ceil(logical/1000));
         if(tiles.children.length!==count)tiles.replaceChildren(...Array.from({length:count},(_,index)=>{const use=document.createElementNS('http://www.w3.org/2000/svg','use');use.setAttribute('href','#aam-mesh-art-0');use.setAttribute('transform',index%2?`translate(460 ${index*1000}) scale(-1 1)`:`translate(0 ${index*1000})`);return use;}));
       }
-      backdrop.style.transform=`translate3d(0,${-list.scrollTop}px,0)`;
-      const natural=Math.min(1200,Math.ceil(list.scrollHeight));
+      setStyle(backdrop, 'transform', `translate3d(0px, ${-list.scrollTop}px, 0px)`);
+      for (const write of writes) write();
+      const natural=Math.min(1200,Math.ceil(height));
       emit({type:'size',height:natural,ready:snapshot.loading!==true});
-      previousHover();
     }
     function resizeComposer(input) {
       const width=input.getBoundingClientRect().width;
@@ -418,7 +1800,8 @@
         if(input.value.trim()&&!/[\r\n]/.test(input.value)){
           const text=document.createElement('span');text.textContent=input.value;
           Object.assign(text.style,{position:'absolute',visibility:'hidden',pointerEvents:'none',whiteSpace:'pre',font:style.font,letterSpacing:style.letterSpacing,wordSpacing:style.wordSpacing});
-          form.append(text);inline=text.getBoundingClientRect().width<=width-58;text.remove();
+          const reserve = Number(getComputedStyle(form).getPropertyValue('--aam-compose-inline-reserve')) || 58;
+          form.append(text);inline=text.getBoundingClientRect().width<=width-reserve;text.remove();
         }
         form.classList.toggle('is-inline',inline);style=getComputedStyle(input);key=sizeKey();
       }
@@ -432,22 +1815,39 @@
       const changed=input.style.height!==height+'px';if(changed)input.style.height=height+'px';
       composerSizes.set(input,{key});return changed;
     }
-    function previousHover(){
-      for(const messages of product.querySelectorAll('.aam-messages')){
-        const first=messages.querySelector('.aam-message'),box=first.getBoundingClientRect(),parent=messages.getBoundingClientRect(),button=messages.querySelector('.aam-previous');
-        button.style.top=(box.top-parent.top)+'px';button.style.height=box.height+'px';
-        messages.classList.toggle('is-first-message-hovered',pointerY!==null&&pointerY>=box.top&&pointerY<=box.bottom);
-      }
-    }
-
+    let observedChatBody = null;
+    const chatResize = new ResizeObserver(scheduleLayout);
     const resize=new ResizeObserver(scheduleLayout);resize.observe(list);resize.observe(product.querySelector('.aam-footer'));resize.observe(groups);
-    list.addEventListener('scroll',()=>{product.querySelector('.aam-backdrop').style.transform=`translate3d(0,${-list.scrollTop}px,0)`;previousHover();},{passive:true});
-    product.addEventListener('pointermove',event=>{pointerY=event.clientY;previousHover();},{passive:true});product.addEventListener('pointerleave',()=>{pointerY=null;previousHover();});
+    list.addEventListener('scroll',()=>{product.querySelector('.aam-backdrop').style.transform=`translate3d(0,${-list.scrollTop}px,0)`;},{passive:true});
+    product.addEventListener('mousedown', event => {
+      if (!options.native || !root.classList.contains('aam-preview-detached') || event.button !== 0) return;
+      const header = event.target.closest('.aam-brand, .aam-settings-header');
+      const chatHeader = root.classList.contains('aam-session-mode') && event.target.closest('.aam-row');
+      if (!header && !chatHeader) return;
+      if (event.target.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      emit({type: 'window-drag'});
+    });
     product.addEventListener('pointerdown',event=>{product.querySelectorAll('[data-initial-keyboard-focus]').forEach(node=>node.removeAttribute('data-initial-keyboard-focus'));if(event.target.closest('.aam-command-expand,.aam-scope-toggle'))event.preventDefault();});
-    function seen(session){if(session?.status==='finished')emit({type:'seen',session:session.id,generation:session.completion});}
+    function seen(session) {
+      if (session?.status !== 'finished' || session.completion == null) return;
+      const generation = session.completion;
+      acknowledgedCompletions.set(session.id, generation);
+      const rollback = () => {
+        if (acknowledgedCompletions.get(session.id) !== generation) return;
+        acknowledgedCompletions.delete(session.id);
+        setSnapshot({...snapshot, sessions: snapshot.sessions.map(current =>
+          current.id === session.id && current.completion === generation && current.status === 'idle'
+            ? {...current, status: 'finished'} : current)});
+      };
+      // Reflect the click immediately while the host acknowledges this exact completion.
+      setSnapshot(snapshot);
+      Promise.resolve(emit({type: 'seen', session: session.id, generation}))
+        .then(accepted => { if (accepted === false) rollback(); }, rollback);
+    }
     product.addEventListener('click',event=>{
       if(event.target.closest('.aam-settings-screen'))return;
-      if(event.target.closest('[data-command="preview-pin"]')){emit({type:'preview-pin'});return;}
+      if(event.target.closest('[data-command="preview-pin"]')){emit({type:options.native?'pin':'preview-pin'});return;}
       if(event.target.closest('[data-command="reset-credits"]:enabled')){
         resetsExpanded=!resetsExpanded;
         const requestReset=resetsExpanded&&snapshot.usageResets?.phase!=='loading';
@@ -459,72 +1859,499 @@
       }
 
       if(event.target.closest('[data-command="settings"]')){settings.open();return;}
-      const scope=event.target.closest('.aam-scope-toggle');if(scope){const key=scope.dataset.scope,open=!contexts.has(key);if(open)contexts.add(key);else contexts.delete(key);document.getElementById(scope.getAttribute('aria-controls')).hidden=!open;scope.setAttribute('aria-expanded',open);scope.setAttribute('aria-label',open?'Hide command scope':'Show command scope');scheduleLayout();return;}
-      const expander=event.target.closest('.aam-command-expand');if(expander){const key=expander.dataset.context,expand=!contexts.has(key);if(expand)contexts.add(key);else contexts.delete(key);const command=document.getElementById(expander.getAttribute('aria-controls'));command.classList.toggle('is-expanded',expand);command.closest('.aam-command-wrap').hidden=!expand;expander.setAttribute('aria-expanded',expand);expander.setAttribute('aria-label',expand?'Hide command':'Show command');scheduleLayout();return;}
+      const scope = event.target.closest('.aam-scope-toggle');
+      const expander = event.target.closest('.aam-command-expand');
+      if (scope || expander) {
+        const key = scope ? scope.dataset.scope : expander.dataset.context;
+        if (contexts.has(key)) contexts.delete(key);
+        else contexts.add(key);
+        setSnapshot(snapshot);
+        return;
+      }
+      if (event.target.closest('[data-command="open-pr"]')) { openPullRequest(); return; }
+      if (event.target.closest('[data-command="pr-back"]')) { backToChat(); return; }
       const link=event.target.closest('a');if(link){event.preventDefault();if(/^(https?:|mailto:)/i.test(link.href))emit({type:'link',url:link.href});return;}
-      const button=event.target.closest('button');if(!button||button.disabled)return;
+      const button=event.target.closest('button, input.aam-only-latest');if(!button||button.disabled)return;
+      if (button.hasAttribute('data-remove-image')) {
+        const id = button.closest('.aam-session')?.dataset.session;
+        const images = imageDrafts.get(id) || [];
+        const removed = images.find(image => image.id === button.dataset.removeImage);
+        if (removed) URL.revokeObjectURL(removed.preview);
+        imageDrafts.set(id, images.filter(image => image !== removed));
+        refreshImageDraft(id);
+        return;
+      }
       const session=sessionFor(button), command=button.dataset.command;
-      if(command==='toggle'){seen(session);if(expanded.has(session.id))expanded.delete(session.id);else expanded.add(session.id);const article=button.closest('.aam-session');article.classList.toggle('is-expanded',expanded.has(session.id));article.querySelectorAll('[data-command="toggle"]').forEach(control=>control.setAttribute('aria-expanded',expanded.has(session.id)));scheduleLayout();emit({type:'expansion',sessions:[...expanded]});}
+      if (button.hasAttribute('data-pr-comments')) {
+        const url = button.dataset.prUrl;
+        if (!splitMode && !compactPullRequest) {
+          if (!selectedSession) { emit({type: 'link', url}); return; }
+          openPullRequest();
+        }
+        pendingCommentsUrl = url;
+        const id = button.closest('.aam-session')?.dataset.session;
+        if (id && id !== selectedSession) openSession(id);
+        scrollPullRequestComments();
+        return;
+      }
+      if (command === 'ready-pr') {
+        readyTarget = {url: button.dataset.prUrl, pending: false, error: null};
+        renderRepositoryOperation();
+        return;
+      }
+      if (command === 'rename') {
+        const id = button.closest('.aam-session')?.dataset.session;
+        const source = session || (snapshot.repositoryEntries || []).find(entry => entry.id === id);
+        if (!source || (!session && !source.savedSession) || (session && !session.canRename)) return;
+        renameTarget = {session: id, name: source.title, pending: false, error: null};
+        renderRepositoryOperation();
+        return;
+      }
+      if(command==='session'){openSession(session.id);return;}
+      else if(command==='session-back'){backToSessions();return;}
+      else if(command==='chat-settings'){if(selectedSession!==session.id)openSession(session.id);const key='chat-settings:'+session.id;if(contexts.has(key))contexts.delete(key);else contexts.add(key);setSnapshot(snapshot);return;}
+      else if(command==='refresh-pr'){emit({type:'refresh_pull_request',session:session.id});return;}
+      else if(command==='remove-auto-allow'){emit({type:'remove_auto_allow',session:session.id,rule:button.dataset.rule});return;}
+      else if(command==='toggle'){seen(session);if(expanded.has(session.id))expanded.delete(session.id);else expanded.add(session.id);setSnapshot(snapshot);emit({type:'expansion',sessions:[...expanded]});}
       else if(command==='open'){seen(session);emit({type:'open',session:session.id});}
+      else if(command==='open-vscode'||command==='open-terminal') {
+        if(session?.appId==='engi')requestRepository({action:'open_session',session:session.id,target:command==='open-vscode'?'vscode':'terminal'});
+        return;
+      }
+      else if(command==='activate-application')emit({type:'activate-application',session:session.id});
       else if(command==='seen')seen(session);
-      else if(command==='history'){seen(session);histories.add(session.id);signatures.delete(session.id);setSnapshot(snapshot);emit({type:'history',session:session.id});}
+      else if(command==='leave-session'){
+        if(session?.appId==='engi')requestRepository({action:'leave',session:session.id});
+        return;
+      }
+      else if(command==='interrupt'){if(session?.status==='working'&&!session.request&&!session.interrupting&&(options.preview||session.canInterrupt))emit({type:'interrupt',session:session.id});return;}
+      else if(command==='history')previousMessages(session);
+      else if(command==='scroll-latest'){
+        seen(session);const body=button.closest('.aam-session').querySelector('.aam-session-body');
+        mutedHistoryScroll.add(body);scrollChatToBottom(body);
+        requestAnimationFrame(()=>mutedHistoryScroll.delete(body));
+      }
+      else if(command==='latest'){
+        if (!histories.has(session.id)) {
+          histories.add(session.id);
+          accumulating.add(session.id);
+          retainedMessages.delete(session.id);
+          const latest = session.conversation.at(-1);
+          if (latest) recentStarts.set(session.id, latest.id);
+          automaticHistoryPaused.add(session.id);
+          seen(session);
+          setSnapshot(snapshot);
+        } else {
+          clearHistoryLoad(session.id);
+          automaticHistoryPaused.add(session.id);
+          seen(session);
+          histories.delete(session.id);
+          accumulating.delete(session.id);
+          retainedMessages.delete(session.id);
+          recentStarts.delete(session.id);
+          setSnapshot(snapshot);
+          emit({type:'latest',session:session.id});
+        }
+      }
       else if(command==='github')emit({type:'link',url:'https://github.com/melsomino/ai-agent-monitor'});
       else if(command)emit({type:command});
-      if(button.dataset.response)emit({type:'submit',session:session.id,context:session.request.context,action:button.dataset.response});
-      if(button.dataset.preset!==undefined)emit({type:'submit',session:session.id,context:session.request.context,answers:{[button.dataset.question]:[button.dataset.preset]}});
+      if(button.dataset.response)emit({type:'submit',session:session.id,context:session.request.context,action:button.dataset.response,control:`action:${button.dataset.response}`});
+      if(button.dataset.preset!==undefined)emit({type:'submit',session:session.id,context:session.request.context,answers:{[button.dataset.question]:[button.dataset.preset]},control:`choice:${button.dataset.question}:${button.dataset.preset}`});
     });
-    product.addEventListener('input',event=>{if(event.target.matches('.aam-custom')){event.target.setCustomValidity('');event.target.closest('.aam-answer').querySelector('input[type="radio"]').checked=true;updateFormValidity(event.target.closest('form'));}});
-    product.addEventListener('input',event=>{
-      if(!event.target.matches('.aam-compose-input'))return;
-      const session=sessionFor(event.target),text=event.target.value;drafts.set(session.id,text);event.target.closest('.aam-composer').classList.toggle('has-draft',!!text.trim());resizeComposer(event.target);scheduleLayout();
-      event.target.closest('form').querySelector('button').disabled=!text.trim()||Array.from(text).length>16000;
+    function discardImageDraft(id) {
+      for (const image of imageDrafts.get(id) || []) URL.revokeObjectURL(image.preview);
+      imageDrafts.delete(id);
+      imageErrors.delete(id);
+    }
+    function refreshImageDraft(id) {
+      imageErrors.delete(id);
+      setSnapshot(snapshot);
+    }
+    function imagePreview(url) {
+      const [prefix, encoded] = url.split(',');
+      const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+      return URL.createObjectURL(new Blob([bytes], {type: prefix.slice(5, prefix.indexOf(';'))}));
+    }
+    function addImageUrls(id, urls) {
+      const existing = imageDrafts.get(id) || [];
+      const all = [...existing.map(image => image.url), ...urls];
+      if (all.length > 4) throw new Error('Attach up to 4 images.');
+      if (all.some(url => !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url))) {
+        throw new Error('Paste a PNG, JPEG or WebP image.');
+      }
+      const size = all.reduce((total, url) => total + atob(url.split(',')[1]).length, 0);
+      if (size > maxImageBytes) throw new Error('Images must total at most 4 MB.');
+      imageDrafts.set(id, [...existing, ...urls.map(url => ({id: 'image-' + (++imageSerial), url, preview: imagePreview(url)}))]);
+      refreshImageDraft(id);
+    }
+    product.addEventListener('paste', async event => {
+      const input = event.target.closest('.aam-compose-input');
+      if (!input || input.disabled) return;
+      const id = input.closest('.aam-session')?.dataset.session;
+      if (!id) return;
+      const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
+      const nativeFallback = window.AAMNative?.readClipboardImages && ((!files.length && !event.clipboardData?.getData('text/plain')) || files.some(file => !['image/png','image/jpeg','image/webp'].includes(file.type)));
+      if (!files.length && !nativeFallback) return;
+      event.preventDefault();
+      try {
+        if (!nativeFallback && (files.length > 4 || files.reduce((sum, file) => sum + file.size, 0) > maxImageBytes)) {
+          throw new Error('Attach up to 4 images totaling at most 4 MB.');
+        }
+        const urls = !nativeFallback ? await Promise.all(files.map(file => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('Could not read the pasted image.'));
+          reader.readAsDataURL(file);
+        }))) : await window.AAMNative.readClipboardImages();
+        if (!destroyed && urls.length) addImageUrls(id, urls);
+      } catch (error) {
+        imageErrors.set(id, error.message || String(error));
+        setSnapshot(snapshot);
+      }
     });
+    product.addEventListener('input',event=>{if(event.target.matches('.aam-custom')){if(event.target.tagName==='TEXTAREA'){event.target.style.height='0px';event.target.style.height=Math.max(31,event.target.scrollHeight)+'px';scheduleLayout();}event.target.setCustomValidity('');event.target.closest('.aam-answer').querySelector('input[type="radio"]').checked=true;updateFormValidity(event.target.closest('form'));}});
+    product.addEventListener('input', event => {
+      if (!event.target.matches('.aam-compose-input')) return;
+      composerHistory.delete(event.target);
+      inputHistoryErrors.delete(event.target.closest('.aam-session')?.dataset.session);
+      const session = sessionFor(event.target);
+      if (!session) {
+        const id = event.target.closest('.aam-session')?.dataset.session;
+        const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === id);
+        if (entry?.directory && entry.worktree?.available !== false) {
+          repositoryDrafts.set(id, event.target.value);
+          renderRepositoryEntries();
+          scheduleLayout();
+        }
+        return;
+      }
+      drafts.set(session.id, event.target.value);
+      setSnapshot(snapshot);
+    });
+    function updateComposerFocus(event) {
+      if (!event.target.matches('.aam-compose-input') || focusUpdatePending) return;
+      focusUpdatePending = true;
+      queueMicrotask(() => {
+        focusUpdatePending = false;
+        if (!destroyed) setSnapshot(snapshot);
+      });
+    }
+    product.addEventListener('focusin', updateComposerFocus);
+    product.addEventListener('focusout', updateComposerFocus);
     product.addEventListener('change',event=>{if(event.target.matches('input[type="radio"]')){event.target.closest('fieldset').querySelector('.aam-custom')?.setCustomValidity('');updateFormValidity(event.target.closest('form'));}});
     product.addEventListener('submit',event=>{
       if(event.target.matches('.aam-composer')) {
         event.preventDefault();const form=event.target, session=sessionFor(form), text=form.querySelector('.aam-compose-input').value;
-        if(!session.request&&['idle','finished'].includes(session.status)&&session.authoritative!==false&&text.trim()&&Array.from(text).length<=16000) {
-          if(!options.live)drafts.delete(session.id);emit({type:'message',session:session.id,text});
+        const images = imageUrls(form.closest('.aam-session')?.dataset.session);
+        if (!session) {
+          const candidate = form.closest('.aam-session')?.dataset.session;
+          const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === candidate);
+          if (!entry?.directory || entry.worktree?.available === false || repositoryLaunchPending || snapshot.repositoryAction?.phase === 'opening' || (!text.trim() && !images.length) || Array.from(text).length > 16000) return;
+          if (!options.preview) repositoryLaunchPending = candidate;
+          requestRepository({action: 'start', candidate, message: text, images});
+          renderRepositoryEntries();
+          return;
+        }
+        if(!session.request&&!session.sending&&['idle','finished'].includes(session.status)&&session.authoritative!==false&&(text.trim()||images.length)&&Array.from(text).length<=16000) {
+          if(selectedSession===session.id&&!histories.has(session.id)){
+            const current=session.conversation?.[conversationStart(session)];
+            if(current)recentStarts.set(session.id,current.id);
+            histories.add(session.id);}
+          if(!options.live&&!options.preview)drafts.delete(session.id);emit({type:'message',session:session.id,text,images});
+          setSnapshot(snapshot);
         }
         return;
       }
       event.preventDefault();const form=event.target,session=sessionFor(form),answers={};let valid=true;
       for(const fieldset of form.querySelectorAll('fieldset')){const chosen=fieldset.querySelector('input[type="radio"]:checked'),custom=fieldset.querySelector('.aam-custom');if(!chosen||(chosen.dataset.own&&!custom.value.trim())){valid=false;if(custom){custom.setCustomValidity('Enter your own answer or select an option.');custom.reportValidity();}else keyboardFocus(fieldset.querySelector('input'));}else answers[fieldset.dataset.question]=[chosen.dataset.own?custom.value:chosen.value];}
-      if(valid)emit({type:'submit',session:session.id,context:session.request.context,answers});
+      if(valid)emit({type:'submit',session:session.id,context:session.request.context,answers,control:'submit'});
     });
+    product.addEventListener('scroll', event => {
+      if (!event.target.matches('.aam-session-body')) return;
+      chatFollowsBottom(event.target);
+      if (atChatBottom(event.target)) rememberChatScroll(event.target, true);
+      scheduleLayout();
+      if (!mutedHistoryScroll.has(event.target)) loadAtTop(event.target);
+    }, true);
+    product.addEventListener('wheel', event => {
+      const body = event.target.closest('.aam-session-body');
+      if (!body || event.shiftKey || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+      if (event.deltaY) releaseChatBottom(body);
+      if (event.deltaY < 0) loadAtTop(body, true);
+    }, {passive: true});
+    product.addEventListener('mousedown', event => {
+      const body = event.target.closest('.aam-session-body');
+      if (body && event.button === 0) releaseChatBottom(body);
+    });
+    let touchY = null;
+    product.addEventListener('touchstart', event => {
+      touchY = event.touches[0]?.clientY ?? null;
+      const body = event.target.closest('.aam-session-body');
+      if (body) releaseChatBottom(body);
+    }, {passive: true});
+    product.addEventListener('touchmove', event => {
+      const y = event.touches[0]?.clientY, body = event.target.closest('.aam-session-body');
+      if (body && touchY !== null && y > touchY) loadAtTop(body, true);
+      touchY = y ?? null;
+    }, {passive: true});
     product.addEventListener('compositionstart',()=>composing=true);product.addEventListener('compositionend',()=>composing=false);
+    function applyRecalledInput(input, state) {
+      if (state.index >= state.items.length && !state.exhausted) {
+        readOlderInputs(input, state);
+        return;
+      }
+      state.index = Math.min(state.index, state.items.length - 1);
+      state.value = state.items[state.index] || '';
+      const draftsForSession = snapshot.sessions.some(session => session.id === state.session) ? drafts : repositoryDrafts;
+      draftsForSession.set(state.session, state.value);
+      setSnapshot(snapshot);
+      input.setSelectionRange(state.value.length, state.value.length);
+      if (state.index < 0 && state.items.length) composerHistory.delete(input);
+    }
+    function readOlderInputs(input, state) {
+      if (state.loading) return;
+      state.loading = true;
+      inputHistoryErrors.delete(state.session);
+      const current = () => composerHistory.get(input) === state && input.isConnected &&
+        selectedSession === state.session && input.value === state.value;
+      Promise.resolve().then(() => emit({type:'sent_messages',session:state.session,before:state.cursor})).then(page => {
+        if (!current()) {
+          if (composerHistory.get(input) === state) composerHistory.delete(input);
+          return;
+        }
+        if (!page || !Array.isArray(page.items) || page.items.some(text => typeof text !== 'string')) {
+          throw new Error('Could not read sent messages. Press ↑ to retry.');
+        }
+        if (!page.exhausted && (!page.cursor || page.cursor === state.cursor)) {
+          throw new Error('Sent-message history did not advance. Press ↑ to retry.');
+        }
+        state.items.push(...page.items);
+        state.cursor = page.cursor;
+        state.exhausted = Boolean(page.exhausted);
+        state.loading = false;
+        applyRecalledInput(input, state);
+      }).catch(error => {
+        if (!current()) {
+          if (composerHistory.get(input) === state) composerHistory.delete(input);
+          return;
+        }
+        state.loading = false;
+        state.index = Math.min(state.index, state.items.length - 1);
+        inputHistoryErrors.set(state.session, error?.message || 'Could not read sent messages. Press ↑ to retry.');
+        setSnapshot(snapshot);
+      });
+    }
+    function recallSentMessage(event) {
+      const input = event.target;
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+          input.selectionStart !== input.selectionEnd) return;
+      let state = composerHistory.get(input);
+      if (state && input.value !== state.value) {
+        composerHistory.delete(input);
+        state = null;
+      }
+      if (!state && (input.value || event.key === 'ArrowDown')) return;
+      if (!state) {
+        state = {session: selectedSession, items: [], index: -1, value: '', cursor: null, exhausted: false, loading: false};
+        composerHistory.set(input, state);
+      }
+      event.preventDefault();
+      state.index = Math.max(-1, state.index + (event.key === 'ArrowUp' ? 1 : -1));
+      if (state.index < 0 && state.loading) {
+        composerHistory.delete(input);
+        return;
+      }
+      applyRecalledInput(input, state);
+    }
+    function navigateFocus(event,scope) {
+      if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)||event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||event.isComposing)return false;
+      const editing=event.target.matches('input:not([type="radio"]):not([type="checkbox"]),textarea,[contenteditable="true"]');
+      if(editing&&(event.target.value??event.target.textContent)!=='')return false;
+      const session = selectedSession ? sessionNode(selectedSession) : null;
+      const scroller = scope === product ? (session?.querySelector('.aam-session-body') || list) : null;
+      const pinnedHeaders = scope === product
+        ? [product.querySelector('.aam-brand'), session?.querySelector('.aam-row')].filter(Boolean)
+        : [];
+      const targets=Array.from(scope.querySelectorAll('button:not([data-focus="compose-send"]),button[data-command="interrupt"],.aam-compose-input,.aam-answer input:not([data-own]),.aam-answer textarea,[data-auto-allow],.aam-only-latest,.aam-settings-screen input:not([type="hidden"])')).filter(node=>!node.matches(':disabled')&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&!node.closest('[hidden],[inert]'))
+        .filter(node => !scroller || scroller.scrollTop <= 1 || !pinnedHeaders.some(header => header.contains(node) && !header.contains(event.target)));
+      const current=targets.includes(event.target)?event.target:null;
+      const regularTargets = targets.filter(node => !node.closest('.aam-usage-windows'));
+      const initialTargets = regularTargets.length ? regularTargets : targets;
+      const next = current
+        ? nearestFocus(current, targets, event.key)
+        : (['ArrowUp', 'ArrowLeft'].includes(event.key) ? initialTargets.at(-1) : initialTargets[0]);
+      event.preventDefault();
+      if(next){keyboardFocus(next);next.scrollIntoView({block:'nearest',inline:'nearest'});}
+      else if (event.key === 'ArrowUp' && scroller?.scrollTop > 1) scroller.scrollTop = 0;
+      return true;
+    }
     product.addEventListener('keydown',event=>{
+      const menu = product.querySelector('.aam-session-actions-popover:popover-open');
+      if (menu && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSessionMenus(true);
+        return;
+      }
+      if (menu?.contains(event.target)) {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); closeSessionMenus(true); return; }
+        if (event.key === 'ArrowRight') { event.preventDefault(); return; }
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault();
+          const items = [...menu.querySelectorAll('.aam-session-menu-item:enabled')];
+          const index = items.indexOf(document.activeElement);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items[next]?.focus({preventScroll: true});
+          return;
+        }
+        if (event.key === 'Tab') { closeSessionMenus(true); return; }
+        if (event.key.length === 1 && ![' ', 'Enter'].includes(event.key)) return;
+      }
       if(settings.active())return;
       if(event.target.matches('[data-command="preview-pin"]')&&['Enter',' '].includes(event.key)){event.preventDefault();event.target.click();return;}
       if(resetsExpanded&&event.key==='Escape'){event.preventDefault();resetsExpanded=false;resetsPendingGeneration=null;renderUsageResets();product.querySelector('[data-command="reset-credits"]')?.focus({preventScroll:true});return;}
       if(event.target.matches('[data-command="reset-credits"]')&&['Enter',' '].includes(event.key)){event.preventDefault();event.target.click();return;}
       const editing=event.target.matches('input[type="text"],input[type="password"],textarea,[contenteditable="true"]');
       if(event.isComposing||composing)return;
-      if(editing&&event.key==='Enter'){if(event.shiftKey&&event.target.matches('.aam-compose-input'))return;event.preventDefault();if(event.target.matches('.aam-compose-input'))event.target.closest('form').requestSubmit();else event.target.closest('.aam-answer')?.querySelector('input[type="radio"]').click();return;}
-      if(editing&&!['ArrowUp','ArrowDown'].includes(event.key))return;
+      if(selectedSession&&event.key==='Escape'){event.preventDefault();backToSessions();return;}
+      if (selectedSession && event.target.matches('.aam-compose-input') &&
+          event.target.closest('.aam-session')?.dataset.session === selectedSession &&
+          ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+        recallSentMessage(event);
+        return;
+      }
+      if(editing&&event.key==='Enter'){if(event.target.matches('.aam-compose-input,textarea.aam-custom')&&(event.shiftKey||(options.native&&(event.altKey||event.ctrlKey))))return;event.preventDefault();if(event.target.matches('.aam-compose-input'))event.target.closest('form').requestSubmit();else event.target.closest('.aam-answer')?.querySelector('input[type="radio"]').click();return;}
+      if(editing&&(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)||event.target.value!==''))return;
       if(event.metaKey||event.ctrlKey||event.altKey)return;
       if(event.key==='Escape'){event.preventDefault();if(query){query='';applyFilter();}else emit({type:'close'});return;}
       if(event.key==='Backspace'&&!editing){event.preventDefault();const chars=typeof Intl.Segmenter==='function'?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(query),item=>item.segment):Array.from(query);chars.pop();query=chars.join('');applyFilter();return;}
-      if(event.target.matches('input[type="radio"]')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.target.click();return;}
-      if(event.key===' '&&event.target.matches('[data-preset]')){event.preventDefault();event.target.click();return;}
-      if(!editing&&Array.from(event.key).length===1&&!/[\u0000-\u001f\u007f-\u009f\uf700-\uf8ff]/u.test(event.key)){event.preventDefault();query+=event.key;applyFilter();return;}
-      if(['ArrowLeft','ArrowRight'].includes(event.key)&&event.target.matches('.aam-open')){event.preventDefault();const session=sessionFor(event.target),should=event.key==='ArrowRight';if(expanded.has(session.id)!==should)event.target.closest('.aam-row').querySelector('[data-command="toggle"]').click();return;}
-      if(['ArrowLeft','ArrowRight'].includes(event.key)&&event.target.matches('.aam-action')){const controls=Array.from(event.target.parentElement.querySelectorAll('.aam-action:not(:disabled)'));if(controls.length>1&&controls.every(control=>Math.abs(control.getBoundingClientRect().top-event.target.getBoundingClientRect().top)<1)){event.preventDefault();keyboardFocus(controls[(controls.indexOf(event.target)+(event.key==='ArrowRight'?1:controls.length-1))%controls.length]);}return;}
-      if(!['ArrowUp','ArrowDown'].includes(event.key))return;
-      const targets=Array.from(product.querySelectorAll('.aam-open,.aam-action,.aam-compose-input,.aam-answer input:not([data-own])')).filter(node=>!node.disabled&&node.getClientRects().length&&getComputedStyle(node).visibility!=='hidden'&&!node.closest('[hidden]'));
-      const at=targets.indexOf(event.target),next=Math.max(0,Math.min(targets.length-1,at+(event.key==='ArrowDown'?1:-1)));if(targets[next]){event.preventDefault();keyboardFocus(targets[next]);targets[next].scrollIntoView({block:'nearest',inline:'nearest'});}
+      if(event.target.matches('input[type="radio"],[data-auto-allow],.aam-only-latest')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();event.target.click();return;}
+      if(['Enter',' '].includes(event.key)&&event.target.matches('[data-preset]')){
+        event.preventDefault();
+        const fieldset=event.target.closest('fieldset');
+        const radio=Array.from(fieldset.querySelectorAll('input[type="radio"]')).find(input=>!input.dataset.own&&input.value===event.target.dataset.preset);
+        if(radio&&!radio.disabled){radio.checked=true;updateFormValidity(fieldset.closest('form'));}
+        return;
+      }
+      if(['Enter',' '].includes(event.key)&&event.target.matches('button')){
+        event.preventDefault();if(!event.target.disabled)event.target.click();return;
+      }
+      if(!selectedSession&&!editing&&Array.from(event.key).length===1&&!/[\u0000-\u001f\u007f-\u009f\uf700-\uf8ff]/u.test(event.key)){event.preventDefault();query+=event.key;applyFilter();return;}
+      if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)||event.shiftKey)return;
+      navigateFocus(event,product);
+
     });
-    function visibility(visible,focusSession){product.classList.toggle('is-inactive',!visible);if(!visible){settings.close();document.activeElement.blur();query='';applyFilter(false);}else{if(focusSession)reveal(focusSession,true);else requestAnimationFrame(()=>keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')));}}
+    function visibility(visible,focusSession){observerVisible=visible;reportObservedChats();product.classList.toggle('is-inactive',!visible);if(!visible){closeSessionMenus();settings.close();document.activeElement.blur();query='';applyFilter(false);}else{if(focusSession)reveal(focusSession,true);else requestAnimationFrame(()=>keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')));}}
     prepareBackdrop(product,scheduleLayout);
     applyFilter(false);
-    function messageResult(id,text,sent) {
-      if(sent && drafts.get(id)===text) drafts.delete(id);
-      if(!sent) drafts.set(id,text);
-      const node=Array.from(groups.querySelectorAll('.aam-session')).find(node=>node.dataset.session===id);
-      const input=node?.querySelector('.aam-compose-input');if(input){input.value=drafts.get(id)||'';resizeComposer(input);scheduleLayout();}
-      signatures.delete(id);
+    function messageResult(id, text, sent, images = []) {
+      const input = sessionNode(id)?.querySelector('.aam-compose-input');
+      if (input) composerHistory.delete(input);
+      inputHistoryErrors.delete(id);
+      if (sent && images.length) {
+        const remaining = (imageDrafts.get(id) || []).filter(image => {
+          if (!images.includes(image.url)) return true;
+          URL.revokeObjectURL(image.preview);
+          return false;
+        });
+        imageDrafts.set(id, remaining);
+      }
+      if (sent && drafts.get(id) === text) drafts.delete(id);
+      if (!sent) drafts.set(id, text);
+      setSnapshot(snapshot);
     }
-    return {setSnapshot,reveal,visibility,messageResult,expanded:()=>[...expanded],destroy:()=>{destroyed=true;resize.disconnect();settings.destroy();}};
+    function showHistory(id){if(options.preview){histories.add(id);setSnapshot(snapshot);}}
+    function presentation(){
+      return {chatReadStates:[...chatReadStates].slice(-512),imageDrafts:[...imageDrafts].map(([id, images]) => [id, images.map(image => image.url)]),accumulating:[...accumulating],repositoryMessageStarts:[...repositoryMessageStarts],expanded:[...expanded],histories:[...histories],contexts:[...contexts],drafts:[...drafts],recentStarts:[...recentStarts],selectedSession,query,listScroll:list.scrollTop,repositoryExpanded:[...expandedRepositoryEntries],repositoryHistory:[...repositoryHistoryMode],repositoryStarting:[...repositoryStarting],repositoryDrafts:[...repositoryDrafts],settings:settings.active(),settingsPane:product.querySelector('[data-live-pane][aria-selected="true"]')?.dataset.livePane,
+        forms:[...groups.children].map(node=>{const value=preserve(node);if(value){value.focus=null;value.inputs=value.inputs.filter(item=>!node.querySelector(`[data-focus="${CSS.escape(item.key||'')}"]`)?.matches('[type="password"]'));}return [node.dataset.session,value];})};
+    }
+    function restorePresentation(value){
+      if(!value||!Array.isArray(value.expanded))return;
+      root.classList.add('aam-initial-render');
+      restoreChatReadStates(value.chatReadStates, true);
+      for(const [set,items] of [[accumulating,value.accumulating],[expanded,value.expanded],[histories,value.histories],[contexts,value.contexts],[expandedRepositoryEntries,value.repositoryExpanded],[repositoryHistoryMode,value.repositoryHistory]]){set.clear();for(const item of items||[])set.add(item);}
+      for (const images of imageDrafts.values()) for (const image of images) URL.revokeObjectURL(image.preview);
+      imageDrafts.clear();
+      for (const [id, urls] of value.imageDrafts || []) {
+        try { addImageUrls(id, urls); } catch { imageErrors.set(id, 'Could not restore image attachments.'); }
+      }
+      drafts.clear();for(const [id,text] of value.drafts||[])drafts.set(id,text);
+      repositoryStarting.clear();for(const id of value.repositoryStarting||[])repositoryStarting.add(id);
+      repositoryDrafts.clear();for(const [id,text] of value.repositoryDrafts||[])repositoryDrafts.set(id,text);
+      repositoryMessageStarts.clear();for(const [id,start] of value.repositoryMessageStarts||[])repositoryMessageStarts.set(id,start);
+      recentStarts.clear();for(const [id,start] of value.recentStarts||[])recentStarts.set(id,start);
+      query=value.query||'';setSnapshot(snapshot);
+      if(value.selectedSession&&snapshot.sessions.some(s=>s.id===value.selectedSession))openSession(value.selectedSession);
+      for(const [id,saved] of value.forms||[]){const node=[...groups.children].find(n=>n.dataset.session===id);if(node)restore(node,saved);}
+      requestAnimationFrame(()=>{list.scrollTop=value.listScroll||0;});
+      if(value.settings){settings.open();if(value.settingsPane)product.querySelector(`[data-live-pane="${CSS.escape(value.settingsPane)}"]`)?.click();}
+    }
+    function configure(value){
+      let geometryChanged = false;
+      if (typeof value.detached === 'boolean') {
+        geometryChanged = root.classList.contains('aam-preview-detached') !== value.detached;
+        root.classList.toggle('aam-preview-detached', value.detached);
+        if (options.native) {
+          const pin = product.querySelector('[data-command="preview-pin"]');
+          const label = value.detached ? 'Pin to menu bar' : 'Detach window from menu bar';
+          if (pin.title !== label) pin.title = label;
+          if (pin.getAttribute('aria-label') !== label) pin.setAttribute('aria-label', label);
+        }
+      }
+      for (const [field, property] of [
+        ['windowControlsInset', '--aam-window-controls-inset'],
+        ['windowControlsCenterY', '--aam-window-controls-center-y'],
+      ]) {
+        if (Number.isFinite(value[field]) && value[field] >= 0) {
+          const next = `${value[field]}px`;
+          if (root.style.getPropertyValue(property) !== next) {
+            root.style.setProperty(property, next);
+            geometryChanged = true;
+          }
+        }
+      }
+      if (geometryChanged) scheduleLayout();
+      if(value.settings===true)settings.open();else if(value.settings===false)settings.close();
+      if(Number.isInteger(value.settingsTab))product.querySelectorAll('[data-live-pane]')[value.settingsTab]?.click();
+      if(value.clearFocus||value.resignEditing)document.activeElement?.blur();
+      if(value.focusSession)reveal(value.focusSession,true);
+    }
+    function destroy() {
+      if (options.observeChats) {
+        document.removeEventListener('visibilitychange', observerVisibilityChanged);
+        product.removeEventListener('click', reportObservedChats);
+        Promise.resolve(emit({type:'observe_chats',sessions:[]})).catch(() => {});
+      }
+      closeSessionMenus();
+      for (const id of imageDrafts.keys()) discardImageDraft(id);
+      window.removeEventListener('resize', dismissMenusForResize);
+      window.visualViewport?.removeEventListener('resize', dismissMenusForResize);
+      destroyed = true;
+      if (initialRenderFrame !== null) cancelAnimationFrame(initialRenderFrame);
+      clearTimeout(initialRenderTimer);
+      splitResizeObserver.disconnect();
+      splitViewport.removeEventListener('change', updateSplitMode);
+      root.classList.remove('aam-initial-render', 'aam-session-mode', 'aam-split-mode', 'aam-resizing-split', 'aam-pr-mode');
+      for (const id of historyLoads.keys()) clearHistoryLoad(id);
+      resize.disconnect();
+      chatResize.disconnect();
+      settings.destroy();
+    }
+
+    return {
+      refreshChatObservers() { observedChats = null; reportObservedChats(); },
+      presentation,
+      restorePresentation,
+      configure,
+      setSnapshot,
+      reveal,
+      visibility,
+      messageResult,
+      showHistory,
+      expanded: () => [...expanded],
+      destroy,
+    };
   }
   window.AAMMonitor = {mount};
 })();

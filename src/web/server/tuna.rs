@@ -97,6 +97,48 @@ fn published_origin(line: &[u8]) -> Option<String> {
     None
 }
 
+// Only expose known diagnostic categories. CLI logs can contain account data,
+// URLs or credentials and must never be copied verbatim into shared snapshots.
+fn reported_failure(line: &[u8]) -> Option<&'static str> {
+    let event: serde_json::Value = serde_json::from_slice(line).ok()?;
+    if !matches!(event["level"].as_str()?, "error" | "fatal" | "panic") {
+        return None;
+    }
+    let message = event["msg"]
+        .as_str()
+        .or_else(|| event["message"].as_str())?
+        .to_ascii_lowercase();
+    if message.contains("tunnel limit reached") || message.contains("tunnel already active") {
+        Some(
+            "Tuna tunnel limit reached. Delete the stale tunnel in your Tuna dashboard, then reconnect.",
+        )
+    } else if message.contains("unknown token") || message.contains("authorizationrequired") {
+        Some("Tuna rejected the saved API key. Change the key and reconnect.")
+    } else if message.contains("insufficientscope") {
+        Some(
+            "The Tuna API key does not have permission to connect tunnels. Change the key and reconnect.",
+        )
+    } else {
+        None
+    }
+}
+
+async fn stop_client(child: &mut tokio::process::Child) {
+    if let Some(pid) = child.id() {
+        // SIGINT follows the CLI's normal Ctrl+C shutdown path; Child::kill uses
+        // SIGKILL and gives the client no opportunity to release its tunnel.
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGINT);
+        }
+        if tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    }
+}
+
 pub(super) async fn start(context: Arc<ContextState>, key: Option<String>) -> Result<QuickTunnel> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -116,7 +158,7 @@ pub(super) async fn start(context: Arc<ContextState>, key: Option<String>) -> Re
     });
     let abort_listener = listener.abort_handle();
     let (stop, mut stopped) = oneshot::channel();
-    tokio::spawn(async move {
+    let worker = tokio::spawn(async move {
         let setup = async {
             let key = tokio::task::spawn_blocking(move || -> Result<String> {
                 if let Some(key) = key {
@@ -143,15 +185,17 @@ pub(super) async fn start(context: Arc<ContextState>, key: Option<String>) -> Re
                 let mut input = BufReader::new(stdout);
                 let mut bytes = Vec::new();
                 let mut connected = false;
+                let mut diagnostic = None;
                 let deadline = tokio::time::sleep(Duration::from_secs(45));
                 tokio::pin!(deadline);
                 let failure = loop {
                     tokio::select! {
-                        _=&mut stopped=>{let _=child.kill().await;abort_listener.abort();return;},
+                        _=&mut stopped=>{stop_client(&mut child).await;abort_listener.abort();return;},
                         _=&mut deadline,if !connected=>break "Tuna connection timed out. Check your API key and network.".to_owned(),
                         line=read_status(&mut input,&mut bytes)=>match line {
-                            Ok(0)|Err(_)=>break "Tuna connection stopped. Check your API key, account and network, then reconnect.".to_owned(),
+                            Ok(0)|Err(_)=>break diagnostic.unwrap_or("Tuna connection stopped. Check your API key, account and network, then reconnect.").to_owned(),
                             Ok(_)=>{
+                                if let Some(failure)=reported_failure(&bytes) { diagnostic=Some(failure); }
                                 if let Some(origin)=published_origin(&bytes){
                                     let previous=context.tuna.lock().unwrap().clone();
                                     if previous.generation==generation {
@@ -165,7 +209,7 @@ pub(super) async fn start(context: Arc<ContextState>, key: Option<String>) -> Re
                         }
                     }
                 };
-                let _ = child.kill().await;
+                stop_client(&mut child).await;
                 failure
             }
             Ok(Err(error)) => error.to_string(),
@@ -190,6 +234,7 @@ pub(super) async fn start(context: Arc<ContextState>, key: Option<String>) -> Re
     Ok(QuickTunnel {
         stop: Some(stop),
         listener,
+        worker: Some(worker),
     })
 }
 
@@ -251,6 +296,58 @@ pub(super) fn installed() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn known_failures_are_actionable_without_exposing_cli_secrets() {
+        let line =
+            br#"{"level":"fatal","msg":"Failed: Tunnel limit reached; secret=synthetic-api-key"}"#;
+        let error = reported_failure(line).unwrap();
+        assert!(error.contains("tunnel limit"));
+        assert!(!error.contains("synthetic-api-key"));
+        assert!(
+            reported_failure(br#"{"level":"fatal","msg":"Unknown token synthetic-api-key"}"#)
+                .unwrap()
+                .contains("API key")
+        );
+        assert!(reported_failure(br#"{"level":"info","msg":"Tunnel limit reached"}"#).is_none());
+        assert!(
+            reported_failure(br#"{"level":"fatal","msg":"Unknown private account data"}"#)
+                .is_none()
+        );
+    }
+    #[tokio::test]
+    async fn stopping_client_uses_its_interrupt_handler_before_returning() {
+        use tokio::io::AsyncBufReadExt;
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("graceful");
+        let mut child=tokio::process::Command::new("/bin/sh")
+            .args(["-c", "trap 'echo stopped > \"$TUNA_STOP_MARKER\"; exit 0' INT; echo ready; while :; do sleep 1; done"])
+            .env("TUNA_STOP_MARKER", &marker).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let mut ready = String::new();
+        reader.read_line(&mut ready).await.unwrap();
+        assert_eq!(ready.trim(), "ready");
+        stop_client(&mut child).await;
+        assert!(child.try_wait().unwrap().unwrap().success());
+        assert_eq!(std::fs::read_to_string(marker).unwrap().trim(), "stopped");
+    }
+    #[tokio::test]
+    async fn managed_shutdown_waits_for_the_connector_worker() {
+        let (stop, stopped) = oneshot::channel();
+        let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = released.clone();
+        let worker = tokio::spawn(async move {
+            let _ = stopped.await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let connector = QuickTunnel {
+            stop: Some(stop),
+            listener: tokio::spawn(std::future::pending()),
+            worker: Some(worker),
+        };
+        connector.shutdown().await;
+        assert!(released.load(Ordering::SeqCst));
+    }
     #[test]
     fn endpoint_parser_rejects_untrusted_or_error_addresses() {
         for host in [

@@ -93,6 +93,24 @@ impl SessionProvider for Claude {
             crate::agents::history::claude,
         )
     }
+    fn previous_conversation_message(
+        &self,
+        session: &Session,
+        before: Option<&str>,
+        anchor: Option<&crate::domain::history::Anchor>,
+    ) -> Result<Option<crate::agents::history::Message>> {
+        let record = tracking::load(&tracking::root(), "claude", &session.id)
+            .ok_or_else(|| anyhow::anyhow!("Session transcript is unavailable"))?;
+        let path = record
+            .transcript
+            .ok_or_else(|| anyhow::anyhow!("Session transcript is unavailable"))?;
+        crate::agents::history::jsonl_from(
+            &path,
+            before,
+            anchor,
+            crate::agents::history::claude_conversation,
+        )
+    }
 
     #[cfg(test)]
     fn pending_count(&self) -> usize {
@@ -370,6 +388,7 @@ fn transcript_activities(
         upsert(
             &mut result,
             SessionActivity::Message(SessionMessage {
+                question_replies: vec![],
                 id: format!("claude-message:{id}"),
                 started_at: time,
                 updated_at: time,

@@ -76,7 +76,7 @@ fn set_autostart(enabled: bool) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     write!(
         file,
-        "[Desktop Entry]\nType=Application\nName=AI Agent Monitor\nExec=\"{exe}\" background\nIcon=ai-agent-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName=Engi Airplane\nExec=\"{exe}\" background\nIcon=ai-agent-monitor\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )?;
     file.persist(path)?;
     Ok(())
@@ -108,7 +108,7 @@ pub struct Settings {
 impl Settings {
     pub fn new(handle: monitor::Handle) -> Rc<Self> {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
-        window.set_title("AI Agent Monitor Settings");
+        window.set_title("Engi Airplane Settings");
         window.set_default_size(560, 1);
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         window.add(&root);
@@ -534,7 +534,7 @@ impl Settings {
         grid.set_column_spacing(8);
         grid.set_row_spacing(6);
         let name = gtk::Entry::new();
-        name.set_text("AI Agent Monitor");
+        name.set_text("Engi Airplane");
         name.set_hexpand(true);
         let username = gtk::Entry::new();
         username.set_text(&suggest_username(false));
@@ -673,8 +673,8 @@ fn suggest_username(regenerate: bool) -> String {
     } else {
         "_bot".into()
     };
-    base.truncate(32 - 8 - suffix.len());
-    format!("aiagmon_{}{suffix}", base.trim_end_matches('_'))
+    base.truncate(32 - "engiairplane_".len() - suffix.len());
+    format!("engiairplane_{}{suffix}", base.trim_end_matches('_'))
 }
 pub fn check_integrations(handle: monitor::Handle, install: bool) {
     let _ = handle.send(monitor::Command::IntegrationsObserved {

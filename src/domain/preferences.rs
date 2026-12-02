@@ -33,6 +33,7 @@ impl Applications {
                 Client::Terminal => Some("/System/Applications/Utilities/Terminal.app"),
                 Client::Desktop { app_path, .. } => Some(app_path),
                 Client::Unknown => None,
+                Client::Monitor => None,
             }
             .map(str::to_owned);
             if let Some(app) = self.apps.get_mut(&id) {
@@ -93,7 +94,7 @@ pub enum LoginStatus {
     Unavailable,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Preferences {
     pub applications: Applications,
     pub login: LoginStatus,

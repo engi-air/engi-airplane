@@ -85,6 +85,39 @@ fn parse_line(data: &mut LogData, line: &str, storage: &Path) {
         {
             data.workspaces.push((time.to_owned(), id.to_owned()));
         }
+    } else if let Some(event) = body.strip_prefix("[extension-app-server-manager] ")
+        && (event.starts_with("maybe_resume_success ")
+            || event.starts_with("inactive_thread_unsubscribed ")
+            || (event.starts_with("Conversation created ")
+                && field(event, "vmEvent") == Some("thread_created"))
+            || (event.starts_with("thread_stream_view_activity_changed ")
+                && field(event, "historyAttached") == Some("true")
+                && field(event, "resumeState") == Some("resumed")))
+        && let Some(id) = field(event, "conversationId")
+        && id.len() == 36
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        && data
+            .roles
+            .get(id)
+            .is_none_or(|old| old.timestamp.as_str() <= time)
+    {
+        // Newer extensions no longer publish old client-IPC owner roles.
+        // A created thread or verified attached history is also membership:
+        // new/prewarmed threads do not go through maybe_resume_success.
+        // Attempts and bare focus changes do not establish membership.
+        let active = (event.starts_with("maybe_resume_success ")
+            && field(event, "assignedHistoryAttachment") == Some("true"))
+            || event.starts_with("Conversation created ")
+            || event.starts_with("thread_stream_view_activity_changed ");
+        data.roles.insert(
+            id.into(),
+            Role {
+                timestamp: time.into(),
+                name: if active { "follower" } else { "none" }.into(),
+            },
+        );
     } else if let Some(body) = body.strip_prefix("thread_stream_role_changed ")
         && let (Some(id), Some(role)) = (field(body, "conversationId"), field(body, "role"))
         && id.len() == 36
@@ -523,6 +556,66 @@ mod tests {
     fn line(second: u32, body: &str) -> String {
         format!("2026-10-28 11:00:{second:02}.000 [info] {body}\n")
     }
+    #[test]
+    fn new_extension_membership_requires_a_successful_subscribed_resume() {
+        let mut data = LogData::default();
+        let storage = Path::new("/example/storage");
+        parse_line(
+            &mut data,
+            &line(
+                1,
+                &format!(
+                    "[extension-app-server-manager] maybe_resume_started conversationId={CHAT}"
+                ),
+            ),
+            storage,
+        );
+        assert!(!data.roles.contains_key(CHAT));
+        parse_line(
+            &mut data,
+            &line(
+                2,
+                &format!(
+                    "[extension-app-server-manager] maybe_resume_success conversationId={CHAT} assignedHistoryAttachment=true"
+                ),
+            ),
+            storage,
+        );
+        assert_eq!(data.roles[CHAT].name, "follower");
+        parse_line(
+            &mut data,
+            &line(
+                3,
+                &format!(
+                    "[extension-app-server-manager] thread_stream_view_activity_changed conversationId={CHAT} active=false"
+                ),
+            ),
+            storage,
+        );
+        assert_eq!(data.roles[CHAT].name, "follower");
+        parse_line(
+            &mut data,
+            &line(
+                4,
+                &format!(
+                    "[extension-app-server-manager] inactive_thread_unsubscribed conversationId={CHAT}"
+                ),
+            ),
+            storage,
+        );
+        assert_eq!(data.roles[CHAT].name, "none");
+        parse_line(
+            &mut data,
+            &line(
+                2,
+                &format!(
+                    "[extension-app-server-manager] maybe_resume_success conversationId={CHAT} assignedHistoryAttachment=true"
+                ),
+            ),
+            storage,
+        );
+        assert_eq!(data.roles[CHAT].name, "none");
+    }
     fn role(second: u32, id: &str, name: &str) -> String {
         line(
             second,
@@ -664,6 +757,73 @@ mod tests {
         assert!(!resolved.contains_key(CHAT));
         assert_eq!(resolved.get(OTHER), Some(&project));
         assert!(resolve(&storage, &ids, &HashMap::new(), &mut cache).is_empty());
+    }
+
+    #[test]
+    fn newly_created_and_prewarmed_threads_have_live_window_membership() {
+        for event in [
+            "Conversation created vmEvent=thread_created usedPrewarmedThread=true",
+            "thread_stream_view_activity_changed active=true historyAttached=true resumeState=resumed",
+            "thread_stream_view_activity_changed active=false historyAttached=true resumeState=resumed",
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let storage = temp.path().join("Code/User/workspaceStorage");
+            let project = temp.path().join("project");
+            fs::create_dir(&project).unwrap();
+            let (host, log) = window(&storage, 7, 123, &project);
+            fs::write(
+                &log,
+                line(
+                    2,
+                    &format!("[extension-app-server-manager] {event} conversationId={CHAT}"),
+                ),
+            )
+            .unwrap();
+            let ids = HashSet::from([CHAT.to_owned()]);
+            let live = HashMap::from([(host, HashSet::from([123]))]);
+            // The shared server's parent is not the extension host. Its writer
+            // cannot substitute for explicit membership in this window.
+            let writers = HashMap::from([(CHAT.to_owned(), HashSet::from([999]))]);
+            let mut cache = HashMap::new();
+            let result = resolve_live_with_writers(&storage, &ids, &live, &mut cache, &writers);
+            assert!(result.active.contains(CHAT), "{event}");
+            assert_eq!(result.workspaces.get(CHAT), Some(&project));
+            append(
+                &log,
+                &line(
+                    3,
+                    &format!(
+                        "[extension-app-server-manager] inactive_thread_unsubscribed conversationId={CHAT}"
+                    ),
+                ),
+            );
+            assert!(
+                !resolve_live_with_writers(&storage, &ids, &live, &mut cache, &writers)
+                    .active
+                    .contains(CHAT)
+            );
+            assert!(
+                resolve_live_with_writers(&storage, &ids, &HashMap::new(), &mut cache, &writers)
+                    .active
+                    .is_empty()
+            );
+        }
+        let mut data = LogData::default();
+        for event in [
+            "Conversation created vmEvent=not_created",
+            "thread_stream_view_activity_changed active=true historyAttached=false resumeState=resumed",
+            "thread_stream_view_activity_changed active=true historyAttached=true resumeState=needs_resume",
+        ] {
+            parse_line(
+                &mut data,
+                &line(
+                    2,
+                    &format!("[extension-app-server-manager] {event} conversationId={CHAT}"),
+                ),
+                Path::new("/example/storage"),
+            );
+        }
+        assert!(!data.roles.contains_key(CHAT));
     }
 
     #[test]

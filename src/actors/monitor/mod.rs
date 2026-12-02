@@ -12,26 +12,47 @@ use std::{
 use tokio::sync::{mpsc, watch};
 
 pub use state::*;
+pub(crate) mod auto_allow;
+mod input_history;
+mod chat_history;
+mod pull_requests;
+mod pull_request_details;
 mod releases;
+mod repository_actions;
+mod repository_inventory;
 mod state;
 pub use handle::Handle;
 mod handle;
+mod updates;
+mod worktree_associations;
 pub(crate) use command::AgentCommand;
 pub use command::Command;
+pub use updates::{Publisher, StateDiff, StateUpdate, Updates};
 mod command;
 pub(crate) async fn run(
     mut rx: mpsc::Receiver<Command>,
-    published: watch::Sender<Arc<State>>,
+    published: impl Into<Publisher>,
     mut agents: HashMap<&'static str, mpsc::Sender<AgentCommand>>,
     telegram: mpsc::Sender<crate::actors::human::telegram::Event>,
     ui: crate::platform::Sender,
 ) {
+    let published = published.into();
     let mut state = State::default();
+    let mut repositories = crate::app::repositories::Store::load().await;
+    state.repositories = repositories.entries.clone();
+    state.repositories_error = repositories.error.clone();
+    let mut automation = auto_allow::Store::load().await;
+    state.auto_allow = automation.rules();
+    state.auto_allow_error = automation.error.clone();
+    let mut repository_actions = repository_actions::Actions::new();
+    let mut inventory = repository_inventory::Checker::new().await;
+    inventory.observe(&state.repositories);
+    state.repository_inventory = inventory.state();
+    let mut pulls = pull_requests::Checker::new().await;
+    let mut pull_details = pull_request_details::Details::new();
     let mut releases = releases::Checker::new().await;
     state.versions = releases.state();
-    if state.versions != published.borrow().versions {
-        state.revision += 1;
-    }
+    state.revision = published.borrow().revision + 1;
     published.send_replace(Arc::new(state.clone()));
     let mut usage_resets: tokio::task::JoinSet<anyhow::Result<crate::domain::usage::Resets>> =
         tokio::task::JoinSet::new();
@@ -40,9 +61,20 @@ pub(crate) async fn run(
     let mut discovered = Vec::new();
     let mut sources = HashMap::<&'static str, Vec<Session>>::new();
     let mut resolved = HashMap::<String, Approval>::new();
+    let mut inputs = input_history::PendingInputs::default();
+    let mut chats = chat_history::Chats::default();
+    let mut chat_tick = tokio::time::interval(std::time::Duration::from_secs(5));
     loop {
         let command = tokio::select! {
             command=rx.recv()=>match command {Some(command)=>command,None=>break},
+            _=chat_tick.tick(), if !chats.is_empty()=>{
+                chats.reconcile(&mut state);
+                chats.refresh_heads(&mut state);
+                chats.drive(&mut state, &agents);
+                state.revision += 1;
+                published.send_replace(Arc::new(state.clone()));
+                continue;
+            },
             Some(result)=usage_resets.join_next(), if !usage_resets.is_empty()=>{
                 let generation=state.usage_resets.generation;
                 state.usage_resets=match result {
@@ -53,13 +85,184 @@ pub(crate) async fn run(
                 state.usage_resets.generation=generation;
                 state.revision+=1;published.send_replace(Arc::new(state.clone()));continue;
             },
+            result=repository_actions.next(), if repository_actions.busy()=>{
+                if matches!(&result, Ok(repository_actions::ResultValue::Managed | repository_actions::ResultValue::Renamed { .. })) {
+                    if let Some(agent) = agents.get("codex") {
+                        let _ = agent.try_send(AgentCommand::Refresh);
+                    }
+                }
+                if let Ok(repository_actions::ResultValue::Done { pull_requests, .. }) = &result {
+                    for status in pull_requests { pulls.apply_operation(status.clone()); }
+                    state.pull_requests = pulls.state();
+                }
+                if let Ok(repository_actions::ResultValue::ReadyPullRequest { url, .. }) = &result {
+                    pulls.mark_ready(url);
+                    state.pull_requests = pulls.state();
+                }
+                repository_actions.complete(&mut state,result,&mut inventory,&ui);
+                state.revision+=1;published.send_replace(Arc::new(state.clone()));continue;
+            },
+            snapshot=inventory.next()=>{
+                if state.repository_inventory!=snapshot {state.replace_repository_inventory(snapshot);chats.reconcile(&mut state);chats.drive(&mut state, &agents);state.revision+=1;published.send_replace(Arc::new(state.clone()));}
+                continue;
+            },
+            (url,snapshot)=pull_details.next()=>{
+                if let Some(details) = snapshot.get(&url)
+                    && let Some(request) = &details.pull_request
+                    && details.error.is_none()
+                {
+                    pulls.apply_details(request, details.checked_at);
+                    inventory.apply_details(request, details.checked_at);
+                }
+                state.pull_requests=pulls.state();
+                state.replace_repository_inventory(inventory.state());
+                state.pull_request_details=snapshot;state.revision+=1;
+                published.send_replace(Arc::new(state.clone()));continue;
+            },
+            snapshot=pulls.next()=>{
+                if state.pull_requests!=snapshot {state.pull_requests=snapshot;state.revision+=1;published.send_replace(Arc::new(state.clone()));}
+                continue;
+            },
             versions=releases.next()=>{
                 state.versions=versions;state.revision+=1;
                 published.send_replace(Arc::new(state.clone()));continue;
             }
         };
+        let conversation_request = matches!(&command, Command::ConversationHistory { .. });
+        let (command, history_anchor, history_count) = match command {
+            Command::ConversationHistory {
+                key,
+                generation,
+                anchor,
+                count,
+            } => {
+                let source = state.history_source(&key.session);
+                let session = source.as_ref();
+                let selected = session
+                    .and_then(|session| {
+                        anchor.as_ref().and_then(|id| {
+                            session
+                                .activities
+                                .iter()
+                                .find_map(|activity| match activity {
+                                    crate::domain::session_activity::SessionActivity::Message(
+                                        message,
+                                    ) if message.id == *id => {
+                                        Some(crate::domain::history::Anchor {
+                                            message_id: message.id.strip_prefix("rollout-message:")
+                                                .filter(|id| id.starts_with("msg_") || message.role == crate::domain::session_activity::MessageRole::User)
+                                                .map(str::to_owned),
+                                            images: message
+                                                .images
+                                                .iter()
+                                                .map(|image| image.id.clone())
+                                                .collect(),
+                                            text: message.text.clone(),
+                                            role: message.role,
+                                        })
+                                    }
+                                    _ => None,
+                                })
+                        })
+                    })
+                    .or_else(|| {
+                        session.map(|session| crate::domain::history::Anchor {
+                            message_id: None,
+                            images: session
+                                .images()
+                                .iter()
+                                .map(|image| image.id.clone())
+                                .collect(),
+                            text: session.last_message().to_owned(),
+                            role: crate::domain::session_activity::MessageRole::Agent,
+                        })
+                    });
+                let cursor = state
+                    .history
+                    .get(&key)
+                    .and_then(|history| history.cursor.clone());
+                (
+                    Command::History {
+                        key,
+                        generation,
+                        cursor,
+                    },
+                    selected,
+                    count.clamp(1, 5),
+                )
+            }
+            Command::HistoryObserved {
+                key,
+                generation,
+                result,
+            } => {
+                let mut page = crate::domain::history::Page::default();
+                match result {
+                    Ok(Some(message)) => page.messages.push(message),
+                    Ok(None) => page.exhausted = true,
+                    Err(error) => page.error = Some(error),
+                }
+                (
+                    Command::HistoryPageObserved {
+                        key,
+                        generation,
+                        page,
+                    },
+                    None,
+                    1,
+                )
+            }
+            command => (command, None, 1),
+        };
         let previous_sessions = state.sessions.clone();
         match command {
+            Command::ObserveChats { client, sessions } => {
+                chats.observe(&mut state, client, sessions);
+            }
+            Command::ReadSentMessages { session, client, before, reply } => {
+                let hidden = state.sessions.iter().any(|source| source.key() == session
+                    && !state.preferences.applications.enabled(source.client));
+                if let Some(source) = (!hidden).then(|| state.history_source(&session)).flatten() {
+                    chats.inputs(&mut state, HistoryKey { session, client }, source, before, reply);
+                } else {
+                    let _ = reply.send(Err("This conversation is no longer available".into()));
+                }
+            }
+            Command::ChatPageObserved { source, token, page } => {
+                chats.observed(&mut state, &source, token, page);
+            }
+            Command::FrontendAssetsChanged { version, force } => {
+                state.frontend_assets = version;
+                if force {
+                    state.frontend_reload = state.frontend_reload.saturating_add(1);
+                }
+            }
+            Command::ReloadFrontend => {
+                state.frontend_reload = state.frontend_reload.saturating_add(1);
+            }
+            Command::ReadPullRequestDetails { session, force, client } => {
+                if let Some(request) = state.pull_request_metadata(&session) {
+                    let url = request.url.clone();
+                    state.pull_request_selection.insert(client, url.clone());
+                    pull_details.request(url, force, now(), Some(request));
+                    state.pull_request_details = pull_details.state();
+                }
+            }
+            Command::RefreshPullRequest { session } => {
+                if state
+                    .sessions
+                    .iter()
+                    .any(|s| s.key() == session && state.preferences.applications.enabled(s.client))
+                {
+                    pulls.refresh(&session);
+                    if let Some(source) = state.sessions.iter().find(|source| source.key() == session)
+                        && source.git_branch.is_none()
+                        && let Some(repository) = worktree_associations::repository_for(&state, source)
+                    {
+                        inventory.refresh(repository, true);
+                    }
+                }
+            }
             Command::ReadUsageResets => {
                 if !usage_resets.is_empty() {
                     continue;
@@ -71,7 +274,19 @@ pub(crate) async fn run(
                 };
                 usage_resets.spawn(crate::agents::codex::usage_resets::read());
             }
+            Command::ConversationHistory { .. } => unreachable!("normalized above"),
+            Command::ResetHistory { key } => {
+                chats.reset(&key);
+                let history = state.history.entry(key).or_default();
+                let generation = history.generation.saturating_add(1);
+                *history = Arc::new(History {
+                    generation,
+                    ..Default::default()
+                });
+            }
             Command::ForgetHistory { client } => {
+                chats.forget(client);
+                state.pull_request_selection.remove(&client);
                 state.history.retain(|key, _| key.client != client);
             }
             Command::FinishedSeen { completions } => {
@@ -111,6 +326,7 @@ pub(crate) async fn run(
                         let observed = sessions
                             .into_iter()
                             .map(|mut session| {
+                                if !previous.iter().any(|s|s.key()==session.key()){ automation.restore(&mut session); }
                                 if let Some(old) =
                                     previous.iter().find(|s| s.key() == session.key())
                                 {
@@ -122,7 +338,8 @@ pub(crate) async fn run(
                                                     && previous.interaction == request.interaction)
                                         })
                                     });
-                                    session.merge_previous(old);
+                                    let previous = input_history::reconcile_echoes(old, &mut session);
+                                    session.merge_previous(&previous);
                                     if session.approval().is_some() {
                                         session.activity = Activity::Confirmation;
                                     } else if replayed_closed_request
@@ -232,7 +449,58 @@ pub(crate) async fn run(
                     .hooks
                     .retain(|_, h| h.session.agent != agent || h.session.id != id);
             }
-            Command::SendMessage { id, session, text } => {
+            Command::Interrupt { session } => {
+                if matches!(
+                    state.interrupts.get(&session),
+                    Some(MessageStatus::Sending | MessageStatus::Sent)
+                ) {
+                    continue;
+                }
+                let current = state
+                    .sessions
+                    .iter()
+                    .find(|s| {
+                        s.key() == session
+                            && s.agent == "codex"
+                            && s.activity == Activity::Working
+                            && s.approval().is_none()
+                            && s.authoritative()
+                            && state.preferences.applications.enabled(s.client)
+                    })
+                    .cloned();
+                let status = if let Some(current) = current {
+                    match agents.get(current.agent).map(|agent| {
+                        agent.try_send(AgentCommand::Interrupt {
+                            session: Box::new(current),
+                        })
+                    }) {
+                        Some(Ok(())) => MessageStatus::Sending,
+                        _ => MessageStatus::Failed("Agent connection is unavailable.".into()),
+                    }
+                } else {
+                    MessageStatus::Failed(
+                        "This session is no longer running or has no live connection.".into(),
+                    )
+                };
+                state.interrupts.insert(session, status);
+            }
+            Command::Interrupted { session, result } => {
+                if state.interrupts.get(&session) == Some(&MessageStatus::Sending) {
+                    state.interrupts.insert(
+                        session,
+                        match result {
+                            Ok(()) => MessageStatus::Sent,
+                            Err(error) => MessageStatus::Failed(error),
+                        },
+                    );
+                }
+            }
+            Command::SendMessage {
+                id,
+                session,
+                text,
+                images,
+            } => {
                 if state.message_sends.contains_key(&id) {
                     continue;
                 }
@@ -249,8 +517,9 @@ pub(crate) async fn run(
                     }
                 }
                 let current = state.sessions.iter().find(|s| s.key() == session).cloned();
-                let error = if text.trim().is_empty() || text.chars().count() > 16000 {
-                    Some("Enter a message of 1–16000 characters.")
+                let decoded_images = crate::domain::message_input::validate(&text, &images);
+                let error = if decoded_images.is_err() {
+                    Some("Enter a message or up to 4 images totaling at most 4 MB.")
                 } else if current.is_none() {
                     Some("This session is no longer open.")
                 } else if !state
@@ -266,11 +535,13 @@ pub(crate) async fn run(
                 } else {
                     None
                 };
+                let pending_text = error.is_none().then(|| text.clone());
                 let status = if let Some(error) = error {
                     MessageStatus::Failed(error.into())
                 } else if let Some(current) = current {
                     match agents.get(current.agent).map(|agent| {
                         agent.try_send(AgentCommand::SendMessage {
+                            images,
                             id: id.clone(),
                             session: Box::new(current),
                             text,
@@ -282,6 +553,16 @@ pub(crate) async fn run(
                 } else {
                     unreachable!()
                 };
+                if status == MessageStatus::Sending {
+                    if let Some(text) = pending_text {
+                        inputs.message_with_images(
+                            &id,
+                            &session,
+                            text,
+                            decoded_images.unwrap_or_default(),
+                        );
+                    }
+                }
                 state
                     .message_sends
                     .insert(id, MessageSend { session, status });
@@ -295,11 +576,51 @@ pub(crate) async fn run(
                     && send.session == session
                     && send.status == MessageStatus::Sending
                 {
+                    if let Some(message) = inputs.message_result(&id, &session, result.is_ok()) {
+                        input_history::record(&mut discovered, &mut sources, &session, message);
+                    }
                     send.status = match result {
                         Ok(()) => MessageStatus::Sent,
                         Err(error) => MessageStatus::Failed(error),
                     };
                 }
+            }
+            Command::RememberAutoAllow { session } => {
+                if auto_allow::ENABLED
+                    && state.sessions.iter().any(|current| {
+                        current.key() == session.key()
+                            && current.approval() == session.approval()
+                            && current.interaction() == session.interaction()
+                            && current.authoritative()
+                            && current.approval().is_some_and(|a| a.expires > now())
+                            && !current.approval_key().is_some_and(|key| {
+                                matches!(
+                                    state.submissions.get(&key),
+                                    Some(Submission::Sending | Submission::Reconciling)
+                                )
+                            })
+                    })
+                {
+                    if automation.remember(&session).await {
+                        if let Some(key) = session.approval_key() {
+                            if matches!(state.submissions.get(&key), Some(Submission::Failed(_))) {
+                                state.submissions.remove(&key);
+                            }
+                        }
+                    } else {
+                        if let Some(key) = session.approval_key() {
+                            state.submissions.insert(
+                                key,
+                                Submission::Failed(automation.error.clone().unwrap_or_else(|| {
+                                    "This request cannot be allowed automatically.".into()
+                                })),
+                            );
+                        }
+                    }
+                }
+            }
+            Command::RemoveAutoAllow { session, rule } => {
+                automation.remove(&session, &rule).await;
             }
             Command::Submit { session, response } => {
                 if let Some(current) = state
@@ -323,6 +644,7 @@ pub(crate) async fn run(
                     {
                         if let Some(hook) = state.hooks.get_mut(&current.approval().unwrap().id) {
                             if hook.decision.is_none() {
+                                inputs.answer(&current, &response);
                                 hook.decision = Some(response);
                                 state.submissions.insert(key, Submission::Sending);
                             }
@@ -332,6 +654,7 @@ pub(crate) async fn run(
                             };
                             match agent.try_reserve() {
                                 Ok(permit) => {
+                                    inputs.answer(&current, &response);
                                     state.submissions.insert(key, Submission::Sending);
                                     permit.send(AgentCommand::Respond {
                                         session: Box::new(current),
@@ -356,6 +679,21 @@ pub(crate) async fn run(
                 approval,
                 delivery,
             } => {
+                if let Some(message) = inputs.answer_result(&key, &approval, &delivery) {
+                    automation.confirmed(&key, &message).await;
+                    for hook in state
+                        .hooks
+                        .values_mut()
+                        .filter(|hook| hook.session.key() == key)
+                    {
+                        hook.session.upsert_activity(
+                            crate::domain::session_activity::SessionActivity::Message(
+                                message.clone(),
+                            ),
+                        );
+                    }
+                    input_history::record(&mut discovered, &mut sources, &key, message);
+                }
                 if let Some(session) = state
                     .sessions
                     .iter()
@@ -394,6 +732,16 @@ pub(crate) async fn run(
             Command::ShowWindow => {
                 let _ = ui.try_send(crate::platform::Event::Toggle);
             }
+            Command::ActivateApplication(key) => {
+                if let Some(session) = state.sessions.iter().find(|s| s.key() == key) {
+                    let _ = ui.try_send(crate::platform::Event::Platform(
+                        crate::platform::PlatformCommand::ActivateApplication {
+                            client: session.client,
+                            target: session.open_target(),
+                        },
+                    ));
+                }
+            }
             Command::Open(key) => {
                 if let Some(target) = state
                     .sessions
@@ -406,62 +754,27 @@ pub(crate) async fn run(
                     ));
                 }
             }
-            Command::History {
-                key,
-                cursor,
-                generation,
-            } => {
-                if let Some(value) = state
-                    .sessions
-                    .iter()
-                    .find(|s| s.key() == key.session)
-                    .cloned()
-                {
-                    // Retried commands for the same consumer/request must not
-                    // dispatch a second backend read or reset completed state.
-                    if state
-                        .history
-                        .get(&key)
-                        .is_some_and(|h| h.generation == generation)
-                    {
-                        continue;
-                    }
-                    let history = state.history.entry(key.clone()).or_default();
-                    let history = Arc::make_mut(history);
-                    if cursor.is_none() {
-                        *history = History::default();
-                    }
-                    history.loading = true;
-                    history.error = None;
-                    history.generation = generation;
-                    match agents.get(value.agent) {
-                        None => {
-                            history.loading = false;
-                            history.error = Some(
-                                "Agent is unavailable. Restart the monitor to reconnect.".into(),
-                            );
+            Command::History { key, cursor, generation } => {
+                if let Some(source) = state.history_source(&key.session) {
+                    let anchor = history_anchor.or_else(|| (!conversation_request).then(|| {
+                        crate::domain::history::Anchor {
+                            message_id: None,
+                            text: source.last_message().to_owned(),
+                            images: source.images().iter().map(|image| image.id.clone()).collect(),
+                            role: crate::domain::session_activity::MessageRole::Agent,
                         }
-                        Some(agent) => {
-                            if agent
-                                .try_send(AgentCommand::History {
-                                    key,
-                                    session: Box::new(value),
-                                    cursor,
-                                    generation,
-                                })
-                                .is_err()
-                            {
-                                history.loading = false;
-                                history.error = Some("History queue is busy".into());
-                            }
-                        }
-                    }
+                    }));
+                    chats.conversation(
+                        &mut state, key, source, generation, cursor, anchor,
+                        history_count, !conversation_request,
+                    );
                 }
             }
-            Command::HistoryObserved {
+            Command::HistoryObserved { .. } => unreachable!("normalized above"),
+            Command::HistoryPageObserved {
                 key,
                 generation,
-                result,
+                page,
             } => {
                 if let Some(h) = state.history.get_mut(&key)
                     && h.generation == generation
@@ -469,22 +782,19 @@ pub(crate) async fn run(
                 {
                     let h = Arc::make_mut(h);
                     h.loading = false;
-                    match result {
-                        Ok(Some(message)) => {
-                            h.cursor = Some(message.cursor.clone());
-                            h.messages.insert(0, message);
-                            // Keep the most recently requested history page's images.
-                            let mut image_bytes = 0;
-                            for message in &mut h.messages {
-                                image_bytes +=
-                                    message.images.iter().map(|i| i.data.len()).sum::<usize>();
-                                if image_bytes > 40 * 1024 * 1024 {
-                                    message.images.clear();
-                                }
-                            }
+                    if let Some(oldest) = page.messages.first() {
+                        h.cursor = Some(oldest.cursor.clone());
+                    }
+                    h.messages.splice(0..0, page.messages);
+                    h.exhausted = page.exhausted;
+                    h.error = page.error;
+                    // Keep the most recently requested history page's images.
+                    let mut image_bytes = 0;
+                    for message in &mut h.messages {
+                        image_bytes += message.images.iter().map(|i| i.data.len()).sum::<usize>();
+                        if image_bytes > 40 * 1024 * 1024 {
+                            message.images.clear();
                         }
-                        Ok(None) => h.exhausted = true,
-                        Err(e) => h.error = Some(e),
                     }
                 }
             }
@@ -505,6 +815,14 @@ pub(crate) async fn run(
                 state.integrations = rows;
                 state.integration_busy = busy;
                 state.integration_note = note;
+            }
+            Command::RepositoryAction(request) => {
+                repository_actions.request(&mut state, request, &mut inventory)
+            }
+            Command::Repository { path, add } => {
+                repositories.change(path, add).await;
+                state.repositories = repositories.entries.clone();
+                state.repositories_error = repositories.error.clone();
             }
             Command::PreferencesObserved(mut preferences) => {
                 // Persistence acknowledgements must not overwrite newer application commands.
@@ -552,6 +870,7 @@ pub(crate) async fn run(
                         || (s.approval().is_none() && s.activity == Activity::Confirmation))
             })
         });
+        inputs.retain(&state);
         let now = now();
         for hook in state.hooks.values().filter(|h| {
             h.decision.is_none() && h.session.approval().is_some_and(|a| a.expires > now)
@@ -569,15 +888,27 @@ pub(crate) async fn run(
                 state.sessions.push(hook.session.clone());
             }
         }
-        state
-            .history
-            .retain(|key, _| state.sessions.iter().any(|s| s.key() == key.session));
+        state.prune_history();
+        chats.reconcile(&mut state);
+        chats.drive(&mut state, &agents);
         let active: HashSet<_> = state
             .sessions
             .iter()
             .filter_map(Session::approval_key)
             .collect();
         state.submissions.retain(|key, _| active.contains(key));
+        state.interrupts.retain(|key, _| {
+            state.sessions.iter().any(|s| {
+                s.key() == *key && s.activity == Activity::Working && s.approval().is_none()
+            })
+        });
+        inventory.observe(&state.repositories);
+        state.repository_inventory = inventory.state();
+        pulls.observe(&state.sessions, &state.preferences);
+        state.pull_requests = pulls.state();
+        automation.dispatch(&mut state, &agents, &mut inputs);
+        state.auto_allow = automation.rules();
+        state.auto_allow_error = automation.error.clone();
         state.reconcile_finished(&previous_sessions);
         state.revision += 1;
         published.send_replace(Arc::new(state.clone()));

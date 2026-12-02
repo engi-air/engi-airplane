@@ -93,6 +93,7 @@ pub fn parse(session: &mut Session, messages: &Value) {
                 .unwrap_or_else(|| seconds(session.updated_at));
             let id = format!("cline-message:{}:{index}", message["ts"]);
             session.upsert_activity(SessionActivity::Message(SessionMessage {
+                question_replies: vec![],
                 id,
                 started_at: time,
                 updated_at: time,

@@ -27,6 +27,21 @@ impl AgentKind {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Configure VS Code to share its Codex app-server with the monitor.
+    ConfigureCodexVscode {
+        #[arg(long)]
+        settings: Option<PathBuf>,
+        #[arg(long)]
+        codex: Option<PathBuf>,
+    },
+    /// Internal stdio-to-Unix-WebSocket bridge for the VS Code Codex extension.
+    #[command(hide = true)]
+    CodexProxy {
+        #[arg(long)]
+        codex: Option<PathBuf>,
+        #[arg(last = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Manage the optional HTTP frontend and phone pairing.
     Web {
         #[command(subcommand)]

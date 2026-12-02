@@ -40,7 +40,7 @@ fn hook_session_preserves_command_for_approval_display() {
     assert!(choices.interaction().actions[0].detail.is_empty());
 }
 
-fn session(id: &str, request: &str) -> Session {
+pub(super) fn session(id: &str, request: &str) -> Session {
     {
         let mut __session = Session {
             agent: "codex",
@@ -88,8 +88,12 @@ struct Harness {
 impl Harness {
     fn new() -> Self {
         let (tx, rx) = mpsc::channel(256);
-        let (published, state) = watch::channel(Arc::new(State::default()));
-        let handle = Handle { tx, state };
+        let (published, state, updates) = Publisher::channel(State::default());
+        let handle = Handle {
+            updates: Some(updates),
+            tx,
+            state,
+        };
         let (agent, agents) = mpsc::channel(64);
         let (ui, events) = mpsc::channel(128);
         let (telegram, telegram_events) = mpsc::channel(128);
@@ -317,77 +321,22 @@ async fn window_and_telegram_history_are_independent_even_with_matching_generati
     h.wait(|s| s.sessions.len() == 1).await;
     let window = HistoryKey::window("codex:one".into());
     let telegram = HistoryKey::telegram("codex:one".into());
-    for (key, cursor) in [
-        (window.clone(), None),
-        (telegram.clone(), Some("telegram-before".into())),
-    ] {
-        h.handle
-            .enqueue(Command::History {
-                key,
-                cursor,
-                generation: 1,
-            })
-            .await
-            .unwrap();
+    for (key, cursor) in [(window.clone(), None), (telegram.clone(), Some("middle".into()))] {
+        h.handle.enqueue(Command::History { key, cursor, generation: 1 }).await.unwrap();
     }
-    let loading = h.settle().await;
-    assert!(loading.history[&window].loading && loading.history[&telegram].loading);
-    for expected in [&window, &telegram] {
-        let Some(AgentCommand::History {
-            key, generation, ..
-        }) = h.agents.recv().await
-        else {
-            panic!("history command expected");
-        };
-        assert_eq!(&key, expected);
-        assert_eq!(generation, 1);
-    }
-    for (key, text) in [
-        (telegram.clone(), "Telegram message"),
-        (window.clone(), "Window message"),
-    ] {
-        h.handle
-            .enqueue(Command::HistoryObserved {
-                key,
-                generation: 1,
-                result: Ok(Some(crate::domain::history::Message {
-                    images: vec![],
-                    cursor: text.into(),
-                    text: text.into(),
-                })),
-            })
-            .await
-            .unwrap();
-    }
-    let done = h.settle().await;
-    assert_eq!(done.history[&window].messages.len(), 1);
+    let (source, token) = next_chat_read(&mut h).await;
+    h.handle.enqueue(Command::ChatPageObserved { source, token, page: crate::domain::history::Page {
+        messages: vec![saved_message("old", "Telegram message"), saved_message("middle", "Window message"), saved_message("head", "Last message")],
+        exhausted: true, error: None,
+    }}).await.unwrap();
+    let done = h.wait(|s| !s.history[&window].loading && !s.history[&telegram].loading).await;
     assert_eq!(done.history[&window].messages[0].text, "Window message");
-    assert_eq!(done.history[&telegram].messages.len(), 1);
     assert_eq!(done.history[&telegram].messages[0].text, "Telegram message");
-    // A duplicate completion and a repeated command cannot append the page again.
-    h.handle
-        .enqueue(Command::HistoryObserved {
-            key: window.clone(),
-            generation: 1,
-            result: Ok(Some(crate::domain::history::Message {
-                images: vec![],
-                cursor: "Window message".into(),
-                text: "Duplicate".into(),
-            })),
-        })
-        .await
-        .unwrap();
-    h.handle
-        .enqueue(Command::History {
-            key: window.clone(),
-            generation: 1,
-            cursor: None,
-        })
-        .await
-        .unwrap();
+    assert_eq!(done.tracked_chats.len(), 1);
+    assert!(h.agents.try_recv().is_err(), "Readers should share one backend read");
+    h.handle.enqueue(Command::History { key: window.clone(), generation: 1, cursor: None }).await.unwrap();
     let repeated = h.settle().await;
     assert_eq!(repeated.history[&window].messages.len(), 1);
-    assert_eq!(repeated.history[&window].messages[0].text, "Window message");
     assert!(h.agents.try_recv().is_err());
 }
 
@@ -879,6 +828,7 @@ async fn sending_chat_text_is_idempotent_and_delivery_is_published_in_state() {
     for _ in 0..2 {
         h.handle
             .enqueue(Command::SendMessage {
+                images: vec![],
                 id: "telegram:42:7".into(),
                 session: s.key(),
                 text: "Continue with the tests".into(),
@@ -897,6 +847,7 @@ async fn sending_chat_text_is_idempotent_and_delivery_is_published_in_state() {
         id,
         session: target,
         text,
+        ..
     }) = h.agents.recv().await
     else {
         panic!("expected a message operation")
@@ -942,6 +893,7 @@ async fn stale_empty_and_disconnected_chat_messages_never_reach_an_agent() {
     ] {
         h.handle
             .enqueue(Command::SendMessage {
+                images: vec![],
                 id: id.into(),
                 session: target.into(),
                 text: text.into(),
@@ -967,6 +919,7 @@ async fn adapter_failure_clears_inflight_chat_sending_status() {
     h.wait(|state| state.sessions.len() == 1).await;
     h.handle
         .enqueue(Command::SendMessage {
+            images: vec![],
             id: "message".into(),
             session: s.key(),
             text: "Hello".into(),
@@ -1158,4 +1111,604 @@ async fn transcript_question_is_visible_offline_and_explicit_reply_closes_it() {
     answered.activity = Activity::Idle;
     h.observe(vec![answered]).await;
     h.wait(|s| s.pending_count() == 0).await;
+}
+
+#[tokio::test]
+async fn interrupt_is_deduplicated_and_idle_waits_for_agent_observation() {
+    let mut h = Harness::new();
+    let mut s = session("working", "unused");
+    s.activities.clear();
+    s.activity = Activity::Working;
+    h.observe(vec![s.clone()]).await;
+    h.wait(|state| state.sessions.len() == 1).await;
+    for _ in 0..2 {
+        h.handle
+            .enqueue(Command::Interrupt { session: s.key() })
+            .await
+            .unwrap();
+    }
+    h.wait(|state| state.interrupts.get(&s.key()) == Some(&MessageStatus::Sending))
+        .await;
+    let Some(AgentCommand::Interrupt { session: target }) = h.agents.recv().await else {
+        panic!("expected an interrupt");
+    };
+    assert_eq!(target.key(), s.key());
+    assert!(h.agents.try_recv().is_err());
+    h.handle
+        .enqueue(Command::Interrupted {
+            session: s.key(),
+            result: Ok(()),
+        })
+        .await
+        .unwrap();
+    let state = h
+        .wait(|state| state.interrupts.get(&s.key()) == Some(&MessageStatus::Sent))
+        .await;
+    assert_eq!(state.sessions[0].activity, Activity::Working);
+    s.activity = Activity::Idle;
+    h.observe(vec![s]).await;
+    h.wait(|state| state.interrupts.is_empty() && state.sessions[0].activity == Activity::Idle)
+        .await;
+}
+
+#[tokio::test]
+async fn reset_window_history_invalidates_late_results_without_touching_telegram() {
+    let mut h = Harness::new();
+    h.observe(vec![active_session("one", Activity::Idle)]).await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    let window = HistoryKey::window("codex:one".into());
+    let telegram = HistoryKey::telegram("codex:one".into());
+    for key in [window.clone(), telegram.clone()] {
+        h.handle.enqueue(Command::History { key, cursor: None, generation: 1 }).await.unwrap();
+    }
+    let (source, token) = next_chat_read(&mut h).await;
+    h.handle.enqueue(Command::ResetHistory { key: window.clone() }).await.unwrap();
+    h.wait(|s| s.history[&window].generation == 2).await;
+    h.handle.enqueue(Command::ChatPageObserved { source, token, page: crate::domain::history::Page {
+        messages: vec![saved_message("older", "Earlier message"), saved_message("head", "Last message")],
+        exhausted: true, error: None,
+    }}).await.unwrap();
+    let state = h.wait(|s| s.history[&telegram].messages.len() == 1).await;
+    assert!(state.history[&window].messages.is_empty());
+    h.handle.enqueue(Command::History { key: window.clone(), cursor: None, generation: 3 }).await.unwrap();
+    let state = h.wait(|s| s.history[&window].generation == 3 && !s.history[&window].loading).await;
+    assert_eq!(state.history[&window].messages[0].text, "Earlier message");
+    assert!(h.agents.try_recv().is_err(), "Reset should reuse the shared conversation");
+}
+
+#[tokio::test]
+async fn confirmed_inputs_enter_the_timeline_once_and_provider_echoes_replace_them() {
+    use crate::domain::session_activity::{MessageRole, SessionActivity, SessionMessage};
+    let mut h = Harness::new();
+    let original = active_session("one", Activity::Idle);
+    h.observe(vec![original.clone()]).await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    h.handle
+        .enqueue(Command::SendMessage {
+            images: vec![],
+            id: "typed-one".into(),
+            session: original.key(),
+            text: "Continue the review".into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        h.agents.recv().await,
+        Some(AgentCommand::SendMessage { .. })
+    ));
+    let before = h.settle().await;
+    assert!(
+        !before.sessions[0]
+            .activities
+            .iter()
+            .any(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+    );
+    h.handle
+        .enqueue(Command::MessageSent {
+            id: "typed-one".into(),
+            session: original.key(),
+            result: Ok(()),
+        })
+        .await
+        .unwrap();
+    let state = h
+        .wait(|s| {
+            s.sessions[0]
+                .activities
+                .iter()
+                .any(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+        })
+        .await;
+    let local = state.sessions[0]
+        .activities
+        .iter()
+        .find_map(|a| match a {
+            SessionActivity::Message(m) if m.role == MessageRole::User => Some(m.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(local.text, "Continue the review");
+    let mut echoed = original.clone();
+    echoed.upsert_activity(SessionActivity::Message(SessionMessage {
+        question_replies: vec![],
+        id: "provider-user-one".into(),
+        started_at: local.started_at + chrono::Duration::milliseconds(1),
+        updated_at: local.updated_at,
+        role: MessageRole::User,
+        text: local.text.clone(),
+        images: vec![],
+    }));
+    h.observe(vec![echoed]).await;
+    let state = h
+        .wait(|s| {
+            s.sessions[0]
+                .activities
+                .iter()
+                .any(|a| a.id() == "provider-user-one")
+        })
+        .await;
+    assert_eq!(
+        state.sessions[0]
+            .activities
+            .iter()
+            .filter(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+            .count(),
+        1
+    );
+    h.handle
+        .enqueue(Command::SendMessage {
+            images: vec![],
+            id: "typed-failed".into(),
+            session: original.key(),
+            text: "Do not publish a failed input".into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        h.agents.recv().await,
+        Some(AgentCommand::SendMessage { .. })
+    ));
+    h.handle
+        .enqueue(Command::MessageSent {
+            id: "typed-failed".into(),
+            session: original.key(),
+            result: Err("Offline".into()),
+        })
+        .await
+        .unwrap();
+    let state = h
+        .wait(|s| {
+            matches!(
+                s.message_sends.get("typed-failed").map(|s| &s.status),
+                Some(MessageStatus::Failed(_))
+            )
+        })
+        .await;
+    assert!(!state.sessions[0].activities.iter().any(
+        |a| matches!(a,SessionActivity::Message(m) if m.text=="Do not publish a failed input")
+    ));
+}
+
+#[tokio::test]
+async fn confirmed_answers_are_recorded_with_secret_values_redacted() {
+    use crate::domain::{
+        interaction::{Question, Response},
+        session_activity::{MessageRole, SessionActivity},
+    };
+    let mut h = Harness::new();
+    let mut s = session("one", "private-question");
+    s.set_interaction(Interaction {
+        command: None,
+        actions: vec![],
+        questions: vec![Question {
+            id: "q".into(),
+            title: "Enter the private value".into(),
+            choices: vec![],
+            freeform: true,
+            secret: true,
+        }],
+    });
+    h.observe(vec![s.clone()]).await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    h.handle
+        .enqueue(Command::Submit {
+            session: Box::new(s.clone()),
+            response: Response::Answers(std::collections::BTreeMap::from([(
+                "q".into(),
+                vec!["private-value-must-not-appear".into()],
+            )])),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        h.agents.recv().await,
+        Some(AgentCommand::Respond { .. })
+    ));
+    h.handle
+        .enqueue(Command::Delivery {
+            key: s.key(),
+            approval: s.approval().unwrap().clone(),
+            delivery: crate::agents::interaction::Delivery::Uncertain,
+        })
+        .await
+        .unwrap();
+    let uncertain = h.settle().await;
+    assert!(
+        !uncertain.sessions[0]
+            .activities
+            .iter()
+            .any(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+    );
+    h.handle
+        .enqueue(Command::Delivery {
+            key: s.key(),
+            approval: s.approval().unwrap().clone(),
+            delivery: crate::agents::interaction::Delivery::Confirmed,
+        })
+        .await
+        .unwrap();
+    let confirmed = h
+        .wait(|s| {
+            s.sessions[0]
+                .activities
+                .iter()
+                .any(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+        })
+        .await;
+    let text = confirmed.sessions[0]
+        .activities
+        .iter()
+        .filter_map(|a| match a {
+            SessionActivity::Message(m) if m.role == MessageRole::User => Some(m.text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text.contains("[Private answer]"));
+    assert!(!text.contains("private-value-must-not-appear"));
+    let replies: Vec<_> = confirmed.sessions[0]
+        .activities
+        .iter()
+        .filter_map(|a| match a {
+            SessionActivity::Message(m) if m.role == MessageRole::User => Some(&m.question_replies),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].answer, "[Private answer]");
+}
+
+#[tokio::test]
+async fn permission_decisions_do_not_become_conversation_messages() {
+    use crate::domain::{
+        interaction::Action,
+        session_activity::{MessageRole, SessionActivity},
+    };
+    for action in ["allow", "deny"] {
+        let mut h = Harness::new();
+        let mut s = session("one", "permission");
+        let mut interaction = s.interaction().clone();
+        interaction.actions.push(Action {
+            id: "deny".into(),
+            label: "Deny".into(),
+            detail: String::new(),
+        });
+        s.set_interaction(interaction);
+        h.observe(vec![s.clone()]).await;
+        h.wait(|s| s.sessions.len() == 1).await;
+        h.handle
+            .enqueue(Command::Submit {
+                session: Box::new(s.clone()),
+                response: Response::Action(action.into()),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            h.agents.recv().await,
+            Some(AgentCommand::Respond { .. })
+        ));
+        h.handle
+            .enqueue(Command::Delivery {
+                key: s.key(),
+                approval: s.approval().unwrap().clone(),
+                delivery: crate::agents::interaction::Delivery::Confirmed,
+            })
+            .await
+            .unwrap();
+        let state = h.wait(|s| s.sessions[0].approval().is_none()).await;
+        assert!(
+            !state.sessions[0]
+                .activities
+                .iter()
+                .any(|a| matches!(a,SessionActivity::Message(m) if m.role==MessageRole::User))
+        );
+    }
+    // Literal chat text must not be mistaken for a permission decision.
+    let mut inputs = input_history::PendingInputs::default();
+    inputs.message("typed", "codex:one", "Allow once".into());
+    assert_eq!(
+        inputs
+            .message_result("typed", "codex:one", true)
+            .unwrap()
+            .text,
+        "Allow once"
+    );
+}
+
+#[tokio::test]
+async fn conversation_pages_are_atomic_and_late_pages_cannot_restore_reset_history() {
+    let mut h = Harness::new();
+    h.observe(vec![active_session("one", Activity::Idle)]).await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    let key = HistoryKey::window("codex:one".into());
+    h.handle.enqueue(Command::ConversationHistory { key: key.clone(), generation: 1, anchor: None, count: 5 }).await.unwrap();
+    let (source, token) = next_chat_read(&mut h).await;
+    let page = || crate::domain::history::Page {
+        messages: (0..5).map(|index| saved_message(&index.to_string(), &format!("Earlier {index}")))
+            .chain(std::iter::once(saved_message("head", "Last message"))).collect(),
+        exhausted: true, error: None,
+    };
+    h.handle.enqueue(Command::ChatPageObserved { source: source.clone(), token, page: page() }).await.unwrap();
+    let state = h.wait(|s| s.history[&key].messages.len() == 5).await;
+    assert_eq!(state.history[&key].cursor.as_deref(), Some("0"));
+    h.handle.enqueue(Command::ResetHistory { key: key.clone() }).await.unwrap();
+    h.handle.enqueue(Command::ChatPageObserved { source, token, page: page() }).await.unwrap();
+    let state = h.wait(|s| s.history[&key].generation == 2).await;
+    assert!(state.history[&key].messages.is_empty());
+}
+
+#[tokio::test]
+async fn application_activation_is_distinct_from_session_navigation() {
+    let mut h = Harness::new();
+    h.observe(vec![active_session("destination", Activity::Idle)])
+        .await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    h.handle
+        .enqueue(Command::ActivateApplication("codex:destination".into()))
+        .await
+        .unwrap();
+    let activated = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(event) = h._ui.recv().await {
+            if let crate::platform::Event::Platform(
+                crate::platform::PlatformCommand::ActivateApplication { client, target },
+            ) = event
+            {
+                return (client, target);
+            }
+        }
+        panic!("UI channel closed");
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        activated,
+        (Client::VSCode, Some("vscode://file/work".into()))
+    );
+    h.handle
+        .enqueue(Command::Open("codex:destination".into()))
+        .await
+        .unwrap();
+    let target = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(event) = h._ui.recv().await {
+            if let crate::platform::Event::Platform(crate::platform::PlatformCommand::Open(
+                target,
+            )) = event
+            {
+                return target;
+            }
+        }
+        panic!("UI channel closed");
+    })
+    .await
+    .unwrap();
+    assert_eq!(target, "vscode://file/work");
+}
+
+#[tokio::test]
+async fn auto_allow_commands_no_longer_enable_automatic_replies() {
+    let mut h = Harness::new();
+    let current = session("manual", "ticket");
+    h.observe(vec![current.clone()]).await;
+    h.wait(|state| state.sessions.len() == 1).await;
+    h.handle
+        .enqueue(Command::RememberAutoAllow {
+            session: Box::new(current.clone()),
+        })
+        .await
+        .unwrap();
+    let state = h.settle().await;
+    assert!(state.auto_allow.is_empty());
+    assert!(state.submissions.is_empty());
+    assert!(state.sessions[0].approval().is_some());
+    assert!(h.agents.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn auto_allow_rejects_stale_expired_and_structured_question_rules() {
+    let h = Harness::new();
+    let current = session("auto-stale", "new");
+    h.observe(vec![current.clone()]).await;
+    h.wait(|s| s.sessions.len() == 1).await;
+    h.handle
+        .enqueue(Command::RememberAutoAllow {
+            session: Box::new(session("auto-stale", "old")),
+        })
+        .await
+        .unwrap();
+    assert!(h.settle().await.auto_allow.is_empty());
+    let mut expired = current.clone();
+    let mut a = expired.approval().unwrap().clone();
+    a.expires = 0;
+    expired.set_approval(Some(a));
+    h.observe(vec![expired.clone()]).await;
+    h.settle().await;
+    h.handle
+        .enqueue(Command::RememberAutoAllow {
+            session: Box::new(expired),
+        })
+        .await
+        .unwrap();
+    assert!(h.settle().await.auto_allow.is_empty());
+    let mut questions = session("auto-questions", "q");
+    let mut i = questions.interaction().clone();
+    i.questions.push(crate::domain::interaction::Question {
+        id: "q".into(),
+        title: "Choose".into(),
+        choices: vec![],
+        freeform: true,
+        secret: false,
+    });
+    questions.set_interaction(i);
+    h.observe(vec![questions.clone()]).await;
+    h.settle().await;
+    h.handle
+        .enqueue(Command::RememberAutoAllow {
+            session: Box::new(questions),
+        })
+        .await
+        .unwrap();
+    assert!(h.settle().await.auto_allow.is_empty());
+}
+
+#[test]
+fn pull_request_cache_projection_never_crosses_branches_or_directories() {
+    use crate::domain::pull_request::{Repository, Status};
+    let mut session = session("pr-footer", "");
+    session.git_branch = Some("feature/one".into());
+    let mut state = State::default();
+    let repo = Repository::session(&session).unwrap();
+    state
+        .pull_requests
+        .insert(session.key(), Status::loading(repo));
+    assert!(state.pull_request(&session).is_some());
+    session.git_branch = Some("feature/two".into());
+    assert!(state.pull_request(&session).is_none());
+    session.git_branch = Some("feature/one".into());
+    session.cwd = "/different-checkout".into();
+    session.workspace = None;
+    assert!(state.pull_request(&session).is_none());
+}
+
+#[tokio::test]
+async fn frontend_reload_distinguishes_asset_changes_from_explicit_reload() {
+    let h = Harness::new();
+    h.handle.enqueue(Command::ReloadFrontend).await.unwrap();
+    let first = h.wait(|s| s.frontend_reload == 1).await;
+    h.handle
+        .enqueue(Command::FrontendAssetsChanged {
+            version: "assets-one".into(),
+            force: false,
+        })
+        .await
+        .unwrap();
+    let changed = h.wait(|s| s.frontend_assets == "assets-one").await;
+    assert_eq!(changed.frontend_reload, 1);
+    assert!(changed.revision > first.revision);
+    h.handle
+        .enqueue(Command::FrontendAssetsChanged {
+            version: "assets-one".into(),
+            force: true,
+        })
+        .await
+        .unwrap();
+    let forced = h.wait(|s| s.frontend_reload == 2).await;
+    assert_eq!(forced.frontend_assets, "assets-one");
+}
+
+#[tokio::test]
+async fn pasted_image_only_input_survives_delivery_and_provider_echo() {
+    use crate::domain::session_activity::{MessageRole, SessionActivity};
+    let mut h = Harness::new();
+    let original = active_session("image-chat", Activity::Idle);
+    h.observe(vec![original.clone()]).await;
+    h.wait(|state| state.sessions.len() == 1).await;
+    let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf0kAAAAASUVORK5CYII=".to_owned();
+    h.handle
+        .enqueue(Command::SendMessage {
+            id: "image-message".into(),
+            session: original.key(),
+            text: String::new(),
+            images: vec![image.clone()],
+        })
+        .await
+        .unwrap();
+    let Some(AgentCommand::SendMessage { images, .. }) = h.agents.recv().await else {
+        panic!("Expected image send");
+    };
+    assert_eq!(images, vec![image]);
+    h.handle
+        .enqueue(Command::MessageSent {
+            id: "image-message".into(),
+            session: original.key(),
+            result: Ok(()),
+        })
+        .await
+        .unwrap();
+    let state = h.wait(|state| state.sessions[0].activities.iter().any(|item| matches!(item,SessionActivity::Message(message) if message.role==MessageRole::User && !message.images.is_empty()))).await;
+    let mut echo = state.sessions[0]
+        .activities
+        .iter()
+        .find_map(|item| match item {
+            SessionActivity::Message(message) if message.role == MessageRole::User => {
+                Some(message.clone())
+            }
+            _ => None,
+        })
+        .unwrap();
+    echo.id = "provider-image-echo".into();
+    echo.images.clear();
+    let mut echoed = original;
+    echoed.upsert_activity(SessionActivity::Message(echo));
+    h.observe(vec![echoed]).await;
+    let state = h
+        .wait(|state| {
+            state.sessions[0]
+                .activities
+                .iter()
+                .any(|item| item.id() == "provider-image-echo")
+        })
+        .await;
+    let messages: Vec<_> = state.sessions[0]
+        .activities
+        .iter()
+        .filter_map(|item| match item {
+            SessionActivity::Message(message) if message.role == MessageRole::User => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].images[0].dimensions(), Some((1, 1)));
+}
+
+#[tokio::test]
+async fn sent_messages_read_is_separate_from_chat_history_and_validates_the_source() {
+    let mut h = Harness::new();
+    h.observe(vec![session("input-thread", "approval")]).await;
+    h.wait(|state| !state.sessions.is_empty()).await;
+    let handle = h.handle.clone();
+    let request = tokio::spawn(async move { handle.sent_messages("codex:input-thread".into(), None).await });
+    let (source, token) = next_chat_read(&mut h).await;
+    let mut message = saved_message("input", "Unloaded prompt");
+    message.role = crate::domain::session_activity::MessageRole::User;
+    h.handle.enqueue(Command::ChatPageObserved { source, token, page: crate::domain::history::Page {
+        messages: vec![message], exhausted: true, error: None,
+    }}).await.unwrap();
+    assert_eq!(request.await.unwrap().unwrap().items, ["Unloaded prompt"]);
+    assert!(h.handle.snapshot().history.is_empty());
+    assert_eq!(h.handle.snapshot().tracked_chats.len(), 1);
+    assert!(h.handle.sent_messages("codex:missing".into(), None).await.is_err());
+}
+
+fn saved_message(cursor: &str, text: &str) -> crate::domain::history::Message {
+    crate::domain::history::Message {
+        cursor: cursor.into(), text: text.into(), images: vec![], question_replies: vec![],
+        role: crate::domain::session_activity::MessageRole::Agent,
+    }
+}
+
+async fn next_chat_read(h: &mut Harness) -> (String, u64) {
+    let command = tokio::time::timeout(Duration::from_secs(2), h.agents.recv()).await.unwrap();
+    let Some(AgentCommand::ChatPage { source, token, .. }) = command else { panic!("expected a shared chat read") };
+    (source, token)
 }

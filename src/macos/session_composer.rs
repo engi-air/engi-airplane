@@ -471,6 +471,7 @@ impl Composer {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         match state.monitor.send(monitor::Command::SendMessage {
+            images: vec![],
             id: id.clone(),
             session: state.session.clone(),
             text,

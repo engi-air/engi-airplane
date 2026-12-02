@@ -55,6 +55,7 @@ pub enum RequestStatus {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionMessage {
+    pub question_replies: Vec<super::history::QuestionReply>,
     pub id: ActivityId,
     pub started_at: ActivityTime,
     pub updated_at: ActivityTime,
@@ -180,10 +181,13 @@ pub fn upsert(activities: &mut VecDeque<SessionActivity>, mut incoming: SessionA
         }
         if let (SessionActivity::Message(old), SessionActivity::Message(next)) =
             (old, &mut incoming)
-            && next.images.is_empty()
-            && !old.images.is_empty()
         {
-            next.images = old.images.clone();
+            if next.images.is_empty() && !old.images.is_empty() {
+                next.images = old.images.clone();
+            }
+            if next.text.trim().is_empty() && !old.text.trim().is_empty() {
+                next.text = old.text.clone();
+            }
         }
         incoming.set_times(old.started_at(), incoming.updated_at());
         activities[index] = incoming;
@@ -200,6 +204,26 @@ pub fn upsert(activities: &mut VecDeque<SessionActivity>, mut incoming: SessionA
 pub fn trim(activities: &mut VecDeque<SessionActivity>) {
     // Evict only a chronological prefix. A pending request is a barrier: never
     // skip over it to evict newer context, even when the soft budgets overflow.
+    // The latest visible agent message is also a context boundary, so a run of
+    // tool actions cannot erase the entire message surface. A new agent message
+    // releases the old boundary. An oversized message alone cannot pin memory.
+    let message_boundary = activities
+        .iter()
+        .rev()
+        .find_map(|activity| match activity {
+            SessionActivity::Message(message)
+                if message.role == MessageRole::Agent
+                    && (!message.text.trim().is_empty() || !message.images.is_empty()) =>
+            {
+                Some((
+                    message.id.clone(),
+                    activity.text_bytes() <= MAX_RECENT_TEXT_BYTES,
+                ))
+            }
+            _ => None,
+        })
+        .filter(|(_, fits)| *fits)
+        .map(|(id, _)| id);
     let mut normal = activities.iter().filter(|a| !a.pending()).count();
     let mut bytes: usize = activities
         .iter()
@@ -207,7 +231,9 @@ pub fn trim(activities: &mut VecDeque<SessionActivity>) {
         .map(SessionActivity::text_bytes)
         .sum();
     while normal > MAX_RECENT_ACTIVITIES || bytes > MAX_RECENT_TEXT_BYTES {
-        if activities.front().is_none_or(SessionActivity::pending) {
+        if activities.front().is_none_or(|activity| {
+            activity.pending() || message_boundary.as_deref() == Some(activity.id())
+        }) {
             break;
         }
         if let Some(oldest) = activities.pop_front() {
@@ -233,6 +259,7 @@ mod tests {
     use super::*;
     fn message(id: &str, time: i64, text: &str) -> SessionActivity {
         SessionActivity::Message(SessionMessage {
+            question_replies: vec![],
             id: id.into(),
             started_at: seconds(time),
             updated_at: seconds(time),
@@ -240,6 +267,45 @@ mod tests {
             text: text.into(),
             images: vec![],
         })
+    }
+    #[test]
+    fn tool_runs_keep_the_last_agent_message_until_a_new_one_releases_the_boundary() {
+        let mut recent = VecDeque::new();
+        upsert(
+            &mut recent,
+            message("context", 0, "Checking the implementation."),
+        );
+        for time in 1..100 {
+            upsert(
+                &mut recent,
+                SessionActivity::Action(SessionAction {
+                    id: format!("tool:{time}"),
+                    started_at: seconds(time),
+                    updated_at: seconds(time),
+                    kind: ActionKind::Tool,
+                    current: false,
+                    text: "Running a check".into(),
+                    status: ActionStatus::Completed,
+                }),
+            );
+        }
+        assert_eq!(recent.front().unwrap().id(), "context");
+        assert_eq!(recent.len(), 100);
+        upsert(&mut recent, message("next", 100, "Checks complete."));
+        assert_eq!(recent.len(), MAX_RECENT_ACTIVITIES);
+        assert_eq!(recent.front().unwrap().id(), "tool:71");
+        assert_eq!(recent.back().unwrap().id(), "next");
+    }
+
+    #[test]
+    fn blank_updates_do_not_erase_message_text() {
+        let mut recent = VecDeque::new();
+        upsert(&mut recent, message("message", 0, "Visible text"));
+        upsert(&mut recent, message("message", 1, " \n"));
+        let SessionActivity::Message(value) = &recent[0] else {
+            panic!("expected message")
+        };
+        assert_eq!(value.text, "Visible text");
     }
     fn request(id: &str, time: i64, status: RequestStatus) -> SessionActivity {
         SessionActivity::Request(SessionRequest {

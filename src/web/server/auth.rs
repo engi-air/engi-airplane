@@ -11,12 +11,14 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+const DEVICE_LIMIT: usize = 16;
 const DEVICE_TTL: Duration = Duration::from_secs(30 * 86400);
 pub const PAIR_TTL: Duration = Duration::from_secs(120);
 #[derive(Clone)]
 pub struct Device {
     pub id: u64,
     pub name: String,
+    pub last_used: u64,
     pub expires: Instant,
     pub remote: bool,
     pub ingress: Ingress,
@@ -53,6 +55,8 @@ struct SavedDevice {
     id: u64,
     name: String,
     expires: u64,
+    #[serde(default)]
+    last_used: u64,
     ingress: Ingress,
 }
 #[derive(Serialize, Deserialize)]
@@ -65,6 +69,12 @@ fn unix_now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 impl Auth {
     pub fn load(path: PathBuf) -> Result<Self> {
@@ -85,7 +95,7 @@ impl Auth {
         let saved: SavedAuth =
             serde_json::from_slice(&bytes).context("Invalid saved browser authorization")?;
         anyhow::ensure!(
-            saved.version == 1 && saved.devices.len() <= 16,
+            saved.version == 1 && saved.devices.len() <= DEVICE_LIMIT,
             "Unsupported saved browser authorization"
         );
         let now = unix_now();
@@ -107,6 +117,7 @@ impl Auth {
                 Device {
                     id: device.id,
                     name: device.name.chars().take(80).collect(),
+                    last_used: device.last_used,
                     expires: Instant::now() + Duration::from_secs(device.expires - now),
                     remote: device.ingress != Ingress::Local,
                     ingress: device.ingress,
@@ -129,6 +140,7 @@ impl Auth {
                 fingerprint: fingerprint.clone(),
                 id: d.id,
                 name: d.name.clone(),
+                last_used: d.last_used,
                 expires: unix + d.expires.saturating_duration_since(now).as_secs(),
                 ingress: d.ingress,
             })
@@ -187,17 +199,24 @@ impl Auth {
                 "Pairing link expired or already used. Generate a new link on your computer.",
             );
         }
+        let previous = self.devices.clone();
         self.devices
             .retain(|_, device| device.expires > Instant::now());
-        // Do not evict active devices implicitly; local CLI can revoke them explicitly.
-        if self.devices.len() >= 16 {
-            return Err("Device limit reached. Revoke an existing device on your computer.");
+        if self.devices.len() >= DEVICE_LIMIT {
+            let oldest = self
+                .devices
+                .iter()
+                .min_by_key(|(_, device)| (device.last_used, device.id))
+                .map(|(key, _)| key.clone());
+            if let Some(key) = oldest {
+                self.devices.remove(&key);
+            }
         }
-        self.pairing = None;
         let secret = format!("{}{}", nonce(), nonce());
         let device = Device {
             id: u64::from_str_radix(&nonce()[..16], 16).unwrap(),
             name: name.chars().take(80).collect(),
+            last_used: unix_millis(),
             expires: Instant::now() + DEVICE_TTL,
             remote: ingress != Ingress::Local,
             ingress,
@@ -205,10 +224,23 @@ impl Auth {
         let fingerprint = fingerprint(&secret);
         self.devices.insert(fingerprint.clone(), device.clone());
         if self.persist().is_err() {
-            self.devices.remove(&fingerprint);
+            self.devices = previous;
             return Err("Could not save browser authorization. Try pairing again.");
         }
+        self.pairing = None;
         Ok((secret, device))
+    }
+    pub fn touch(&mut self, id: u64) {
+        let Some(device) = self.devices.values_mut().find(|device| device.id == id) else {
+            return;
+        };
+        let now = unix_millis();
+        let save = now / 60_000 != device.last_used / 60_000;
+        device.last_used = now;
+        // Keep live ordering exact without writing to disk for every request or ping.
+        if save {
+            let _ = self.persist();
+        }
     }
     pub fn device(&self, token: &str) -> Option<Device> {
         self.active
@@ -291,6 +323,74 @@ mod tests {
         std::fs::write(&path, "invalid").unwrap();
         assert!(Auth::load(path).is_err());
     }
+    #[test]
+    fn full_device_list_evicts_least_recently_used_and_preserves_order_after_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("devices.json");
+        let mut auth = Auth::load(path.clone()).unwrap();
+        let mut devices = Vec::new();
+        for index in 0..DEVICE_LIMIT {
+            let token = auth.pair_token();
+            let (cookie, device) = auth.pair(&token, "browser", Ingress::Local).unwrap();
+            auth.devices
+                .get_mut(&fingerprint(&cookie))
+                .unwrap()
+                .last_used = (index as u64 + 1) * 1000;
+            devices.push((cookie, device.id));
+        }
+        // The first browser was paired earliest, but has just been used again.
+        auth.touch(devices[0].1);
+        assert!(auth.pair("invalid", "browser", Ingress::Local).is_err());
+        assert_eq!(auth.devices.len(), DEVICE_LIMIT);
+        let mut auth = Auth::load(path.clone()).unwrap();
+        let token = auth.pair_token();
+        let (new_cookie, _) = auth.pair(&token, "new browser", Ingress::Local).unwrap();
+        assert_eq!(auth.devices.len(), DEVICE_LIMIT);
+        assert!(auth.device(&devices[0].0).is_some());
+        assert!(auth.device(&devices[1].0).is_none());
+        assert!(auth.device(&new_cookie).is_some());
+        let restored = Auth::load(path).unwrap();
+        assert!(restored.device(&devices[0].0).is_some());
+        assert!(restored.device(&devices[1].0).is_none());
+        assert!(restored.device(&new_cookie).is_some());
+    }
+
+    #[test]
+    fn failed_pairing_does_not_evict_an_existing_device_at_capacity() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("devices.json");
+        let mut auth = Auth::load(path.clone()).unwrap();
+        let mut cookies = Vec::new();
+        for _ in 0..DEVICE_LIMIT {
+            let token = auth.pair_token();
+            cookies.push(auth.pair(&token, "browser", Ingress::Local).unwrap().0);
+        }
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let token = auth.pair_token();
+        assert!(auth.pair(&token, "new browser", Ingress::Local).is_err());
+        assert_eq!(auth.devices.len(), DEVICE_LIMIT);
+        assert!(cookies.iter().all(|cookie| auth.device(cookie).is_some()));
+    }
+
+    #[test]
+    fn legacy_saved_devices_load_without_last_used() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("devices.json");
+        let mut auth = Auth::load(path.clone()).unwrap();
+        let token = auth.pair_token();
+        let (cookie, _) = auth.pair(&token, "browser", Ingress::Local).unwrap();
+        let mut saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        saved["devices"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("last_used");
+        std::fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let restored = Auth::load(path).unwrap();
+        assert_eq!(restored.device(&cookie).unwrap().last_used, 0);
+    }
+
     #[test]
     fn pairing_is_expiring_rotating_and_single_use() {
         let mut auth = Auth::default();

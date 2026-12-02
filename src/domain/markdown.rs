@@ -7,6 +7,8 @@ pub(crate) struct Style {
     pub italic: bool,
     pub code: bool,
     pub block_code: Option<String>,
+    pub code_block_id: Option<usize>,
+    pub syntax: Option<super::syntax::Colors>,
     pub strike: bool,
     pub heading: u8,
     pub depth: usize,
@@ -65,6 +67,7 @@ pub(crate) fn parse(source: &str) -> Vec<Run> {
     let mut lists: Vec<Option<u64>> = Vec::new();
     let mut table: Option<TableState> = None;
     let mut table_id = 0;
+    let mut code_block_id = 0;
     for event in Parser::new_ext(
         source.trim_end(),
         Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_TABLES,
@@ -109,6 +112,8 @@ pub(crate) fn parse(source: &str) -> Vec<Run> {
                     Tag::CodeBlock(kind) => {
                         newline(&mut runs, 2, &style);
                         style.code = true;
+                        code_block_id += 1;
+                        style.code_block_id = Some(code_block_id);
                         style.block_code = Some(match kind {
                             pulldown_cmark::CodeBlockKind::Fenced(info) => info
                                 .split_whitespace()
@@ -223,7 +228,45 @@ pub(crate) fn parse(source: &str) -> Vec<Run> {
         }
         runs.pop();
     }
-    runs
+    highlight_blocks(runs)
+}
+
+fn highlight_blocks(runs: Vec<Run>) -> Vec<Run> {
+    let mut result = Vec::new();
+    let mut input = runs.into_iter().peekable();
+    while let Some(run) = input.next() {
+        let Some(id) = run.style.code_block_id else {
+            result.push(run);
+            continue;
+        };
+        let mut block = vec![run];
+        while input
+            .peek()
+            .is_some_and(|run| run.style.code_block_id == Some(id))
+        {
+            block.push(input.next().unwrap());
+        }
+        if block.iter().map(|run| run.text.len()).sum::<usize>() > super::syntax::MAX_CODE_BYTES {
+            result.extend(block);
+            continue;
+        }
+        let code: String = block.iter().map(|run| run.text.as_str()).collect();
+        let spans =
+            super::syntax::highlight(block[0].style.block_code.as_deref().unwrap_or(""), &code);
+        if spans.is_empty() {
+            result.extend(block);
+            continue;
+        }
+        for span in spans.iter() {
+            let mut style = block[0].style.clone();
+            style.syntax = Some(span.colors);
+            result.push(Run {
+                text: span.text.clone(),
+                style,
+            });
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -231,6 +274,48 @@ mod tests {
     use super::*;
     fn plain(runs: &[Run]) -> String {
         runs.iter().map(|r| r.text.as_str()).collect()
+    }
+
+    #[test]
+    fn fenced_highlighting_preserves_text_and_block_identity() {
+        let runs =
+            parse("`let x = 1;`\n\n```rust\nlet x = \"café\";\n```\n\n```rust\nlet y = 2;\n```");
+        let first: Vec<_> = runs
+            .iter()
+            .filter(|r| r.style.code_block_id == Some(1))
+            .collect();
+        let second: Vec<_> = runs
+            .iter()
+            .filter(|r| r.style.code_block_id == Some(2))
+            .collect();
+        assert_eq!(
+            first
+                .iter()
+                .map(|r| r.text.as_str())
+                .collect::<String>()
+                .trim(),
+            "let x = \"café\";"
+        );
+        assert_eq!(
+            second
+                .iter()
+                .map(|r| r.text.as_str())
+                .collect::<String>()
+                .trim(),
+            "let y = 2;"
+        );
+        assert!(first.iter().any(|r| r.style.syntax.is_some()));
+        assert!(second.iter().any(|r| r.style.syntax.is_some()));
+        assert!(
+            runs.iter()
+                .filter(|r| r.style.code_block_id.is_none())
+                .all(|r| r.style.syntax.is_none())
+        );
+        for language in ["", "text", "unknown-language"] {
+            let runs = parse(&format!("```{language}\nTree\n└── leaf\n```"));
+            assert_eq!(plain(&runs), "Tree\n└── leaf");
+            assert!(runs.iter().all(|r| r.style.syntax.is_none()));
+        }
     }
 
     #[test]

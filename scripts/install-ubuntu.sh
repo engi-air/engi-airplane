@@ -11,6 +11,6 @@ install -Dm644 "$root/assets/linux/ai-agent-monitor.desktop" "$data_dir/applicat
 escaped=${bin_dir//\\/\\\\}
 escaped=${escaped//\"/\\\"}
 escaped=${escaped//%/%%}
-printf '[Desktop Entry]\nType=Application\nName=AI Agent Monitor\nComment=Monitor coding agent sessions and answer requests\nExec="%s/AIAgentMonitor" sessions\nIcon=ai-agent-monitor\nTerminal=false\nCategories=Development;Utility;\nStartupNotify=false\n' "$escaped" > "$data_dir/applications/ai-agent-monitor.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Engi Airplane\nComment=Monitor coding agent sessions and answer requests\nExec="%s/AIAgentMonitor" sessions\nIcon=ai-agent-monitor\nTerminal=false\nCategories=Development;Utility;\nStartupNotify=false\n' "$escaped" > "$data_dir/applications/ai-agent-monitor.desktop"
 "$root/scripts/install-gnome-panel.sh"
 printf '%s\n' "Installed $bin_dir/AIAgentMonitor"

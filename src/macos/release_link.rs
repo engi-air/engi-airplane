@@ -119,7 +119,7 @@ impl ReleaseLink {
             .map(|release| release.url.clone())
             .unwrap_or_else(|| {
                 format!(
-                    "AI Agent Monitor {} — {}",
+                    "Engi Airplane {} — {}",
                     versions.current,
                     if versions.checked_at.is_some() {
                         "Up to date"

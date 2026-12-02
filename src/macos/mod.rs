@@ -20,6 +20,7 @@ mod session_robot;
 mod session_thread;
 pub(crate) mod settings;
 mod settings_pane;
+mod stop_button;
 mod telegram_setup;
 pub(crate) mod terminal;
 mod work_caption;
@@ -31,3 +32,5 @@ mod web_settings;
 mod remote_tunnel_settings;
 
 mod release_link;
+
+pub(crate) mod swiftui;

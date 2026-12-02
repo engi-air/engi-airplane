@@ -38,6 +38,25 @@ impl Default for Status {
 pub(super) struct QuickTunnel {
     pub(super) stop: Option<oneshot::Sender<()>>,
     pub(super) listener: JoinHandle<()>,
+    pub(super) worker: Option<JoinHandle<()>>,
+}
+impl QuickTunnel {
+    /// Wait for managed clients to release their remote tunnel before reconnecting
+    /// or returning from an explicit Web Stop command.
+    pub(super) async fn shutdown(mut self) {
+        self.listener.abort();
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(mut worker) = self.worker.take()
+            && tokio::time::timeout(Duration::from_secs(7), &mut worker)
+                .await
+                .is_err()
+        {
+            worker.abort();
+            let _ = worker.await;
+        }
+    }
 }
 impl Drop for QuickTunnel {
     fn drop(&mut self) {
@@ -302,6 +321,7 @@ impl QuickTunnel {
         Ok(Self {
             stop: Some(stop),
             listener,
+            worker: None,
         })
     }
 
@@ -406,6 +426,7 @@ impl QuickTunnel {
         Ok(Self {
             stop: Some(stop),
             listener,
+            worker: None,
         })
     }
 }
@@ -514,7 +535,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::channel(16);
         let (_published, state) =
             tokio::sync::watch::channel(Arc::new(crate::actors::monitor::State::default()));
-        let monitor = crate::actors::monitor::Handle { tx, state };
+        let monitor = crate::actors::monitor::Handle { updates: None, tx, state };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (context, local) = super::super::start_server(listener, monitor);
         let directory = tempfile::tempdir().unwrap();

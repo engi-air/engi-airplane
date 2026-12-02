@@ -87,11 +87,49 @@ define_class!(
                 // SAFETY: Let NSScrollView handle its native horizontal scrolling.
                 unsafe { let _: () = msg_send![super(self), scrollWheel: event]; }
             } else {
+                // The Markdown bridge may live in either AppKit or SwiftUI.
+                // Route vertical input to its actual containing scroller, not
+                // the legacy controller's retained (hidden) session list.
+                if let Some(scroll) = outer_scroll(self) {
+                    scroll.scrollWheel(event);
+                    return;
+                }
                 super::menu::route_wheel(self, event);
             }
         }
     }
 );
+
+fn outer_scroll(view: &NSView) -> Option<Retained<NSScrollView>> {
+    // SAFETY: Called on the main thread; retained parents keep the live native
+    // hierarchy valid while finding the containing scroll view.
+    let mut parent = unsafe { view.superview() };
+    while let Some(view) = parent {
+        if let Some(scroll) = view.downcast_ref::<NSScrollView>() {
+            return Some(Retained::from(scroll));
+        }
+        parent = unsafe { view.superview() };
+    }
+    None
+}
+
+#[cfg(test)]
+pub(super) fn verify_table_scroll_parent(mtm: MainThreadMarker) {
+    let outer = NSScrollView::new(mtm);
+    let document = NSView::new(mtm);
+    outer.setDocumentView(Some(&document));
+    // SAFETY: Standard initializer for the production horizontal table subclass.
+    let table: Retained<TableScroll> = unsafe {
+        msg_send![TableScroll::alloc(mtm), initWithFrame: NSRect::new(NSPoint::new(0.0,0.0),NSSize::new(200.0,100.0))]
+    };
+    document.addSubview(&table);
+    assert!(std::ptr::eq(
+        &*outer_scroll(&table).expect("table must find its actual outer scroller"),
+        &*outer
+    ));
+    table.removeFromSuperview();
+    assert!(outer_scroll(&table).is_none());
+}
 
 fn attributed(
     runs: &[crate::domain::markdown::Run],

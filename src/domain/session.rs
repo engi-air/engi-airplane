@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Client {
+    Monitor,
     Terminal,
     VSCode,
     Desktop {
@@ -25,6 +26,7 @@ impl Client {
     /// Stable settings identity independent of the displayed group name.
     pub fn application_id(self) -> String {
         match self {
+            Self::Monitor => "engi".into(),
             Self::VSCode => "com.microsoft.VSCode".into(),
             Self::Terminal => "terminal".into(),
             Self::Desktop { app_path, .. } => format!("desktop:{app_path}"),
@@ -33,6 +35,7 @@ impl Client {
     }
     pub fn label(self) -> &'static str {
         match self {
+            Self::Monitor => "Engi",
             Self::Terminal => "Terminal",
             Self::VSCode => "VS Code",
             Self::Desktop { name, .. } => name,
@@ -121,7 +124,12 @@ impl Session {
     }
     pub fn latest_message(&self) -> Option<&SessionMessage> {
         self.activities.iter().rev().find_map(|a| match a {
-            SessionActivity::Message(m) if m.role == MessageRole::Agent => Some(m),
+            SessionActivity::Message(m)
+                if m.role == MessageRole::Agent
+                    && (!m.text.trim().is_empty() || !m.images.is_empty()) =>
+            {
+                Some(m)
+            }
             _ => None,
         })
     }
@@ -222,6 +230,7 @@ impl Session {
     pub fn set_last_message(&mut self, text: String) {
         let time = now();
         self.upsert_activity(SessionActivity::Message(SessionMessage {
+            question_replies: vec![],
             id: format!(
                 "observed-message:{}:{}",
                 time.timestamp_nanos_opt().unwrap_or(0),
@@ -245,6 +254,7 @@ impl Session {
         } else if !images.is_empty() {
             let time = now();
             self.upsert_activity(SessionActivity::Message(SessionMessage {
+                question_replies: vec![],
                 id: format!("image:{}", images[0].id),
                 started_at: time,
                 updated_at: time,
@@ -375,6 +385,7 @@ impl Session {
         let time = seconds(self.updated_at);
         if !text.is_empty() || !images.is_empty() {
             self.upsert_activity(SessionActivity::Message(SessionMessage {
+                question_replies: vec![],
                 id: "snapshot:message".into(),
                 started_at: time,
                 updated_at: time,

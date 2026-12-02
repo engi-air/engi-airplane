@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="frame" x1="1" y1="0" x2="20" y2="16" gradientUnits="userSpaceOnUse"><stop stop-color="#a2e4ff"/><stop offset=".75" stop-color="#8c75ff"/></linearGradient>
+    <linearGradient id="leather" x1="15" y1="5" x2="45" y2="42" gradientUnits="userSpaceOnUse"><stop stop-color="#92674c"/><stop offset=".42" stop-color="#634332"/><stop offset="1" stop-color="#30272b"/></linearGradient>
+    <linearGradient id="flap" x1="5" y1="27" x2="17" y2="54" gradientUnits="userSpaceOnUse"><stop stop-color="#6e4a36"/><stop offset="1" stop-color="#33262a"/></linearGradient>
+    <linearGradient id="brass" x1="0" y1="11" x2="0" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#f1d6a4"/><stop offset=".35" stop-color="#c49a62"/><stop offset=".65" stop-color="#826044"/><stop offset="1" stop-color="#d6b481"/></linearGradient>
+    <radialGradient id="lens" cx=".3" cy=".2" r=".9"><stop stop-color="#526173"/><stop offset=".55" stop-color="#263344"/><stop offset="1" stop-color="#121c2c"/></radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="2.6"/></filter>
+  </defs>
+  <!-- Same violet/cyan robot shell and round eyes; only its headwear is new. -->
+  <rect x="12.5" y="24" width="39" height="32" rx="12" stroke="#8c75ff" stroke-width="4" opacity=".3" filter="url(#glow)"/>
+  <path d="M7 36C4 20 13 5 31.8 5S60 20 57 36L51 40 45 29Q32 23 18 29L12 40Z" fill="url(#leather)" stroke="#b18b6b" stroke-opacity=".35" stroke-width=".8"/>
+  <path d="M24 6Q18 17 20 27M40 6Q46 17 44 27" stroke="#e0b893" stroke-opacity=".38" stroke-width=".8" stroke-dasharray="1.3 1.8"/>
+  <rect x="5.3" y="27" width="10" height="28" rx="5" fill="url(#flap)" stroke="#ab805c" stroke-opacity=".45" stroke-width=".8"/>
+  <rect x="48.7" y="27" width="10" height="28" rx="5" fill="url(#flap)" stroke="#ab805c" stroke-opacity=".45" stroke-width=".8"/>
+  <g transform="translate(9.5 22) scale(2.2)">
+    <rect x="3" y="3.4" width="14" height="9.2" rx="3.2" fill="#202039"/>
+    <path fill="url(#frame)" fill-rule="evenodd" d="M6.2.4h7.6a4.8 4.8 0 0 1 4.8 4.8v5.6a4.8 4.8 0 0 1-4.8 4.8H6.2a4.8 4.8 0 0 1-4.8-4.8V5.2A4.8 4.8 0 0 1 6.2.4Zm0 3A3.2 3.2 0 0 0 3 6.6v2.8a3.2 3.2 0 0 0 3.2 3.2h7.6A3.2 3.2 0 0 0 17 9.4V6.6a3.2 3.2 0 0 0-3.2-3.2Z"/>
+    <rect x="0" y="4.9" width="3.2" height="6.2" rx="1.3" fill="url(#frame)"/>
+    <rect x="17.2" y="4.9" width="3.2" height="6.2" rx="1.3" fill="url(#frame)"/>
+    <circle cx="7.45" cy="8" r="1.8" fill="#7fe7ff"/><circle cx="12.55" cy="8" r="1.8" fill="#7fe7ff"/>
+  </g>
+  <!-- Padded brow strap and raised goggles keep the luminous robot eyes visible. -->
+  <path d="M8 24Q32 13 56 24L54 29Q32 20 10 29Z" fill="#422d26" stroke="#ba906a" stroke-width=".8" stroke-opacity=".65"/>
+  <path d="M11 27Q32 18 53 27" stroke="#dab28a" stroke-opacity=".45" stroke-width=".7" stroke-dasharray="1 1.6"/>
+  <path d="M29 18Q32 15 35 18" stroke="url(#brass)" stroke-width="3" stroke-linecap="round"/>
+  <g transform="rotate(-7 23 19)"><ellipse cx="23" cy="19" rx="9" ry="6.6" fill="#322621" stroke="#251e20" stroke-width="1.5"/><ellipse cx="23" cy="18.4" rx="8.2" ry="5.8" fill="url(#lens)" stroke="url(#brass)" stroke-width="1.8"/><path d="M18 16Q22 13.7 27 16" stroke="#c9e4f2" stroke-opacity=".5" stroke-width="1" stroke-linecap="round"/></g>
+  <g transform="rotate(7 41 19)"><ellipse cx="41" cy="19" rx="9" ry="6.6" fill="#322621" stroke="#251e20" stroke-width="1.5"/><ellipse cx="41" cy="18.4" rx="8.2" ry="5.8" fill="url(#lens)" stroke="url(#brass)" stroke-width="1.8"/><path d="M36 16Q40 13.7 45 16" stroke="#c9e4f2" stroke-opacity=".5" stroke-width="1" stroke-linecap="round"/></g>
+</svg>

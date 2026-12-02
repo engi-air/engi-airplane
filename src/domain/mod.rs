@@ -8,6 +8,7 @@ pub mod preferences;
 pub mod session;
 pub mod session_activity;
 pub mod shortcut;
+pub mod syntax;
 pub mod telegram;
 pub mod usage;
 
@@ -16,3 +17,13 @@ pub mod layout;
 pub mod media;
 
 pub mod versions;
+
+pub mod pull_request;
+
+pub mod repository;
+
+pub mod repository_inventory;
+
+pub mod repository_action;
+
+pub mod message_input;

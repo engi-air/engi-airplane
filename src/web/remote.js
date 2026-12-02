@@ -1,8 +1,22 @@
 /* HTTP host; the preview continues to use its isolated mock host. */
 (() => {
  'use strict';
+ // Mobile keyboards can pan the visual viewport without resizing 100dvh.
+ // Keep the entire app inside that viewport; only its message body scrolls.
+ const viewport=window.visualViewport;
+ function fitVisualViewport(){
+  const style=document.documentElement.style;
+  style.setProperty('--aam-viewport-height',`${viewport?.height??window.innerHeight}px`);
+  style.setProperty('--aam-viewport-top',`${viewport?.offsetTop??0}px`);
+ }
+ viewport?.addEventListener('resize',fitVisualViewport);
+ viewport?.addEventListener('scroll',fitVisualViewport);
+ window.addEventListener('resize',fitVisualViewport);
+ fitVisualViewport();
  let socket, retry, snapshot, stopped=false, requestSerial=0,synchronized=false;
- const pending=new Map(),commands=new Map(),historyRequests=new Map();
+ let failedAttempts=0,retryPaused=false;
+ const interruptions=new Map();
+ const pending=new Map(),commands=new Map(),historyRequests=new Map(),submissions=new Map();
  const diagnosticMode=new URLSearchParams(location.search).get('diagnostics')==='1';
  let mode='live',frozen=null,repeatTimer=null,connectionState='connecting';
  const metrics={connections:0,closes:0,packets:0,renders:0,syncErrors:0,renderErrors:0};
@@ -56,25 +70,55 @@
 
  const notice=document.createElement('p');notice.id='aam-remote-notice';notice.role='status';notice.hidden=true;document.body.append(notice);
  const gate=document.createElement('section');gate.id='aam-remote-gate';gate.hidden=true;
- const title=document.createElement('h1');title.textContent='Connect to AI Agent Monitor';
- const detail=document.createElement('p'),again=document.createElement('button');again.textContent='Try again';again.onclick=()=>start();gate.append(title,detail,again);document.body.append(gate);
+ const title=document.createElement('h1');title.textContent='Connect to Engi Airplane';
+ const detail=document.createElement('p'),again=document.createElement('button');again.textContent='Try again';again.onclick=()=>{failedAttempts=0;start();};gate.append(title,detail,again);document.body.append(gate);
+ const reconnectDialog=document.createElement('dialog');reconnectDialog.id='aam-reconnect-dialog';reconnectDialog.setAttribute('aria-labelledby','aam-reconnect-title');reconnectDialog.setAttribute('aria-describedby','aam-reconnect-detail');
+ const reconnectTitle=document.createElement('h2');reconnectTitle.id='aam-reconnect-title';reconnectTitle.textContent='Could not connect';
+ const reconnectDetail=document.createElement('p');reconnectDetail.id='aam-reconnect-detail';reconnectDetail.textContent='Three connection attempts failed. Continue reconnecting or reload the page?';
+ const reconnectActions=document.createElement('div'),keepTrying=document.createElement('button'),reloadPage=document.createElement('button');
+ keepTrying.type=reloadPage.type='button';keepTrying.textContent='Continue reconnecting';reloadPage.textContent='Reload page';
+ keepTrying.onclick=()=>{retryPaused=false;failedAttempts=0;reconnectDialog.close();start();};
+ reloadPage.onclick=()=>location.reload();
+ reconnectDialog.addEventListener('cancel',event=>event.preventDefault());
+ reconnectActions.append(keepTrying,reloadPage);reconnectDialog.append(reconnectTitle,reconnectDetail,reconnectActions);document.body.append(reconnectDialog);
+ function scheduleReconnect(delay,failed=true){
+  if(stopped||retryPaused)return;
+  clearTimeout(retry);
+  if(failed)failedAttempts++;
+  if(failedAttempts>=3){
+   retryPaused=true;connectionState='paused';info('');drawMetrics();
+   if(!reconnectDialog.open)reconnectDialog.showModal();keepTrying.focus();return;
+  }
+  retry=setTimeout(start,delay);
+ }
  const theme=()=>matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';
  const info=text=>{notice.textContent=text;notice.hidden=!text;};
  const locked=text=>{gate.hidden=false;detail.textContent=text;clearInterval(repeatTimer);repeatTimer=null;frozen=null;paint({sessions:[],usage:[],theme:theme()});};
- async function api(path,body){
-  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+ async function api(path,body,signal){
+  const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await response.json();if(response.status===401)locked(data.error);if(!response.ok)throw Error(data.error||'Request failed.');return data;
  }
  function paint(value){window.aam.setSnapshot(value);metrics.renders++;drawMetrics();}
  function present(value){
   const readonly=mode!=='live';
   paint({...value,theme:theme(),usageResetsEnabled:!readonly,sessions:value.sessions.map(s=>({...s,
-   authoritative:s.authoritative&&!readonly&&!pending.has(s.id),
-   activities:readonly?s.activities.map(a=>a.type==='request'?{...a,request:{...a.request,enabled:false}}:a):s.activities,
+   authoritative:s.authoritative&&!readonly&&!pending.has(s.id),sending:pending.has(s.id),
+   canInterrupt:s.canInterrupt&&!readonly&&!interruptions.has(s.id),interrupting:s.interrupting||interruptions.has(s.id),
+   activities:s.activities.map(a=>{
+    if(a.type!=='request'||!a.request)return a;
+    const key=a.request?.context,submission=submissions.get(key);
+    if(submission&&(a.request.error&&value.revision>submission.revision||submission.busy&&!['sending','reconciling'].includes(a.request.phase))){submissions.delete(key);}
+    const current=submissions.get(key);
+    if(current&&['sending','reconciling'].includes(a.request.phase))current.busy=true;
+    return {...a,request:{...a.request,enabled:!readonly&&a.request.enabled,...(current?{phase:'sending',sendingControl:current.control}:{})}};
+   }),
    history:historyRequests.has(s.id)?{...s.history,loading:true}:s.history}))});
  }
  function render(value){
   snapshot=value;gate.hidden=true;
+  for(const [id,revision] of interruptions){const session=value.sessions.find(s=>s.id===id);if(!session||session.status!=='working'||session.interrupting||(session.stopError&&value.revision>revision))interruptions.delete(id);}
+  const active=new Set(value.sessions.flatMap(s=>s.activities.filter(a=>a.type==='request'&&a.status==='pending').map(a=>a.request?.context)));
+  for(const key of submissions.keys())if(!active.has(key))submissions.delete(key);
   if(mode==='live')present(value);
   else if(!frozen){frozen=value;present(value);}
   drawMetrics();
@@ -83,19 +127,27 @@
   synchronized=false;connectionState='offline';
   // Transport diagnostics must remain observable even with the data display frozen.
   const value=mode==='live'?snapshot:frozen;
-  if(value)paint({...value,usageResetsEnabled:false,error:'Disconnected. Reconnecting…',sessions:value.sessions.map(s=>({...s,authoritative:false,activities:s.activities.map(a=>a.type==='request'?{...a,request:{...a.request,enabled:false}}:a)}))});
+  if(value)paint({...value,usageResetsEnabled:false,error:'Disconnected. Reconnecting…',sessions:value.sessions.map(s=>({...s,authoritative:false,canInterrupt:false,activities:s.activities.map(a=>a.type==='request'?{...a,request:{...a.request,enabled:false}}:a)}))});
   drawMetrics();
  }
  function rejectCommands(ws){for(const [id,command] of commands){if(command.socket!==ws)continue;commands.delete(id);clearTimeout(command.timer);command.reject(Error('Connection lost. The history request was not retried.'));}}
  function connect(){
   const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/api/events`);socket=ws;metrics.connections++;connectionState='connecting';drawMetrics();
   ws.onopen=()=>{if(socket===ws){connectionState='connected';drawMetrics();}};
-  const stream=new window.AAMStream();let resync=false,resyncTimer;
+  const stream=new window.AAMStream();let resync=false,resyncTimer,wasSynchronized=false;
+  const connectingTimer=setTimeout(()=>{if(socket===ws&&!wasSynchronized)ws.close();},15000);
   ws.onmessage=event=>{
    if(socket!==ws)return;
    let rendering=false;
    try{
     const message=JSON.parse(event.data);
+    if(message.type==='reload'&&message.protocol===1){stopped=true;clearTimeout(retry);location.reload();return;}
+    const assetVersion=message.type==='assets'?message.version:message.assetsVersion;
+    const loadedVersion=document.querySelector('meta[name="aam-assets-version"]')?.content;
+    if(typeof assetVersion==='string'&&loadedVersion&&assetVersion!==loadedVersion){
+     stopped=true;clearTimeout(retry);location.reload();return;
+    }
+    if(message.type==='assets')return;
     if(message.type==='command_result'){
      const command=commands.get(message.id);if(!command||command.socket!==ws)return;
      commands.delete(message.id);clearTimeout(command.timer);
@@ -103,7 +155,7 @@
      return;
     }
     if(resync&&message.type!=='snapshot')return;
-    const value=stream.receive(message);metrics.packets++;rendering=true;render(value);synchronized=true;connectionState='synchronized';resync=false;clearTimeout(resyncTimer);info('');drawMetrics();
+    const value=stream.receive(message);metrics.packets++;rendering=true;render(value);if(!wasSynchronized)window.aam.refreshChatObservers?.();synchronized=true;wasSynchronized=true;failedAttempts=0;clearTimeout(connectingTimer);connectionState='synchronized';resync=false;clearTimeout(resyncTimer);info('');drawMetrics();
    }catch(error){
     diagnosticError(error,rendering);offline();connectionState='resynchronizing';drawMetrics();info('Resynchronizing…');
     if(resync){ws.close();return;}
@@ -112,16 +164,19 @@
     resyncTimer=setTimeout(()=>ws.close(),5000);
    }
   };
-  ws.onclose=()=>{clearTimeout(resyncTimer);rejectCommands(ws);if(stopped||socket!==ws)return;metrics.closes++;offline();info('Disconnected. Reconnecting…');retry=setTimeout(start,2000);};ws.onerror=()=>ws.close();
+  ws.onclose=()=>{clearTimeout(connectingTimer);clearTimeout(resyncTimer);rejectCommands(ws);if(stopped||socket!==ws)return;metrics.closes++;offline();info('Disconnected. Reconnecting…');scheduleReconnect(2000,!wasSynchronized);};ws.onerror=()=>ws.close();
  }
  async function start(){
+  if(retryPaused)return;
   clearTimeout(retry);stopped=false;const serial=++requestSerial;
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
   synchronized=false;if(socket){rejectCommands(socket);socket.onclose=null;socket.close();socket=null;}info('Connecting…');
-  try{const value=await api('/api/snapshot');if(serial!==requestSerial||stopped)return;render(value);connect();}
-  catch(error){if(serial!==requestSerial||stopped)return;info(error.message);if(gate.hidden){offline();retry=setTimeout(start,3000);}}
+  try{const value=await api('/api/snapshot',undefined,controller.signal);if(serial!==requestSerial||stopped)return;render(value);connect();}
+  catch(error){if(serial!==requestSerial||stopped)return;info(error.message);if(gate.hidden){offline();scheduleReconnect(3000);}}
+  finally{clearTimeout(timeout);}
  }
  function operationId(){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return [...bytes].map(b=>b.toString(16).padStart(2,'0')).join('');}
- async function requestHistory(session){
+ async function requestHistory(session,count=5,anchor=null){
   if(historyRequests.has(session))return await historyRequests.get(session);
   const ws=socket;
   if(!synchronized||!ws||ws.readyState!==WebSocket.OPEN)throw Error('Not connected. Wait for the monitor to reconnect.');
@@ -129,7 +184,7 @@
   const promise=new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>{commands.delete(id);reject(Error('History request timed out. Check the session before retrying.'));},10000);
    commands.set(id,{socket:ws,resolve,reject,timer});
-   try{ws.send(JSON.stringify({type:'history',protocol:1,id,session}));}catch(error){commands.delete(id);clearTimeout(timer);reject(error);}
+   try{ws.send(JSON.stringify({type:'history',protocol:1,id,session,count,anchor}));}catch(error){commands.delete(id);clearTimeout(timer);reject(error);}
   });
   historyRequests.set(session,promise);if(snapshot)render(snapshot);
   try{return await promise;}finally{historyRequests.delete(session);if(snapshot&&synchronized)render(snapshot);}
@@ -137,17 +192,27 @@
  async function send(event){
   try{
    if(['ready','size','expansion'].includes(event.type))return;
-   if(mode!=='live'&&['submit','message','history','seen','open','reset-credits'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
+   if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
+   if(event.type==='observe_chats')return await api('/api/command',event);
+   if(event.type==='repository-action')return await api('/api/command',event);
+   if(event.type==='settings')return await api('/api/command',event);
    if(event.type==='copy'){
     if(navigator.clipboard)await navigator.clipboard.writeText(event.text);else{const input=document.createElement('textarea');input.value=event.text;document.body.append(input);input.select();document.execCommand('copy');input.remove();}return;
    }
    if(event.type==='link'){window.open(event.url,'_blank','noopener,noreferrer');return;}
    if(event.type==='quit'){stopped=true;synchronized=false;++requestSerial;clearTimeout(retry);if(socket){rejectCommands(socket);socket.onclose=null;socket.close();}await api('/api/logout',{});locked('Disconnected. Scan a new QR code in Settings → Web to reconnect.');info('');return;}
    if(event.type==='close'){document.activeElement?.blur();return;}
+   if(event.type==='interrupt'){
+    if(interruptions.has(event.session))return;
+    interruptions.set(event.session,snapshot?.revision||0);if(snapshot)render(snapshot);
+    try{await api('/api/command',event);}
+    catch(error){interruptions.delete(event.session);if(snapshot)render(snapshot);throw error;}
+    return;
+   }
    if(event.type==='message'){
     if(pending.has(event.session))return;pending.set(event.session,event.text);if(snapshot)render(snapshot);
-    try{await api('/api/command',{...event,id:operationId()});window.aam.messageResult(event.session,event.text,true);}
-    catch(error){window.aam.messageResult(event.session,event.text,false);throw error;}
+    try{await api('/api/command',{...event,id:operationId()});window.aam.messageResult(event.session,event.text,true,event.images);}
+    catch(error){window.aam.messageResult(event.session,event.text,false,event.images);throw error;}
     finally{pending.delete(event.session);if(snapshot)render(snapshot);}return;
    }
    if(event.type==='reset-credits'){
@@ -155,11 +220,18 @@
     catch(error){if(snapshot)paint({...snapshot,theme:theme(),usageResets:{phase:'error',error:error.message}});throw error;}
     return;
    }
-   if(event.type==='history'){await requestHistory(event.session);return;}
-   if(['submit','seen','open'].includes(event.type))await api('/api/command',event);
-  }catch(error){info(error.message);}
+   if(event.type==='submit'){
+    if(submissions.has(event.context))return;
+    submissions.set(event.context,{control:event.control||'submit',busy:false,revision:snapshot?.revision||0});if(snapshot)render(snapshot);
+    const {control,...command}=event;
+    try{await api('/api/command',command);}catch(error){submissions.delete(event.context);if(snapshot)render(snapshot);throw error;}return;
+   }
+   if(event.type==='sent_messages')return await api('/api/command',event);
+   if(event.type==='history'){await requestHistory(event.session,event.count,event.anchor);return true;}
+   if(['pull_request_details','refresh_pull_request','remove_auto_allow','latest','seen','open','activate-application','interrupt'].includes(event.type))await api('/api/command',event);
+  }catch(error){if(event.type==='sent_messages')throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
  }
- window.aam=window.AAMMonitor.mount(document.getElementById('aam-ui-preview'),send,{settings:false,live:true});
+ window.aam=window.AAMMonitor.mount(document.getElementById('aam-ui-preview'),send,{live:true,observeChats:true});
  const quit=document.querySelector('[data-command="quit"]');quit.setAttribute('aria-label','Disconnect this browser');quit.title='Disconnect this browser';
  installDiagnostics();
  matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{const value=mode==='live'?snapshot:frozen;if(value)present(value);});

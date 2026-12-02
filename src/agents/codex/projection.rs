@@ -157,7 +157,7 @@ fn child(shape: Shape, key: &str) -> Option<Shape> {
         (TurnHistory, "history") => Some(History),
         (History, "entitiesByKey") => Some(Entities),
         (Entities, _) => Some(Turn),
-        (Turn, "turnId" | "turnStartedAtMs") => Some(All),
+        (Turn, "turnId" | "turnStartedAtMs" | "status") => Some(All),
         (Turn, "items") => Some(Items),
         (Item, "id" | "type" | "questions" | "status") => Some(All),
         (Item, "command" | "tool" | "summary") => Some(Brief),

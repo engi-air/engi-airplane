@@ -217,7 +217,11 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
     };
     let (tx, mut commands) = tokio::sync::mpsc::channel(128);
     let (_published, state) = tokio::sync::watch::channel(std::sync::Arc::new(snapshot));
-    let monitor = crate::actors::monitor::Handle { tx, state };
+    let monitor = crate::actors::monitor::Handle {
+        updates: None,
+        tx,
+        state,
+    };
     // The resident must not retain popup views or their controller between
     // openings. Exercise real AppKit ownership, including the settings tree.
     let allocated = MenuController::alloc(mtm).set_ivars(State::default());
@@ -524,7 +528,15 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             );
             assert!(detached.styleMask().contains(NSWindowStyleMask::Titled));
             assert!(detached.styleMask().contains(NSWindowStyleMask::Resizable));
-            assert_eq!(detached.title().to_string(), "AI Agent Monitor");
+            assert_eq!(detached.title().to_string(), "Engi Airplane");
+            assert!(
+                detached.isOpaque(),
+                "detached windows must restore an opaque background"
+            );
+            assert!(
+                !detached.titlebarAppearsTransparent(),
+                "detached title bars must be opaque"
+            );
             assert_eq!(same_root.window().as_ref(), Some(&detached));
             assert!(popup.ivars().menu_item.get().unwrap().view().is_none());
             assert!(popup.ivars().pin_button.get().unwrap().isHidden());
@@ -603,6 +615,32 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
                 "pinned resizing does not change standalone position or size"
             );
             assert_eq!(popup.menu_width(), 560.0);
+            popup.reattach_window();
+            popup.host_transient_panel(None);
+            let transient = popup.ivars().detached_window.borrow().clone().unwrap();
+            assert!(popup.ivars().application_preview.get());
+            popup.promote_application_preview();
+            let promoted = popup.ivars().detached_window.borrow().clone().unwrap();
+            assert_ne!(
+                transient, promoted,
+                "unpin must replace the nonactivating panel"
+            );
+            assert_eq!(
+                promoted.frame(),
+                promoted.constrainFrameRect_toScreen(detached_frame, None),
+                "unpin must restore the saved standalone frame after installing chrome"
+            );
+            assert!(!transient.isVisible(), "old menu panel must be hidden");
+            assert!(
+                transient.contentView().is_none(),
+                "old panel must release its content"
+            );
+            assert!(popup.is_unpinned());
+            assert_eq!(same_root.window().as_ref(), Some(&promoted));
+            assert_eq!(
+                composer.field().stringValue().to_string(),
+                "Unsent popup draft"
+            );
             popup.reattach_window();
             resident.will_open(sel!(menuWillOpen:), &menu);
             assert_eq!(popup.menu_width(), 500.0);
@@ -1225,6 +1263,29 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
         controller.render_rows(&sessions);
         assert!(text_label(root, "Running cargo test --offline --all-targets").is_some());
         export(&bitmap(root), &format!("{name}-working"));
+        let stops = controller.ivars().stop_buttons.borrow().clone();
+        assert_eq!(
+            stops.len(),
+            1,
+            "only the expanded live working Codex session offers Stop"
+        );
+        let stop = &stops[0];
+        assert_eq!(stop.frame().size, NSSize::new(28.0, 28.0));
+        let right = stop.frame().origin.x + stop.frame().size.width;
+        let hover = stop.convertPoint_toView(NSPoint::new(14.0, 14.0), None);
+        stop.hover_at(hover);
+        assert_eq!(stop.frame().size, NSSize::new(66.0, 28.0));
+        assert_eq!(stop.frame().origin.x + stop.frame().size.width, right);
+        export(&bitmap(root), &format!("{name}-stop-hover"));
+        while commands.try_recv().is_ok() {}
+        unsafe {
+            stop.performClick(None);
+        }
+        assert!(
+            matches!(commands.try_recv(), Ok(crate::actors::monitor::Command::Interrupt { session }) if session == working.key())
+        );
+        stop.hover_at(NSPoint::new(-1000.0, -1000.0));
+        assert_eq!(stop.frame().size, NSSize::new(28.0, 28.0));
         let static_caption = bitmap(root);
         let glows = controller.ivars().work_glows.borrow().clone();
         assert_eq!(glows.len(), 1);
@@ -1447,6 +1508,8 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             image_session.key(),
             MessageHistory {
                 messages: vec![crate::agents::history::Message {
+                    question_replies: vec![],
+                    role: crate::domain::session_activity::MessageRole::Agent,
                     cursor: "image-history".into(),
                     text: "[Image]".into(),
                     images: vec![image],
@@ -1711,8 +1774,9 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
         controller.ivars().menu_open.set(was_open);
         composer.stop_editing();
         composer.submit();
-        let crate::actors::monitor::Command::SendMessage { id, session, text } =
-            commands.try_recv().unwrap()
+        let crate::actors::monitor::Command::SendMessage {
+            id, session, text, ..
+        } = commands.try_recv().unwrap()
         else {
             panic!("expected message command")
         };
@@ -2406,4 +2470,437 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
     println!(
         "AppKit visual renderer passed in both appearances: mesh scrolling, command disclosure, question forms and quota surfaces"
     );
+}
+
+/// Production NSMenu shell with the real SwiftUI hosting view, without a visible
+/// window, resident services, credential reads, notifications or agent discovery.
+pub(crate) fn verify_swiftui(
+    mtm: MainThreadMarker,
+    monitor: crate::actors::monitor::Handle,
+    runtime: tokio::runtime::Handle,
+) -> anyhow::Result<()> {
+    use std::time::{Duration, Instant};
+    crate::macos::markdown::verify_table_scroll_parent(mtm);
+    let (ui, incoming) = tokio::sync::mpsc::channel(128);
+    let allocated = MenuController::alloc(mtm).set_ivars(State::default());
+    let resident: Retained<MenuController> = unsafe { msg_send![super(allocated), init] };
+    resident.ivars().monitor.set(monitor.clone()).ok();
+    resident.ivars().runtime.set(runtime).ok();
+    resident.ivars().ui_sender.set(ui).ok();
+    resident
+        .ivars()
+        .ui_incoming
+        .set(RefCell::new(incoming))
+        .ok();
+    let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("SwiftUI shell fixture"));
+    let popup = resident.create_popup(&menu);
+    *resident.ivars().popup.borrow_mut() = Some(popup.clone());
+    anyhow::ensure!(
+        popup.ivars().swiftui.borrow().is_some(),
+        "Production shell fell back to AppKit"
+    );
+    let root = popup.ivars().root.get().unwrap();
+    let opening_size = root.frame().size;
+    anyhow::ensure!(
+        popup.ivars().content_height.get() > 0.0,
+        "SwiftUI popup must be measured before the window is attached"
+    );
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            rect(0.0, 0.0, opening_size.width, opening_size.height),
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe {
+        window.setReleasedWhenClosed(false);
+    }
+    window.setContentView(Some(root));
+    popup.ivars().menu_open.set(true);
+    let until = Instant::now() + Duration::from_millis(400);
+    while Instant::now() < until {
+        NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.03));
+        resident.drain_ui();
+    }
+    anyhow::ensure!(
+        (root.frame().size.height - opening_size.height).abs() <= 1.0,
+        "Popup height changed after opening: {} -> {}",
+        opening_size.height,
+        root.frame().size.height
+    );
+    anyhow::ensure!(
+        popup.ivars().layout.borrow().is_empty(),
+        "SwiftUI mode must not construct AppKit session rows"
+    );
+    anyhow::ensure!(
+        popup.ivars().scroll.get().unwrap().isHidden(),
+        "Legacy session scroller is still visible"
+    );
+    let key = monitor.snapshot().sessions[0].key();
+    if let Some(frontend) = popup.ivars().swiftui.borrow().as_ref() {
+        frontend.configure(&serde_json::json!({"presentation":{"drafts":{key.clone():"Saved across popup close"},"answers":{},"contexts":{}}}));
+        anyhow::ensure!(
+            frontend.view().frame() == root.bounds(),
+            "Hosting view does not fill the shell"
+        );
+    }
+    popup.change_width(620.0);
+    anyhow::ensure!(
+        popup
+            .ivars()
+            .swiftui
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .view()
+            .frame()
+            .size
+            .width
+            == root.bounds().size.width,
+        "Hosting view did not follow horizontal resize"
+    );
+    popup.show_settings();
+    anyhow::ensure!(
+        popup.ivars().settings_shell.get().is_none(),
+        "SwiftUI settings must not construct native panes"
+    );
+    anyhow::ensure!(
+        !popup
+            .ivars()
+            .swiftui
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .view()
+            .isHidden(),
+        "SwiftUI settings must remain in the same hosting tree"
+    );
+    if let Some(path) = std::env::var_os("AAM_SWIFTUI_SCREENSHOT") {
+        for tab in 0..4 {
+            popup.ivars().swiftui.borrow().as_ref().unwrap().configure(&serde_json::json!({"settingsTab":tab,"webFixture":{"running":true,"urls":["https://monitor-preview.example/","http://192.0.2.10:8765/","http://127.0.0.1:8765/"],"pairingLinks":["https://monitor-preview.example/#pair=synthetic-demo","http://192.0.2.10:8765/#pair=synthetic-demo","http://127.0.0.1:8765/#pair=synthetic-demo"],"pairingExpiresIn":93,"devices":[],"tunnel":{"status":"ready","url":"https://monitor-preview.example"},"ngrok":{"status":"not_configured","tokenSaved":false},"tuna":{"status":"not_configured","tokenSaved":false}}}));
+            let until = Instant::now() + Duration::from_millis(250);
+            while Instant::now() < until {
+                NSRunLoop::currentRunLoop()
+                    .runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.03));
+                resident.drain_ui();
+            }
+            let bitmap = bitmap(root);
+            if let Some(data) = unsafe {
+                bitmap.representationUsingType_properties(
+                    NSBitmapImageFileType::PNG,
+                    &NSDictionary::new(),
+                )
+            } {
+                std::fs::write(
+                    format!(
+                        "{}-settings-{tab}.png",
+                        std::path::PathBuf::from(&path).display()
+                    ),
+                    data.to_vec(),
+                )?;
+            }
+        }
+    }
+    popup.hide_settings();
+    anyhow::ensure!(
+        !popup
+            .ivars()
+            .swiftui
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .view()
+            .isHidden(),
+        "Returning from settings did not restore SwiftUI"
+    );
+    anyhow::ensure!(
+        popup.ivars().scroll.get().unwrap().isHidden(),
+        "Settings return exposed legacy rows"
+    );
+    if let Some(path) = std::env::var_os("AAM_SWIFTUI_SCREENSHOT") {
+        // SwiftUI commits its layout transaction on the next run-loop turn after
+        // the native resize/settings round-trip; capture the settled tree.
+        let until = Instant::now() + Duration::from_millis(250);
+        while Instant::now() < until {
+            NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.03));
+            resident.drain_ui();
+            root.layoutSubtreeIfNeeded();
+        }
+        let bitmap = bitmap(root);
+        // SAFETY: PNG representation accepts this live, empty properties dictionary.
+        if let Some(data) = unsafe {
+            bitmap.representationUsingType_properties(
+                NSBitmapImageFileType::PNG,
+                &NSDictionary::new(),
+            )
+        } {
+            std::fs::write(
+                format!("{}-embedded.png", std::path::PathBuf::from(path).display()),
+                data.to_vec(),
+            )?;
+        }
+    }
+    // Simulate NSMenu's padding outside the custom item's rectangle. The live
+    // hosting view must cover the whole native viewport, including both strips.
+    let item_size = root.frame().size;
+    window.setContentView(None);
+    window.setContentSize(NSSize::new(item_size.width, item_size.height + 12.0));
+    let padded = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        rect(0.0, 0.0, item_size.width, item_size.height + 12.0),
+    );
+    window.setContentView(Some(&padded));
+    let item_wrapper = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        rect(0.0, 6.0, item_size.width, item_size.height),
+    );
+    item_wrapper.setClipsToBounds(true);
+    let viewer = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        rect(0.0, 0.0, item_size.width, item_size.height),
+    );
+    viewer.setClipsToBounds(true);
+    root.setFrame(rect(0.0, 0.0, item_size.width, item_size.height));
+    viewer.addSubview(root);
+    item_wrapper.addSubview(&viewer);
+    padded.addSubview(&item_wrapper);
+    popup.sync_header_extension();
+    popup.sync_footer_extension();
+    let viewport = root.convertRect_fromView(padded.bounds(), Some(&padded));
+    anyhow::ensure!(
+        popup
+            .ivars()
+            .swiftui
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .view()
+            .frame()
+            == viewport,
+        "SwiftUI viewport left native menu padding uncovered"
+    );
+    anyhow::ensure!(
+        !root.clipsToBounds() && !item_wrapper.clipsToBounds(),
+        "A native item wrapper clips the SwiftUI padding fill"
+    );
+    anyhow::ensure!(
+        viewer.clipsToBounds()
+            && viewer.frame() == item_wrapper.convertRect_fromView(padded.bounds(), Some(&padded)),
+        "The clipped native viewer does not cover the padding viewport"
+    );
+    anyhow::ensure!(
+        root.frame().size == item_size,
+        "Padding fill changed the menu item's measured size"
+    );
+    anyhow::ensure!(
+        [
+            popup.ivars().header_extension.get(),
+            popup.ivars().footer_extension.get()
+        ]
+        .into_iter()
+        .flatten()
+        .all(|slice| slice.isHidden()),
+        "Legacy mesh slices remained visible over the SwiftUI scroller"
+    );
+    popup.close_panel();
+    resident.save_popup_data(&popup);
+    anyhow::ensure!(
+        popup.ivars().swiftui.borrow().is_none(),
+        "Closed shell retained its hosting tree/subscription"
+    );
+    let saved: serde_json::Value =
+        serde_json::from_slice(&resident.ivars().swiftui_presentation.borrow())?;
+    anyhow::ensure!(
+        saved["drafts"][&key] == "Saved across popup close",
+        "Popup close lost the composer draft"
+    );
+    window.setContentView(None);
+    window.close();
+    resident.ivars().popup.borrow_mut().take();
+    popup.shutdown();
+    resident.shutdown();
+    println!(
+        "PASS: embedded SwiftUI shell, horizontal resize, inline settings round-trip, draft retention and disposable close"
+    );
+    Ok(())
+}
+
+/// Verify the navigation boundary without activating any real application.
+pub(crate) fn verify_navigation(mtm: MainThreadMarker) {
+    let allocated = MenuController::alloc(mtm).set_ivars(State::default());
+    let resident: Retained<MenuController> = unsafe { msg_send![super(allocated), init] };
+    *resident.ivars().navigation_probe.borrow_mut() = Some(Vec::new());
+    resident.ivars().menu_open.set(true);
+    let target = "vscode://file/demo/navigation-fixture";
+    resident.open_target_after_menu(target);
+    assert!(
+        resident
+            .ivars()
+            .navigation_probe
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .is_empty(),
+        "navigation must not activate synchronously during menu tracking"
+    );
+    NSRunLoop::currentRunLoop().runMode_beforeDate(
+        ns_string!("NSEventTrackingRunLoopMode"),
+        &NSDate::dateWithTimeIntervalSinceNow(0.02),
+    );
+    assert!(
+        resident
+            .ivars()
+            .navigation_probe
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .is_empty(),
+        "navigation must wait outside the menu tracking run-loop mode"
+    );
+    resident.ivars().menu_open.set(false);
+    NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.03));
+    assert_eq!(
+        resident.ivars().navigation_probe.borrow().as_ref().unwrap(),
+        &[(target.to_owned(), false)],
+        "navigation is delivered exactly once after the menu has closed"
+    );
+    // Application-only activation reuses NSMenu after confirmation; never host
+    // the popup in a temporary panel. No real application is activated here.
+    let allocated = MenuController::alloc(mtm).set_ivars(State::default());
+    let reopen: Retained<MenuController> = unsafe { msg_send![super(allocated), init] };
+    *reopen.ivars().navigation_probe.borrow_mut() = Some(Vec::new());
+    reopen.ivars().menu_open.set(true);
+    *reopen.ivars().activation_reopen.borrow_mut() = Some(ActivationReopen {
+        client: Client::VSCode,
+        target: Some(target.into()),
+        receipt: None,
+        expected: None,
+        deadline: Instant::now() + std::time::Duration::from_secs(10),
+    });
+    unsafe {
+        reopen.performSelector_withObject_afterDelay(sel!(activateAndReopenMenu:), None, 0.0);
+    }
+    NSRunLoop::currentRunLoop().runMode_beforeDate(
+        ns_string!("NSEventTrackingRunLoopMode"),
+        &NSDate::dateWithTimeIntervalSinceNow(0.02),
+    );
+    assert!(
+        reopen
+            .ivars()
+            .navigation_probe
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .is_empty(),
+        "activation must wait until NSMenu finishes tracking"
+    );
+    reopen.ivars().menu_open.set(false);
+    NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.02));
+    assert_eq!(
+        reopen.ivars().navigation_probe.borrow().as_ref().unwrap(),
+        &[("activate:VS Code".into(), false)]
+    );
+    reopen.poll_application_reopen();
+    assert_eq!(
+        reopen
+            .ivars()
+            .navigation_probe
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .len(),
+        1,
+        "menu must wait for activation confirmation"
+    );
+    assert!(reopen.ivars().detached_window.borrow().is_none());
+    reopen.ivars().activation_probe_ready.set(true);
+    reopen.poll_application_reopen();
+    assert_eq!(
+        reopen.ivars().navigation_probe.borrow().as_ref().unwrap(),
+        &[
+            ("activate:VS Code".into(), false),
+            ("reopen-menu".into(), false)
+        ]
+    );
+    assert!(reopen.ivars().activation_reopen.borrow().is_none());
+    assert!(reopen.ivars().detached_window.borrow().is_none());
+    let allocated = MenuController::alloc(mtm).set_ivars(State::default());
+    let preview: Retained<MenuController> = unsafe { msg_send![super(allocated), init] };
+    let status_item = NSStatusBar::systemStatusBar().statusItemWithLength(20.0);
+    let status_menu =
+        NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("WebKit status fixture"));
+    status_item.setMenu(Some(&status_menu));
+    preview.configure_webkit_status_item(&status_item);
+    assert!(
+        status_item.menu(mtm).is_none(),
+        "WebKit must not start NSMenu tracking"
+    );
+    let status_button = status_item.button(mtm).unwrap();
+    assert_eq!(status_button.action(), Some(sel!(toggleWebKitMenu:)));
+    NSStatusBar::systemStatusBar().removeStatusItem(&status_item);
+    let root = unsafe {
+        let allocated = PanelView::alloc(mtm).set_ivars(PanelState::default());
+        let view: Retained<PanelView> =
+            msg_send![super(allocated), initWithFrame: rect(0.0, 0.0, MENU_WIDTH, 300.0)];
+        view
+    };
+    preview.ivars().root.set(root.clone()).unwrap();
+    let original_frame = rect(350.0, 270.0, MENU_WIDTH, 300.0);
+    let menu_window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            original_frame,
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    unsafe {
+        menu_window.setReleasedWhenClosed(false);
+    }
+    menu_window.setContentView(Some(&root));
+    preview.capture_application_preview_frame();
+    let expected_frame = menu_window.frame();
+    // Simulate NSMenu teardown: its former view now has only local coordinates.
+    root.removeFromSuperview();
+    menu_window.setFrame_display(rect(0.0, 0.0, MENU_WIDTH, 300.0), false);
+    assert!(root.window().is_none());
+    preview.ivars().popup_width.set(MENU_WIDTH);
+    *preview.ivars().navigation_probe.borrow_mut() = Some(Vec::new());
+    *preview.ivars().preview_activation.borrow_mut() = Some((Client::VSCode, Some(target.into())));
+    preview.host_application_preview();
+    let window = preview.ivars().detached_window.borrow().clone().unwrap();
+    assert!(preview.ivars().application_preview.get());
+    assert_eq!(
+        window.frame(),
+        expected_frame,
+        "application activation must retain the popup's pre-close screen position and size"
+    );
+    assert!(preview.ivars().application_preview_frame.get().is_none());
+    assert!(preview.ivars().menu_open.get());
+    assert!(!preview.is_unpinned());
+    assert!(
+        window
+            .styleMask()
+            .contains(NSWindowStyleMask::NonactivatingPanel)
+    );
+    assert!(window.canBecomeKeyWindow());
+    assert_eq!(window.level(), NSFloatingWindowLevel);
+    assert_eq!(root.window().unwrap(), window);
+    assert!(preview.ivars().detached_frame.get().is_none());
+    assert_eq!(
+        preview.ivars().navigation_probe.borrow().as_ref().unwrap(),
+        &[("activate:VS Code".into(), true)]
+    );
+    preview.dismiss_menu();
+    assert!(!preview.ivars().menu_open.get());
+    assert!(preview.ivars().detached_window.borrow().is_none());
+    assert!(!window.isVisible(), "dismissed preview must be hidden");
+    assert!(
+        window.contentView().is_none(),
+        "dismissed preview must not retain its backdrop"
+    );
+    println!("PASS: application navigation waits until native menu tracking has ended");
 }

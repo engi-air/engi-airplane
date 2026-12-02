@@ -1,6 +1,9 @@
-//! Opt-in resident HTTP frontend. Management is available only over authenticated local IPC.
+//! Opt-in resident HTTP frontend. Paired browsers can use validated settings commands;
+//! private server/development controls remain local IPC only.
+mod assets;
 mod auth;
 mod projection;
+mod settings;
 mod tuna;
 mod tunnel;
 mod updates;
@@ -46,10 +49,20 @@ use yawc::{
 #[derive(Clone, clap::Subcommand, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Control {
+    /// Reload all open web frontends, including the native WKWebView window.
+    Reload,
     /// Start the web frontend (use 0.0.0.0:8765 for access from your LAN).
     Start {
         #[arg(long, default_value = "127.0.0.1:8765")]
         listen: SocketAddr,
+    },
+    /// Serve live frontend files from a repository (or its src/web), or return to bundled assets.
+    Dev {
+        #[arg(long, required_unless_present = "off", conflicts_with = "off")]
+        directory: Option<std::path::PathBuf>,
+        #[arg(long)]
+        #[serde(default)]
+        off: bool,
     },
     /// Start an experimental, account-free Cloudflare Quick Tunnel.
     TunnelStart,
@@ -112,6 +125,7 @@ impl Drop for Server {
     }
 }
 struct ContextState {
+    assets: assets::Assets,
     monitor: monitor::Handle,
     auth: Mutex<Auth>,
     authorities: Mutex<Vec<String>>,
@@ -119,6 +133,7 @@ struct ContextState {
     ngrok: Mutex<tunnel::Status>,
     tuna: Mutex<tunnel::Status>,
     sockets: Arc<Semaphore>,
+    chat_observers: Mutex<HashMap<u64, usize>>,
     generation: AtomicU64,
     ngrok_configured: AtomicBool,
     tuna_configured: AtomicBool,
@@ -161,11 +176,10 @@ impl ContextState {
         if !self.ingress_available(ingress) {
             return None;
         }
-        self.auth
-            .lock()
-            .unwrap()
-            .device(token)
-            .filter(|d| d.ingress == ingress)
+        let mut auth = self.auth.lock().unwrap();
+        let device = auth.device(token).filter(|d| d.ingress == ingress)?;
+        auth.touch(device.id);
+        Some(device)
     }
     fn retire_remote(&self, generation: Option<u64>, status: tunnel::Status) {
         let provider = status.provider;
@@ -264,16 +278,44 @@ impl Controller {
             }
         }
         if matches!(action, Control::Stop) {
+            if let Some(active) = server.as_mut()
+                && let Some(tuna) = active.tuna.take()
+            {
+                tuna.shutdown().await;
+            }
             server.take();
             return Ok(json!({"running":false}));
+        }
+        if matches!(action, Control::Reload) {
+            if let Some(server) = server.as_ref() {
+                server.context.assets.reload().await?;
+            } else {
+                self.monitor
+                    .enqueue(Command::ReloadFrontend)
+                    .await
+                    .map_err(anyhow::Error::msg)?;
+            }
+            return Ok(json!({"accepted":true}));
+        }
+        if matches!(action, Control::Dev { .. }) && server.is_none() {
+            bail!("Start web access before configuring development assets.");
         }
         let Some(server) = server.as_mut() else {
             return Ok(json!({"running":false}));
         };
+        if let Control::Dev { directory, off } = &action {
+            if *off == directory.is_some() {
+                bail!("Specify either --directory or --off.");
+            }
+            server.context.assets.configure(directory.clone()).await?;
+        }
+
         if matches!(action, Control::TunnelStop) {
             server.tunnel.take();
             server.ngrok.take();
-            server.tuna.take();
+            if let Some(tuna) = server.tuna.take() {
+                tuna.shutdown().await;
+            }
             server.context.close_remote();
         }
         if matches!(
@@ -315,7 +357,9 @@ impl Controller {
             }
         }
         if matches!(action, Control::TunaStart | Control::TunaConfigure { .. }) {
-            server.tuna.take();
+            if let Some(tuna) = server.tuna.take() {
+                tuna.shutdown().await;
+            }
             server.context.close_provider("tuna");
             let token = match &action {
                 Control::TunaConfigure { token } => Some(token.trim().to_owned()),
@@ -395,7 +439,7 @@ impl Controller {
             .and_then(|link| qrcode::QrCode::new(link).ok())
             .map(|qr| qr.render::<qrcode::render::unicode::Dense1x2>().build());
         Ok(
-            json!({"running":auth.active&&!server.task.is_finished(),"listen":server.listen,"urls":urls,"pairingLinks":links,"pairingExpiresIn":expires,"qr":qr,"tunnel":{"enabled":server.tunnel.is_some(),"provider":tunnel.provider,"tokenSaved":server.context.ngrok_configured.load(Ordering::Relaxed),"status":tunnel.phase,"url":tunnel.origin,"error":tunnel.error},"ngrok":{"enabled":server.ngrok.is_some(),"tokenSaved":server.context.ngrok_configured.load(Ordering::Relaxed),"status":ngrok.phase,"url":ngrok.origin,"error":ngrok.error},"tuna":{"clientInstalled":tuna::installed(),"enabled":server.tuna.is_some(),"tokenSaved":server.context.tuna_configured.load(Ordering::Relaxed),"status":tuna.phase,"url":tuna.origin,"error":tuna.error},"devices":auth.devices.values().map(|d|json!({"id":d.id,"name":d.name,"remote":d.remote})).collect::<Vec<_>>()}),
+            json!({"running":auth.active&&!server.task.is_finished(),"assets":server.context.assets.status(),"listen":server.listen,"urls":urls,"pairingLinks":links,"pairingExpiresIn":expires,"qr":qr,"tunnel":{"enabled":server.tunnel.is_some(),"provider":tunnel.provider,"tokenSaved":server.context.ngrok_configured.load(Ordering::Relaxed),"status":tunnel.phase,"url":tunnel.origin,"error":tunnel.error},"ngrok":{"enabled":server.ngrok.is_some(),"tokenSaved":server.context.ngrok_configured.load(Ordering::Relaxed),"status":ngrok.phase,"url":ngrok.origin,"error":ngrok.error},"tuna":{"clientInstalled":tuna::installed(),"enabled":server.tuna.is_some(),"tokenSaved":server.context.tuna_configured.load(Ordering::Relaxed),"status":tuna.phase,"url":tuna.origin,"error":tuna.error},"devices":auth.devices.values().map(|d|json!({"id":d.id,"name":d.name,"remote":d.remote})).collect::<Vec<_>>()}),
         )
     }
 }
@@ -405,6 +449,7 @@ fn start_server(
 ) -> (Arc<ContextState>, JoinHandle<()>) {
     let listen = listener.local_addr().expect("bound TCP listener");
     let context = Arc::new(ContextState {
+        assets: assets::Assets::with_monitor(monitor.clone()),
         monitor,
         auth: Mutex::new(Auth::default()),
         authorities: Mutex::new(authorities(listen)),
@@ -420,6 +465,7 @@ fn start_server(
             ..Default::default()
         }),
         sockets: Arc::new(Semaphore::new(8)),
+        chat_observers: Mutex::new(HashMap::new()),
         generation: AtomicU64::new(1),
         ngrok_configured: AtomicBool::new(false),
         tuna_configured: AtomicBool::new(false),
@@ -428,9 +474,14 @@ fn start_server(
     let app = router(context.clone());
     let state = context.clone();
     let task = tokio::spawn(async move {
-        if let Err(error) = axum::serve(listener, app).await {
-            state.auth.lock().unwrap().active = false;
-            eprintln!("Web listener stopped: {error}");
+        tokio::select! {
+            result = async { axum::serve(listener, app).await } => {
+                if let Err(error) = result {
+                    state.auth.lock().unwrap().active = false;
+                    eprintln!("Web listener stopped: {error}");
+                }
+            },
+            _ = state.assets.watch() => {},
         }
     });
     (context, task)
@@ -505,6 +556,7 @@ fn ingress_router(context: Arc<ContextState>, ingress: Ingress) -> Router {
         .route("/", get(index))
         .route("/monitor.css", get(css))
         .route("/monitor.js", get(js))
+        .route("/components/{name}", get(component_js))
         .route("/settings.js", get(settings_js))
         .route("/remote.js", get(remote_js))
         .route("/stream.js", get(stream_js))
@@ -512,7 +564,7 @@ fn ingress_router(context: Arc<ContextState>, ingress: Ingress) -> Router {
         .route("/api/pair", post(pair))
         .route("/api/snapshot", get(snapshot))
         .route("/api/events", get(events))
-        .route("/api/command", post(command))
+        .route("/api/command", post(command).layer(DefaultBodyLimit::max(crate::domain::message_input::MAX_REQUEST_BYTES)))
         .route("/api/logout", post(logout))
         .route("/api/image/{session}/{image}", get(image))
         .layer(DefaultBodyLimit::max(64 * 1024))
@@ -609,7 +661,7 @@ async fn guard(State(guard): State<Guard>, request: Request, next: Next) -> Resp
         .into_response();
     }
     let policy = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' {}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' {}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         websocket_origin(host, guard.ingress)
     );
     let mut response = next.run(request).await;
@@ -639,11 +691,20 @@ fn websocket_origin(host: &str, ingress: Ingress) -> String {
         }
     )
 }
-async fn index(Extension(ingress): Extension<Ingress>, headers: HeaderMap) -> Response {
-    let source = include_str!("../index.html");
-    let split = source
-        .find("<script>\n(() =>")
-        .expect("shared bootstrap marker");
+async fn index(
+    State(context): State<Arc<ContextState>>,
+    Extension(ingress): Extension<Ingress>,
+    headers: HeaderMap,
+) -> Response {
+    let assets = context.assets.snapshot();
+    let source = assets.text("index.html");
+    let Some(split) = source.find(assets::BOOTSTRAP) else {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Frontend assets are incomplete.",
+        )
+        .into_response();
+    };
     let page = format!(
         "{}<script src=\"stream.js\"></script><script src=\"remote.js\"></script></body></html>",
         &source[..split]
@@ -651,74 +712,74 @@ async fn index(Extension(ingress): Extension<Ingress>, headers: HeaderMap) -> Re
     let page = page
         .replace(
             "connect-src 'none'",
-            &format!(
-                "connect-src 'self' {}",
-                websocket_origin(
-                    headers[header::HOST].to_str().expect("validated host"),
-                    ingress
-                )
-            ),
+            &format!("connect-src 'self' {}", websocket_origin(
+                headers[header::HOST].to_str().expect("validated host"), ingress
+            )),
         )
         .replace("img-src data:", "img-src 'self' data:")
         .replace(
             "<title>",
-            "<link rel=\"stylesheet\" href=\"remote.css\"><title>",
+            &format!(
+                "<meta name=\"aam-assets-version\" content=\"{}\"><link rel=\"stylesheet\" href=\"remote.css\"><title>",
+                assets.version
+            ),
         );
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
 }
-async fn css() -> Response {
+fn frontend_asset(context: &ContextState, name: &str, content_type: &'static str) -> Response {
     (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../monitor.css"),
+        [(header::CONTENT_TYPE, content_type)],
+        context.assets.snapshot().text(name).to_owned(),
     )
         .into_response()
 }
-async fn js() -> Response {
-    (
-        [(
-            header::CONTENT_TYPE,
+async fn css(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(&context, "monitor.css", "text/css; charset=utf-8")
+}
+async fn js(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(
+        &context,
+        "monitor.js",
+        "application/javascript; charset=utf-8",
+    )
+}
+async fn component_js(
+    State(context): State<Arc<ContextState>>,
+    Path(name): Path<String>,
+) -> Response {
+    match name.as_str() {
+        "core.js" | "model.js" | "message.js" | "composer.js" | "session.js" | "usage.js"
+        | "approval.js" | "pull-request.js" | "overview.js" | "repository.js" => frontend_asset(
+            &context,
+            &format!("components/{name}"),
             "application/javascript; charset=utf-8",
-        )],
-        include_str!("../monitor.js"),
-    )
-        .into_response()
+        ),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
-async fn settings_js() -> Response {
-    (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
-        include_str!("../settings.js"),
+async fn settings_js(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(
+        &context,
+        "settings.js",
+        "application/javascript; charset=utf-8",
     )
-        .into_response()
 }
-async fn remote_js() -> Response {
-    (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
-        include_str!("../remote.js"),
+async fn remote_js(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(
+        &context,
+        "remote.js",
+        "application/javascript; charset=utf-8",
     )
-        .into_response()
 }
-async fn stream_js() -> Response {
-    (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
-        include_str!("../stream.js"),
+async fn stream_js(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(
+        &context,
+        "stream.js",
+        "application/javascript; charset=utf-8",
     )
-        .into_response()
 }
-async fn remote_css() -> Response {
-    (
-        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-        include_str!("../remote.css"),
-    )
-        .into_response()
+async fn remote_css(State(context): State<Arc<ContextState>>) -> Response {
+    frontend_asset(&context, "remote.css", "text/css; charset=utf-8")
 }
 #[derive(Deserialize)]
 struct Pair {
@@ -731,12 +792,24 @@ async fn pair(
     Extension(ingress): Extension<Ingress>,
     Json(input): Json<Pair>,
 ) -> ApiResult {
-    let (secret, device) = context
-        .auth
-        .lock()
-        .unwrap()
-        .pair(&input.token, &input.name, ingress)
-        .map_err(|e| error(StatusCode::UNAUTHORIZED, e))?;
+    let (secret, device, revoked) = {
+        let mut auth = context.auth.lock().unwrap();
+        let previous: Vec<_> = auth.devices.values().map(|device| device.id).collect();
+        let (secret, device) = auth.pair(&input.token, &input.name, ingress)
+            .map_err(|e| error(StatusCode::UNAUTHORIZED, e))?;
+        let revoked: Vec<_> = previous.into_iter()
+            .filter(|id| !auth.devices.values().any(|device| device.id == *id))
+            .collect();
+        (secret, device, revoked)
+    };
+    if !revoked.is_empty() {
+        context.revoked.send_replace(());
+        for id in revoked {
+            let _ = context.monitor.send(Command::ForgetHistory {
+                client: HistoryClient::Web(id),
+            });
+        }
+    }
     let mut response = Json(json!({"device":device.id})).into_response();
     let secure = if ingress != Ingress::Local {
         "; Secure"
@@ -826,16 +899,41 @@ async fn send_ws(socket: &mut HttpWebSocket, message: Frame) -> bool {
         Ok(Ok(()))
     )
 }
+/// Release saved-chat subscriptions when the last stream for a device closes.
+struct ChatObserver {
+    context: Arc<ContextState>,
+    device: u64,
+}
+impl Drop for ChatObserver {
+    fn drop(&mut self) {
+        let mut observers = self.context.chat_observers.lock().unwrap();
+        if let Some(count) = observers.get_mut(&self.device) {
+            *count -= 1;
+            if *count == 0 {
+                observers.remove(&self.device);
+                let _ = self.context.monitor.send(Command::ObserveChats {
+                    client: HistoryClient::Web(self.device), sessions: Vec::new(),
+                });
+            }
+        }
+    }
+}
+
 async fn stream(
     mut socket: HttpWebSocket,
     context: Arc<ContextState>,
     token: String,
     ingress: Ingress,
 ) {
+    let Some(device) = context.authorized_device(&token, ingress) else { return };
+    *context.chat_observers.lock().unwrap().entry(device.id).or_default() += 1;
+    let _observer = ChatObserver { context: context.clone(), device: device.id };
+    let mut asset_changes = context.assets.subscribe();
     let mut published = context.monitor.subscribe();
     let mut revoked = context.revoked.subscribe();
     let mut tick = tokio::time::interval(Duration::from_secs(10));
     tick.tick().await;
+    let reload_generation = context.monitor.snapshot().frontend_reload;
     let mut update = true;
     let mut reset = false;
     let mut baseline = updates::Stream::default();
@@ -844,12 +942,23 @@ async fn stream(
     while let Some(device) = context.authorized_device(&token, ingress) {
         if update {
             let state = published.borrow_and_update().clone();
+            if state.frontend_reload != reload_generation {
+                let packet = json!({"type":"reload","protocol":updates::PROTOCOL,"generation":state.frontend_reload});
+                let _ = send_ws(&mut socket, Frame::text(packet.to_string())).await;
+                break;
+            }
             if state.stopping {
                 break;
             }
             if let Some(mut packet) =
                 baseline.prepare(projection::snapshot(&state, device.id), reset)
             {
+                if packet.snapshot {
+                    let version = context.assets.snapshot().version.clone();
+                    packet
+                        .text
+                        .insert_str(1, &format!("\"assetsVersion\":\"{version}\","));
+                }
                 if !send_ws(&mut socket, Frame::text(std::mem::take(&mut packet.text))).await {
                     break;
                 }
@@ -859,6 +968,12 @@ async fn stream(
         }
         update = false;
         tokio::select! {
+            changed=asset_changes.changed()=>{
+                if changed.is_err(){break;}
+                let version=asset_changes.borrow_and_update().clone();
+                let message=json!({"type":"assets","protocol":updates::PROTOCOL,"version":version});
+                if !send_ws(&mut socket,Frame::text(message.to_string())).await{break;}
+            },
             changed=published.changed()=>{
                 if changed.is_err(){break;}
                 // Coalesce rapid provider updates; send the newest snapshot.
@@ -874,20 +989,21 @@ async fn stream(
                             if last_resync.is_some_and(|at| at.elapsed()<Duration::from_secs(1)) {break;}
                             last_resync=Some(tokio::time::Instant::now());reset=true;update=true;
                         },
-                        Ok(StreamInput::History { protocol, id, session }) if protocol==updates::PROTOCOL && valid_operation_id(&id) && session.len()<=512=>{
+                        Ok(StreamInput::History { protocol, id, session, anchor, count }) if protocol==updates::PROTOCOL && valid_operation_id(&id) && session.len()<=8192=>{
                             // Revalidate immediately before dispatch, not only before waiting for input.
                             let current=context.authorized_device(&token, ingress);
                             let Some(current)=current else {break;};
+                            let scope=serde_json::to_string(&(&session,&anchor,count)).expect("history scope");
                             let result=if let Some((_,original,reply))=history_replies.iter().find(|(key,_,_)|key==&id) {
-                                if original==&session {reply.clone()}else{json!({"error":"Request ID was already used for another session."})}
+                                if original==&scope {reply.clone()}else{json!({"error":"Request ID was already used for another session."})}
                             }else{
-                                let result=match tokio::time::timeout(Duration::from_secs(5),dispatch(&context,&current,Input::History{session:session.clone()})).await {
+                                let result=match tokio::time::timeout(Duration::from_secs(5),dispatch(&context,&current,Input::History{session:session.clone(),anchor,count})).await {
                                     Ok(Ok(value))=>value,
                                     Ok(Err(error))=>json!({"error":error.to_string()}),
                                     Err(_)=>json!({"error":"History request timed out. Check the session before retrying."}),
                                 };
                                 if history_replies.len()==32 {history_replies.pop_front();}
-                                history_replies.push_back((id.clone(),session,result.clone()));result
+                                history_replies.push_back((id.clone(),scope,result.clone()));result
                             };
                             let mut reply=result;reply["type"]="command_result".into();reply["protocol"]=updates::PROTOCOL.into();reply["id"]=id.into();
                             if !send_ws(&mut socket,Frame::text(reply.to_string())).await {break;}
@@ -916,7 +1032,14 @@ enum StreamInput {
         protocol: u64,
         id: String,
         session: String,
+        #[serde(default)]
+        anchor: Option<String>,
+        #[serde(default = "history_page_size")]
+        count: usize,
     },
+}
+fn history_page_size() -> usize {
+    5
 }
 fn valid_operation_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
@@ -925,27 +1048,62 @@ fn valid_operation_id(id: &str) -> bool {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
+    #[serde(rename = "repository-action")]
+    RepositoryAction {
+        request: crate::domain::repository_action::Request,
+    },
+    Settings {
+        setting: settings::Action,
+    },
     #[serde(rename = "reset-credits")]
     UsageResets,
+    PullRequestDetails { session: String, #[serde(default)] force: bool },
+    RefreshPullRequest {
+        session: String,
+    },
+    RemoveAutoAllow {
+        session: String,
+        rule: String,
+    },
     Submit {
+        #[serde(default, rename = "autoAllow")]
+        auto_allow: bool,
         session: String,
         context: String,
         action: Option<String>,
         answers: Option<BTreeMap<String, Vec<String>>>,
     },
     Message {
+        #[serde(default)]
+        images: Vec<String>,
         session: String,
         text: String,
         id: String,
+    },
+    Interrupt {
+        session: String,
     },
     Seen {
         session: String,
         generation: u64,
     },
+    SentMessages { session: String, before: Option<String> },
+    ObserveChats { sessions: Vec<String> },
     History {
+        session: String,
+        #[serde(default)]
+        anchor: Option<String>,
+        #[serde(default = "history_page_size")]
+        count: usize,
+    },
+    Latest {
         session: String,
     },
     Open {
+        session: String,
+    },
+    #[serde(rename = "activate-application")]
+    ActivateApplication {
         session: String,
     },
 }
@@ -974,8 +1132,44 @@ async fn command(
 async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Result<Value> {
     let state = context.monitor.snapshot();
     let command = match input {
+        Input::ObserveChats { sessions } => {
+            anyhow::ensure!(sessions.len() <= 32 && sessions.iter().all(|session| session.len() <= 8192), "Invalid chat observer list");
+            for session in &sessions {
+                visible_session(&state, session).or_else(|error| {
+                    state.history_source(session).filter(|_| !state.sessions.iter().any(|source| source.key() == *session)).ok_or(error)
+                })?;
+            }
+            Command::ObserveChats { client: HistoryClient::Web(device.id), sessions }
+        }
+        Input::SentMessages { session, before } => {
+            let page = context.monitor.sent_messages_for(HistoryClient::Web(device.id), session, before).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(serde_json::to_value(page)?);
+        }
+        Input::RepositoryAction { request } => Command::RepositoryAction(request),
+        Input::PullRequestDetails { session, force } => {
+            anyhow::ensure!(state.pull_request_url(&session).is_some(), "This session has no pull request");
+            Command::ReadPullRequestDetails { session, force, client: HistoryClient::Web(device.id) }
+        }
+        Input::RefreshPullRequest { session } => Command::RefreshPullRequest {
+            session: visible_session(&state, &session)?.key(),
+        },
+        Input::Settings { setting } => return settings::apply(context, setting).await,
         Input::UsageResets => Command::ReadUsageResets,
+        Input::RemoveAutoAllow { session, rule } => {
+            let s = visible_session(&state, &session)?;
+            Command::RemoveAutoAllow {
+                session: s.key(),
+                rule,
+            }
+        }
         Input::Submit {
+            auto_allow,
             session,
             context: ticket,
             action,
@@ -1005,12 +1199,23 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                 (None, Some(a)) if interaction.valid_answers(&a) => Answer::Answers(a),
                 _ => bail!("Choose an offered action or answer every question."),
             };
-            Command::Submit {
-                session: Box::new(session),
-                response,
+            if auto_allow {
+                anyhow::ensure!(
+                    response == Answer::Action("allow".into())
+                        && monitor::auto_allow::eligible(&session),
+                    "This request cannot be allowed automatically."
+                );
+                Command::RememberAutoAllow {
+                    session: Box::new(session),
+                }
+            } else {
+                Command::Submit {
+                    session: Box::new(session),
+                    response,
+                }
             }
         }
-        Input::Message { session, text, id } => {
+        Input::Message { session, text, id, images } => {
             let current = visible_session(&state, &session)?;
             anyhow::ensure!(
                 current.can_send_message()
@@ -1019,10 +1224,7 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                     && current.approval().is_none(),
                 "This session is not ready for a message."
             );
-            anyhow::ensure!(
-                !text.trim().is_empty() && text.chars().count() <= 16000,
-                "Enter a message of 1–16000 characters."
-            );
+            crate::domain::message_input::validate(&text, &images)?;
             anyhow::ensure!(
                 id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()),
                 "Invalid message ID."
@@ -1032,6 +1234,7 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
             context
                 .monitor
                 .enqueue(Command::SendMessage {
+                    images,
                     id: id.clone(),
                     session,
                     text,
@@ -1063,36 +1266,75 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                 completions: HashMap::from([(session, generation)]),
             }
         }
-        Input::History { session } => {
-            visible_session(&state, &session)?;
+        Input::History {
+            session,
+            anchor,
+            count,
+        } => {
+            let current = visible_session(&state, &session).or_else(|error| {
+                state
+                    .history_source(&session)
+                    .filter(|_| !state.sessions.iter().any(|s| s.key() == session))
+                    .ok_or(error)
+            })?;
+            anyhow::ensure!(
+                (1..=5).contains(&count),
+                "History page size must be between 1 and 5."
+            );
             let key = HistoryKey {
                 session,
                 client: HistoryClient::Web(device.id),
             };
+            anyhow::ensure!(state.can_resolve_history_anchor(&key, &current, anchor.as_deref()), "The visible history boundary changed. Return to the latest message and retry.");
             let history = state.history.get(&key);
             anyhow::ensure!(
-                !history.is_some_and(|h| h.loading || h.exhausted),
+                !history.is_some_and(|h| !h.can_load(count)),
                 "No history page is available right now."
             );
-            anyhow::ensure!(
-                history.is_none_or(|h| h.messages.len() < 30),
-                "The web history limit is 30 earlier messages per session."
-            );
-            let count = state
+            let sessions_count = state
                 .history
                 .keys()
                 .filter(|k| k.client == HistoryClient::Web(device.id))
                 .count();
             anyhow::ensure!(
-                history.is_some() || count < 32,
+                history.is_some() || sessions_count < 32,
                 "History session limit reached. Reconnect this device to clear it."
             );
-            let cursor = history.and_then(|h| h.cursor.clone());
-            Command::History {
+            Command::ConversationHistory {
                 key,
-                cursor,
-                generation: context.generation.fetch_add(1, Ordering::Relaxed),
+                anchor,
+                count,
+                generation: history.map_or(1, |h| h.generation.saturating_add(1)),
             }
+        }
+        Input::Latest { session } => {
+            visible_session(&state, &session).or_else(|error| {
+                state
+                    .history_source(&session)
+                    .filter(|_| !state.sessions.iter().any(|s| s.key() == session))
+                    .ok_or(error)
+            })?;
+            Command::ResetHistory {
+                key: HistoryKey {
+                    session,
+                    client: HistoryClient::Web(device.id),
+                },
+            }
+        }
+        Input::Interrupt { session } => {
+            let current = visible_session(&state, &session)?;
+            anyhow::ensure!(
+                current.agent == "codex"
+                    && current.authoritative()
+                    && current.activity == crate::domain::session::Activity::Working
+                    && current.approval().is_none(),
+                "This session cannot be interrupted now."
+            );
+            Command::Interrupt { session }
+        }
+        Input::ActivateApplication { session } => {
+            visible_session(&state, &session)?;
+            Command::ActivateApplication(session)
         }
         Input::Open { session } => {
             visible_session(&state, &session)?;
@@ -1125,7 +1367,13 @@ async fn image(
     let id = decode(id)?;
     let state = context.monitor.snapshot();
     let session = visible_session(&state, &key)
-        .map_err(|_| error(StatusCode::NOT_FOUND, "Image not found"))?;
+        .ok()
+        .or_else(|| {
+            state
+                .history_source(&key)
+                .filter(|_| !state.sessions.iter().any(|s| s.key() == key))
+        })
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Image not found"))?;
     let image = session
         .activities
         .iter()
@@ -1164,3 +1412,15 @@ async fn image(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(target_os = "macos")]
+pub(crate) use projection::native_snapshot;
+#[cfg(target_os = "macos")]
+pub(crate) async fn native_settings(monitor: &monitor::Handle, value: Value) -> Result<Value> {
+    let action = serde_json::from_value(value).context("Invalid settings command")?;
+    settings::apply_monitor(monitor, action).await
+}
+#[cfg(target_os = "macos")]
+pub(crate) fn native_request_context(session: &crate::domain::session::Session) -> Option<String> {
+    projection::request_context(session)
+}

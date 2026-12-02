@@ -271,6 +271,7 @@ mod tests {
         assert!(matches!(binding.plan.buttons[0].kind, Kind::Form));
         let (tx, mut commands) = tokio::sync::mpsc::channel(4);
         let monitor = monitor::Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(std::sync::Arc::new(monitor::State::default())).1,
         };
@@ -287,6 +288,7 @@ mod tests {
         use std::future::Future;
         let (tx, mut commands) = tokio::sync::mpsc::channel(1);
         let monitor = monitor::Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(std::sync::Arc::new(monitor::State::default())).1,
         };
@@ -418,6 +420,7 @@ mod tests {
         };
         let (tx, mut commands) = tokio::sync::mpsc::channel(4);
         let monitor = monitor::Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(std::sync::Arc::new(monitor::State::default())).1,
         };

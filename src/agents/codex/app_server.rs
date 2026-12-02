@@ -1,5 +1,5 @@
-//! Observe terminal Codex through the existing shared App Server. Start a turn
-//! only for an explicit user message to an already loaded, idle session.
+//! Observe Codex through the shared App Server. Engi-owned conversations can be
+//! restored; other clients' conversations are observed only while already loaded.
 use super::{requests, runtime};
 use crate::agents::{
     interaction::{Delivery, Interaction, Response},
@@ -22,7 +22,10 @@ use std::{
 use tungstenite::{Message, WebSocket, client::client_with_config, protocol::WebSocketConfig};
 
 const WAIT: Duration = Duration::from_secs(5);
-const MAX_MESSAGE: usize = 8 * 1024 * 1024;
+// A restored page can include thirty image messages. Keep inbound frames bounded
+// separately from outgoing commands, which still fit the original write budget.
+const MAX_MESSAGE: usize = 256 * 1024 * 1024;
+const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Clone, PartialEq, Eq)]
 struct Pending {
     token: String,
@@ -36,6 +39,7 @@ struct View {
     item: Option<String>,
     summary: String,
     activities: std::collections::VecDeque<crate::domain::session_activity::SessionActivity>,
+    question_items: Vec<Value>,
 }
 struct Submit {
     session: String,
@@ -45,18 +49,28 @@ struct Submit {
     deadline: Instant,
 }
 struct SendMessage {
+    images: Vec<String>,
     session: String,
     text: String,
     result: mpsc::SyncSender<Result<(), String>>,
     deadline: Instant,
 }
+struct Interrupt {
+    session: String,
+    result: mpsc::SyncSender<Result<(), String>>,
+    deadline: Instant,
+}
 enum Command {
+    Interrupt(Interrupt),
     Answer(Submit),
     Message(SendMessage),
 }
 impl Command {
     fn reject(self) {
         match self {
+            Self::Interrupt(c) => {
+                let _ = c.result.send(Err("No live terminal connection.".into()));
+            }
             Self::Answer(c) => {
                 let _ = c.result.send(Delivery::NotSent);
             }
@@ -72,6 +86,7 @@ pub struct Runtime {
     wanted: tokio::sync::watch::Sender<HashSet<String>>,
     observed: tokio::sync::watch::Receiver<Arc<HashMap<String, View>>>,
     submit: mpsc::SyncSender<Command>,
+    vscode: bool,
 }
 impl Default for Runtime {
     fn default() -> Self {
@@ -83,14 +98,29 @@ impl Runtime {
         Self::with_updates(path, Arc::new(tokio::sync::Notify::new()))
     }
     pub(super) fn with_updates(path: PathBuf, updates: Arc<tokio::sync::Notify>) -> Self {
+        Self::with_client(path, updates, false)
+    }
+    pub(super) fn with_vscode_updates(path: PathBuf, updates: Arc<tokio::sync::Notify>) -> Self {
+        Self::with_client(path, updates, true)
+    }
+    fn with_client(path: PathBuf, updates: Arc<tokio::sync::Notify>, vscode: bool) -> Self {
         let (wanted, mut wanted_rx) = tokio::sync::watch::channel(HashSet::new());
         let (published, observed) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
         let (submit, commands) = mpsc::sync_channel(16);
         thread::spawn(move || {
-            let mut generation = 0u64;
             while wanted_rx.has_changed().is_ok() {
-                if !wanted_rx.borrow().is_empty() && path.exists() {
-                    generation = generation.wrapping_add(1);
+                let has_managed = !vscode
+                    && super::managed::ids()
+                        .is_ok_and(|ids| wanted_rx.borrow().iter().any(|id| ids.contains(id)));
+                if !wanted_rx.borrow().is_empty() && (path.exists() || has_managed) {
+                    if has_managed && let Err(error) = super::managed::ensure_daemon() {
+                        eprintln!("Could not restore Codex daemon: {error:#}");
+                        thread::sleep(Duration::from_secs(2));
+                        continue;
+                    }
+                    static GENERATION: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if let Err(error) = watch(
                         &path,
                         generation,
@@ -117,12 +147,23 @@ impl Runtime {
             wanted,
             observed,
             submit,
+            vscode,
         }
     }
     pub fn observe(&self, sessions: &mut [Session]) {
         let ids = sessions
             .iter()
-            .filter(|s| s.client == crate::agents::sessions::Client::Terminal)
+            .filter(|s| {
+                if self.vscode {
+                    s.client == crate::agents::sessions::Client::VSCode
+                } else {
+                    matches!(
+                        s.client,
+                        crate::agents::sessions::Client::Terminal
+                            | crate::agents::sessions::Client::Monitor
+                    )
+                }
+            })
             .map(|s| s.id.clone())
             .collect();
         if *self.wanted.borrow() != ids {
@@ -136,8 +177,8 @@ impl Runtime {
             if let Some(view) = views.get(&session.id) {
                 session.connection = crate::domain::session::ConnectionState::live(true);
                 session.activity = view.activity;
-                for activity in &view.activities {
-                    session.upsert_activity(activity.clone());
+                for activity in super::message_identity::align(session, view.activities.iter().cloned()) {
+                    session.upsert_activity(activity);
                 }
                 if !view.pending.is_empty() {
                     session.activity = Activity::Confirmation;
@@ -175,6 +216,12 @@ impl Runtime {
             }
         }
     }
+    pub fn handles(&self, session: &Session) -> bool {
+        self.observed.borrow().contains_key(&session.id)
+    }
+    pub fn owns_pending(&self, session: &Session) -> bool {
+        pending_for(&self.observed.borrow(), session).is_some()
+    }
     pub fn interaction(&self, session: &Session) -> Interaction {
         let views = self.observed.borrow();
         pending_for(&views, session)
@@ -207,7 +254,36 @@ impl Runtime {
             .recv_timeout(Duration::from_secs(15))
             .unwrap_or(Delivery::Uncertain)
     }
-    pub fn send_message(&self, session: &Session, text: &str) -> Result<()> {
+    pub fn interrupt(&self, session: &Session) -> Result<()> {
+        ensure!(
+            self.observed
+                .borrow()
+                .get(&session.id)
+                .is_some_and(|v| v.activity == Activity::Working && v.pending.is_empty()),
+            "Terminal session is unavailable or not running."
+        );
+        let (result, receiver) = mpsc::sync_channel(1);
+        self.submit
+            .try_send(Command::Interrupt(Interrupt {
+                session: session.id.clone(),
+                result,
+                deadline: Instant::now() + WAIT,
+            }))
+            .map_err(|_| anyhow::anyhow!("Terminal connection is busy."))?;
+        receiver
+            .recv_timeout(Duration::from_secs(15))
+            .unwrap_or_else(|_| {
+                Err("Could not confirm interruption. Check the agent before trying again.".into())
+            })
+            .map_err(anyhow::Error::msg)
+    }
+    pub fn send_message_with_images(
+        &self,
+        session: &Session,
+        text: &str,
+        images: &[String],
+    ) -> Result<()> {
+        crate::domain::message_input::validate(text, images)?;
         ensure!(
             self.observed
                 .borrow()
@@ -215,13 +291,10 @@ impl Runtime {
                 .is_some_and(|view| view.activity == Activity::Idle && view.pending.is_empty()),
             "Message not sent: terminal session is unavailable or busy."
         );
-        ensure!(
-            !text.trim().is_empty() && text.chars().count() <= 16000,
-            "Invalid message length."
-        );
         let (result, receiver) = mpsc::sync_channel(1);
         self.submit
             .try_send(Command::Message(SendMessage {
+                images: images.to_vec(),
                 session: session.id.clone(),
                 text: text.into(),
                 result,
@@ -267,7 +340,211 @@ struct Connection {
     published: tokio::sync::watch::Sender<Arc<HashMap<String, View>>>,
     updates: Arc<tokio::sync::Notify>,
 }
+
+pub(super) fn rename(path: &Path, id: &str, name: &str) -> Result<()> {
+    let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+    let mut connection =
+        Connection::connect(path, 0, &published, &Arc::new(tokio::sync::Notify::new()))?;
+    connection.rpc("thread/name/set", json!({"threadId": id, "name": name}))?;
+    Ok(())
+}
+
+pub(super) fn open_managed(
+    cwd: &Path,
+    resume: Option<&str>,
+    message: Option<&str>,
+    images: &[String],
+    register: impl FnOnce(&Value) -> Result<()>,
+) -> Result<Value> {
+    let path = crate::app::core::codex_home().join("app-server-control/app-server-control.sock");
+    open_managed_at(&path, cwd, resume, message, images, register)
+}
+
+fn open_managed_at(
+    path: &Path,
+    cwd: &Path,
+    resume: Option<&str>,
+    message: Option<&str>,
+    images: &[String],
+    register: impl FnOnce(&Value) -> Result<()>,
+) -> Result<Value> {
+    let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+    let mut connection =
+        Connection::connect(path, 0, &published, &Arc::new(tokio::sync::Notify::new()))?;
+    let result = match resume {
+        Some(id) => connection.rpc(
+            "thread/resume",
+            json!({"threadId": id, "excludeTurns": true}),
+        ),
+        None => connection.rpc("thread/start", json!({"cwd": cwd, "ephemeral": false})),
+    }?;
+    ensure!(
+        resume.is_none_or(|id| result["thread"]["id"] == id),
+        "Codex resumed a different conversation"
+    );
+    if message.is_some() {
+        ensure!(
+            runtime::activity(&result["thread"]["status"]) == Some(Activity::Idle),
+            "This conversation is already busy. Wait for it to finish before sending."
+        );
+    }
+    register(&result)?;
+    if let Some(text) = message {
+        let id = result["thread"]["id"]
+            .as_str()
+            .context("Missing Codex conversation ID")?;
+        connection.rpc(
+            "turn/start",
+            json!({"threadId": id,
+                "clientUserMessageId": runtime::client_message_id()?,
+                "input": crate::domain::message_input::parts(text, images),
+            }),
+        )?;
+    }
+    Ok(result)
+}
+
 impl Connection {
+    fn join(&mut self, id: &str, managed: bool) -> Result<()> {
+        self.views.insert(
+            id.to_owned(),
+            View {
+                activity: Activity::Unknown,
+                pending: vec![],
+                progress: None,
+                item: None,
+                summary: String::new(),
+                activities: Default::default(),
+                question_items: vec![],
+            },
+        );
+        let result = self.rpc(
+            "thread/resume",
+            json!({"threadId": id, "excludeTurns": true}),
+        )?;
+        if let Some(view) = self.views.get_mut(id) {
+            view.activity =
+                runtime::activity(&result["thread"]["status"]).unwrap_or(Activity::Unknown);
+        }
+        // Questions can predate this connection, including completed idle turns.
+        if let Err(error) = self.restore_messages(id, managed) {
+            eprintln!("Could not restore Codex conversation questions: {error:#}");
+        }
+        Ok(())
+    }
+    fn restore_messages(&mut self, id: &str, messages: bool) -> Result<()> {
+        let before = self
+            .views
+            .get(id)
+            .map(|view| view.question_items.clone())
+            .unwrap_or_default();
+        let page = self.rpc(
+            "thread/items/list",
+            json!({
+                "threadId": id, "limit": 30, "sortDirection": "desc",
+                "deferOutput": {},
+            }),
+        )?;
+        if let Some(items) = page["data"].as_array() {
+            for entry in items.iter().rev() {
+                let item = &entry["item"];
+                let method = if item["status"] == "inProgress" {
+                    "item/started"
+                } else {
+                    "item/completed"
+                };
+                if messages {
+                    self.event(json!({"method": method, "params": {
+                        "threadId": id, "turnId": entry["turnId"], "item": item,
+                        "startedAtMs": entry["startedAtMs"],
+                    }}));
+                }
+            }
+        }
+        let mut page = page;
+        let mut questions = Vec::new();
+        let mut cursors = HashSet::new();
+        loop {
+            let mut boundary = false;
+            for entry in page["data"].as_array().into_iter().flatten() {
+                let item = &entry["item"];
+                if matches!(
+                    item["type"].as_str(),
+                    Some("agentMessage" | "userMessage" | "steeringUserMessage")
+                ) {
+                    questions.push(super::async_questions::question_item(item));
+                }
+                if super::async_questions::resets_questions(item) {
+                    boundary = true;
+                    break;
+                }
+            }
+            let cursor = page["nextCursor"].clone();
+            if boundary || cursor.is_null() {
+                break;
+            }
+            ensure!(
+                cursors.len() < 32 && cursors.insert(cursor.to_string()),
+                "Question history is too large or has an invalid cursor"
+            );
+            page = self.rpc("thread/items/list", json!({
+                "threadId": id, "limit": 30, "sortDirection": "desc", "cursor": cursor, "deferOutput": {},
+            }))?;
+        }
+        questions.reverse();
+        if let Some(view) = self.views.get_mut(id) {
+            // Preserve item events observed while the history snapshot was in
+            // flight, so an external answer cannot resurrect a stale question.
+            for (index, item) in view.question_items.iter().enumerate() {
+                if before.iter().any(|old| old == item) {
+                    continue;
+                }
+                if let Some(saved) = questions.iter_mut().find(|saved| saved["id"] == item["id"]) {
+                    *saved = item.clone();
+                } else {
+                    let next = view.question_items[index + 1..].iter().find_map(|next| {
+                        questions.iter().position(|saved| saved["id"] == next["id"])
+                    });
+                    questions.insert(next.unwrap_or(questions.len()), item.clone());
+                }
+            }
+            view.question_items = questions;
+        }
+        self.sync_async_questions(id);
+        Ok(())
+    }
+    fn sync_async_questions(&mut self, id: &str) {
+        let Some(view) = self.views.get_mut(id) else {
+            return;
+        };
+        let request = super::async_questions::pending(&json!({"id": id, "turns": [{
+            "turnId": "app-server-questions", "items": view.question_items,
+        }]}));
+        let previous = view
+            .pending
+            .iter()
+            .find(|p| p.request["method"] == super::async_questions::METHOD)
+            .cloned();
+        view.pending
+            .retain(|p| p.request["method"] != super::async_questions::METHOD);
+        if let Some(request) = request {
+            let pending = previous
+                .filter(|p| p.request == request)
+                .unwrap_or_else(|| {
+                    self.next_ticket += 1;
+                    Pending {
+                        token: format!(
+                            "appserver:{}:{}:{}",
+                            std::process::id(),
+                            self.generation,
+                            self.next_ticket
+                        ),
+                        request,
+                    }
+                });
+            view.pending.push(pending);
+        }
+    }
     fn loaded_threads(&mut self) -> Result<HashSet<String>> {
         let mut loaded = HashSet::new();
         let mut cursor = Value::Null;
@@ -291,6 +568,53 @@ impl Connection {
                 "Invalid loaded-thread pagination"
             );
         }
+    }
+    fn interrupt(&mut self, command: Interrupt) {
+        let result = (|| -> Result<()> {
+            ensure!(
+                command.deadline > Instant::now()
+                    && self
+                        .views
+                        .get(&command.session)
+                        .is_some_and(|v| v.activity == Activity::Working && v.pending.is_empty()),
+                "Terminal session changed before stopping."
+            );
+            ensure!(
+                self.loaded_threads()?.contains(&command.session),
+                "Terminal session is no longer loaded."
+            );
+            let fresh = self.rpc(
+                "thread/read",
+                json!({"threadId":command.session,"includeTurns":false}),
+            )?;
+            let thread = &fresh["thread"];
+            ensure!(
+                thread["id"] == command.session
+                    && runtime::activity(&thread["status"]) == Some(Activity::Working),
+                "Terminal session is no longer running."
+            );
+            let turns = self.rpc("thread/turns/list", json!({"threadId":command.session,"limit":1,"itemsView":"notLoaded","sortDirection":"desc"}))?;
+            let turn = turns["data"]
+                .as_array()
+                .and_then(|turns| turns.first())
+                .filter(|turn| turn["status"] == "inProgress")
+                .and_then(|turn| turn["id"].as_str())
+                .context("No active terminal turn to interrupt.")?;
+            ensure!(
+                command.deadline > Instant::now()
+                    && self
+                        .views
+                        .get(&command.session)
+                        .is_some_and(|v| v.activity == Activity::Working && v.pending.is_empty()),
+                "Terminal session changed before stopping."
+            );
+            self.rpc(
+                "turn/interrupt",
+                json!({"threadId":command.session,"turnId":turn}),
+            )?;
+            Ok(())
+        })();
+        let _ = command.result.send(result.map_err(|e| e.to_string()));
     }
     fn send_message(&mut self, command: SendMessage) {
         let mut attempted = false;
@@ -332,7 +656,7 @@ impl Connection {
             attempted = true;
             self.send(json!({"id":id,"method":"turn/start","params":{
                 "threadId":command.session,"clientUserMessageId":client_id,
-                "input":[{"type":"text","text":command.text,"text_elements":[]}]
+                "input":crate::domain::message_input::parts(&command.text, &command.images)
             }}))?;
             let deadline = Instant::now() + WAIT;
             while Instant::now() < deadline {
@@ -386,7 +710,7 @@ impl Connection {
         let config = WebSocketConfig::default()
             .read_buffer_size(64 * 1024)
             .write_buffer_size(0)
-            .max_write_buffer_size(MAX_MESSAGE + 1024)
+            .max_write_buffer_size(MAX_WRITE_BYTES + 1024)
             .max_message_size(Some(MAX_MESSAGE))
             .max_frame_size(Some(MAX_MESSAGE));
         let (ws, _) = client_with_config("ws://localhost/", socket, Some(config))?;
@@ -402,7 +726,7 @@ impl Connection {
         };
         c.ws.get_mut()
             .set_read_timeout(Some(Duration::from_millis(100)))?;
-        c.rpc("initialize", json!({"clientInfo":{"name":"ai_agent_monitor","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta","item/fileChange/outputDelta"]}}))?;
+        c.rpc("initialize", json!({"clientInfo":{"name":"ai_agent_monitor","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"requestAttestation":false,"requiredHumanApproval":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta","item/fileChange/outputDelta"]}}))?;
         c.send(json!({"method":"initialized","params":{}}))?;
         Ok(c)
     }
@@ -461,16 +785,39 @@ impl Connection {
         let Some(id) = params["threadId"].as_str() else {
             return;
         };
-        let Some(view) = self.views.get_mut(id) else {
+        let id = id.to_owned();
+        let Some(view) = self.views.get_mut(&id) else {
             return;
         };
         use crate::domain::session_activity::*;
         let method = message["method"].as_str();
         if matches!(method, Some("item/started" | "item/completed")) {
             let item = &params["item"];
+            if matches!(
+                item["type"].as_str(),
+                Some("agentMessage" | "userMessage" | "steeringUserMessage")
+            ) && item["id"].is_string()
+            {
+                let projected = super::async_questions::question_item(item);
+                if let Some(previous) = view
+                    .question_items
+                    .iter_mut()
+                    .find(|old| old["id"] == item["id"])
+                {
+                    *previous = projected;
+                } else {
+                    view.question_items.push(projected);
+                    if view.question_items.len() > 256 {
+                        view.question_items.remove(0);
+                    }
+                }
+            }
             if let Some(item_id) = item["id"].as_str() {
                 let event_id = format!("appserver-item:{}:{item_id}", params["turnId"]);
-                let time = now();
+                let time = params["startedAtMs"]
+                    .as_i64()
+                    .map(millis)
+                    .unwrap_or_else(now);
                 if method == Some("item/started") {
                     for a in &mut view.activities {
                         if let SessionActivity::Action(a) = a {
@@ -511,7 +858,8 @@ impl Connection {
                     upsert(
                         &mut view.activities,
                         SessionActivity::Message(SessionMessage {
-                            id: event_id,
+                            question_replies: vec![],
+                            id: super::message_activity_id(item_id),
                             started_at: time,
                             updated_at: time,
                             role: MessageRole::Agent,
@@ -519,6 +867,30 @@ impl Connection {
                             images: vec![],
                         }),
                     );
+                } else if item["type"] == "userMessage"
+                    && let Some(content) = item["content"].as_array()
+                {
+                    let text = content
+                        .iter()
+                        .filter_map(|part| part["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let displayed = super::user_text::display(&text);
+                    let images = super::images::input_images(&item["content"]);
+                    if !displayed.trim().is_empty() || !images.is_empty() {
+                        upsert(
+                            &mut view.activities,
+                            SessionActivity::Message(SessionMessage {
+                                question_replies: super::user_text::question_replies(&text),
+                                id: super::message_activity_id(item_id),
+                                started_at: time,
+                                updated_at: time,
+                                role: MessageRole::User,
+                                text: displayed,
+                                images,
+                            }),
+                        );
+                    }
                 }
             }
         }
@@ -584,7 +956,7 @@ impl Connection {
                 view.summary.clear();
             }
             Some("thread/closed" | "thread/archived") => {
-                self.views.remove(id);
+                self.views.remove(&id);
             }
             Some("serverRequest/resolved") => {
                 let key = params["requestId"].to_string();
@@ -616,6 +988,87 @@ impl Connection {
             }
             _ => {}
         }
+        self.sync_async_questions(&id);
+        self.publish();
+    }
+    fn submit_async(&mut self, command: Submit) {
+        let mut attempted = false;
+        let result = (|| -> Result<bool> {
+            // Re-read persisted questions before accepting a response from an old UI.
+            self.restore_messages(&command.session, false)?;
+            let Some(pending) = self
+                .views
+                .get(&command.session)
+                .and_then(|v| v.pending.iter().find(|p| approval(p) == command.approval))
+            else {
+                return Ok(false);
+            };
+            let Some(text) =
+                super::async_questions::reply_text(&pending.request, &command.response)
+            else {
+                return Ok(false);
+            };
+            let state = self.rpc(
+                "thread/read",
+                json!({"threadId": command.session, "includeTurns": false}),
+            )?;
+            let input = json!([{"type": "text", "text": text, "text_elements": []}]);
+            let client_id = runtime::client_message_id()?;
+            let (method, params) = match state["thread"]["status"]["type"].as_str() {
+                Some("idle") => (
+                    "turn/start",
+                    json!({"threadId": command.session,
+                    "clientUserMessageId": client_id, "input": input}),
+                ),
+                Some("active") => {
+                    let turns = self.rpc(
+                        "thread/turns/list",
+                        json!({"threadId": command.session,
+                        "limit": 1, "itemsView": "notLoaded", "sortDirection": "desc"}),
+                    )?;
+                    let Some(turn) = turns["data"].as_array().and_then(|turns| turns.first())
+                    else {
+                        return Ok(false);
+                    };
+                    if turn["status"] != "inProgress" || !turn["id"].is_string() {
+                        return Ok(false);
+                    }
+                    (
+                        "turn/steer",
+                        json!({"threadId": command.session, "expectedTurnId": turn["id"],
+                        "clientUserMessageId": client_id, "input": input}),
+                    )
+                }
+                _ => return Ok(false),
+            };
+            if command.deadline <= Instant::now()
+                || !self
+                    .views
+                    .get(&command.session)
+                    .is_some_and(|v| v.pending.iter().any(|p| approval(p) == command.approval))
+            {
+                return Ok(false);
+            }
+            attempted = true;
+            self.rpc(method, params)?;
+            // Resolve the admitted questions without inventing a transcript item;
+            // the daemon will publish the real user-message identity separately.
+            if let Some(view) = self.views.get_mut(&command.session) {
+                view.question_items
+                    .push(super::async_questions::question_item(
+                        &json!({"type": "userMessage", "id": client_id,
+                    "content": [{"type": "text", "text": text}]}),
+                    ));
+            }
+            self.sync_async_questions(&command.session);
+            Ok(true)
+        })();
+        let delivery = match result {
+            Ok(true) => Delivery::Confirmed,
+            _ if attempted => Delivery::Uncertain,
+            _ => Delivery::NotSent,
+        };
+        let _ = command.result.send(delivery);
         self.publish();
     }
     fn submit(&mut self, command: Submit) -> Result<()> {
@@ -627,13 +1080,12 @@ impl Connection {
             .views
             .get(&command.session)
             .and_then(|v| v.pending.iter().find(|p| approval(p) == command.approval));
+        if pending.is_some_and(|p| p.request["method"] == super::async_questions::METHOD) {
+            self.submit_async(command);
+            return Ok(());
+        }
         let wire = pending.and_then(|p| {
-            let (_, field, result) = requests::wire_response(&p.request, &command.response)?;
-            let result = if field == "decision" {
-                json!({"decision":result})
-            } else {
-                result
-            };
+            let result = requests::app_server_response(&p.request, &command.response)?;
             Some((p.request["id"].clone(), result))
         });
         let Some((id, result)) = wire else {
@@ -681,6 +1133,7 @@ fn supported(method: &str) -> bool {
             | "item/fileChange/requestApproval"
             | "item/permissions/requestApproval"
             | "item/tool/requestUserInput"
+            | "mcpServer/elicitation/request"
     )
 }
 fn watch(
@@ -700,7 +1153,12 @@ fn watch(
         if wanted.has_changed()? || checked.elapsed() >= WAIT {
             let requested = wanted.borrow_and_update().clone();
             let loaded = c.loaded_threads()?;
-            let active: HashSet<_> = requested.intersection(&loaded).cloned().collect();
+            let managed = super::managed::ids()?;
+            let active: HashSet<_> = requested
+                .iter()
+                .filter(|id| loaded.contains(*id) || managed.contains(*id))
+                .cloned()
+                .collect();
             for id in c
                 .views
                 .keys()
@@ -713,24 +1171,14 @@ fn watch(
             }
             for id in active {
                 if !c.views.contains_key(&id) {
-                    c.views.insert(
-                        id.clone(),
-                        View {
-                            activity: Activity::Unknown,
-                            pending: vec![],
-                            progress: None,
-                            item: None,
-                            summary: String::new(),
-                            activities: Default::default(),
-                        },
-                    );
-                    // Join only a thread the daemon already reports loaded. No configuration
-                    // overrides, history hydration, new turn, server launch, or ownership claim.
-                    let result =
-                        c.rpc("thread/resume", json!({"threadId":id,"excludeTurns":true}))?;
-                    if let Some(view) = c.views.get_mut(&id) {
-                        view.activity = runtime::activity(&result["thread"]["status"])
-                            .unwrap_or(Activity::Unknown);
+                    // Restore only conversations explicitly opened in Engi. Other applications'
+                    // threads must already be loaded. Never override saved permissions.
+                    if let Err(error) = c.join(&id, managed.contains(&id)) {
+                        c.views.remove(&id);
+                        if !managed.contains(&id) {
+                            return Err(error);
+                        }
+                        eprintln!("Could not restore Engi conversation {id}: {error:#}");
                     }
                 }
             }
@@ -750,6 +1198,13 @@ fn watch(
         ensure!(drained, "App Server observer fell behind");
         while let Ok(command) = commands.try_recv() {
             match command {
+                Command::Interrupt(command) => {
+                    if wanted.borrow().contains(&command.session) {
+                        c.interrupt(command);
+                    } else {
+                        Command::Interrupt(command).reject();
+                    }
+                }
                 Command::Answer(command) => c.submit(command)?,
                 Command::Message(command) => {
                     if wanted.borrow().contains(&command.session) {
@@ -768,7 +1223,493 @@ fn watch(
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+    #[test]
+    fn inactive_message_resumes_the_exact_saved_thread_or_starts_a_new_one() {
+        for (resume, busy) in [(false, false), (true, false), (true, true)] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("open.sock");
+            let cwd = directory.path().canonicalize().unwrap();
+            let expected_cwd = cwd.clone();
+            let listener = UnixListener::bind(&path).unwrap();
+            let server = thread::spawn(move || {
+                let (socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut ws = tungstenite::accept(socket).unwrap();
+                let init = read(&mut ws);
+                write(&mut ws, json!({"id":init["id"],"result":{}}));
+                assert_eq!(read(&mut ws)["method"], "initialized");
+                let open = read(&mut ws);
+                if resume {
+                    assert_eq!(open["method"], "thread/resume");
+                    assert_eq!(
+                        open["params"],
+                        json!({"threadId":"saved-thread","excludeTurns":true})
+                    );
+                } else {
+                    assert_eq!(open["method"], "thread/start");
+                    assert_eq!(
+                        open["params"],
+                        json!({"cwd":expected_cwd,"ephemeral":false})
+                    );
+                }
+                write(
+                    &mut ws,
+                    json!({"id":open["id"],"result":{"thread":{"id":if resume {"saved-thread"}else{"new-thread"},"cwd":expected_cwd,"status":{"type":if busy {"active"}else{"idle"}}}}}),
+                );
+                if !busy {
+                    let turn = read(&mut ws);
+                    assert_eq!(turn["method"], "turn/start");
+                    assert_eq!(
+                        turn["params"]["threadId"],
+                        if resume { "saved-thread" } else { "new-thread" }
+                    );
+                    assert_eq!(turn["params"]["input"][0]["text"], "Continue the task");
+                    assert_eq!(
+                        turn["params"].as_object().unwrap().len(),
+                        3,
+                        "Saved permissions must not be overridden"
+                    );
+                    write(
+                        &mut ws,
+                        json!({"id":turn["id"],"result":{"turn":{"id":"turn","status":"inProgress"}}}),
+                    );
+                }
+                assert!(
+                    ws.read().is_err(),
+                    "Do not send a duplicate turn or write into a busy conversation"
+                );
+            });
+            let mut registered = false;
+            let result = open_managed_at(
+                &path,
+                &cwd,
+                resume.then_some("saved-thread"),
+                Some("Continue the task"),
+                &[],
+                |_| {
+                    registered = true;
+                    Ok(())
+                },
+            );
+            server.join().unwrap();
+            assert_eq!(result.is_ok(), !busy);
+            assert_eq!(registered, !busy);
+        }
+    }
+
+    #[test]
+    fn rename_changes_metadata_without_resuming_or_starting_a_turn() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rename.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws);
+            assert_eq!(init["method"], "initialize");
+            write(&mut ws, json!({"id": init["id"], "result": {}}));
+            assert_eq!(read(&mut ws)["method"], "initialized");
+            let rename = read(&mut ws);
+            assert_eq!(rename["method"], "thread/name/set");
+            assert_eq!(
+                rename["params"],
+                json!({"threadId": "external-chat", "name": "Новая задача"})
+            );
+            write(&mut ws, json!({"id": rename["id"], "result": {}}));
+            assert!(
+                ws.read().is_err(),
+                "Rename must not issue a resume or turn request"
+            );
+        });
+        rename(&path, "external-chat", "Новая задача").unwrap();
+        server.join().unwrap();
+    }
+    fn question_item() -> Value {
+        json!({"type": "agentMessage", "id": "question-one", "text": "",
+            "questions": [{"title": "Which option?", "options": ["A", "B"]}]})
+    }
+    fn question_history(ws: &mut WebSocket<UnixStream>, answered: bool) {
+        let request = read(ws);
+        assert_eq!(request["method"], "thread/items/list");
+        let mut items = vec![json!({"turnId": "turn", "item": question_item()})];
+        if answered {
+            items.insert(0, json!({"turnId": "new-turn", "item": {
+                "type": "userMessage", "id": "external-reply", "content": [{"type": "text", "text": "Continue"}],
+            }}));
+        }
+        write(
+            ws,
+            json!({"id": request["id"], "result": {"data": items, "nextCursor": "older"}}),
+        );
+        if !answered {
+            let page = read(ws);
+            assert_eq!(page["method"], "thread/items/list");
+            assert_eq!(page["params"]["cursor"], "older");
+            write(
+                ws,
+                json!({"id": page["id"], "result": {"data": [{"turnId": "turn", "item": {
+                "type": "userMessage", "id": "initial", "content": [{"type": "text", "text": "Task"}],
+            }}], "nextCursor": null}}),
+            );
+        }
+    }
+    fn question_connection(
+        peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
+    ) -> (Connection, thread::JoinHandle<()>) {
+        let (socket, other) = UnixStream::pair().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
+        other
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let server = thread::spawn(move || {
+            let mut ws =
+                WebSocket::from_raw_socket(other, tungstenite::protocol::Role::Server, None);
+            peer(&mut ws);
+        });
+        let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+        let mut connection = Connection {
+            ws: WebSocket::from_raw_socket(socket, tungstenite::protocol::Role::Client, None),
+            views: HashMap::from([(
+                "terminal".into(),
+                View {
+                    activity: Activity::Idle,
+                    pending: vec![],
+                    progress: None,
+                    item: None,
+                    summary: String::new(),
+                    activities: Default::default(),
+                    question_items: vec![],
+                },
+            )]),
+            sent: HashMap::new(),
+            next: 0,
+            generation: 1,
+            next_ticket: 0,
+            published,
+            updates: Arc::new(tokio::sync::Notify::new()),
+        };
+        connection.event(json!({"method": "item/completed", "params": {
+            "threadId": "terminal", "turnId": "turn", "item": question_item(),
+        }}));
+        (connection, server)
+    }
+    #[test]
+    fn async_question_answers_start_idle_turns_and_steer_active_turns() {
+        for active in [false, true] {
+            let (mut connection, server) = question_connection(move |ws| {
+                question_history(ws, false);
+                let state = read(ws);
+                assert_eq!(state["method"], "thread/read");
+                assert_eq!(state["params"]["includeTurns"], false);
+                write(
+                    ws,
+                    json!({"id": state["id"], "result": {"thread": {"status": {"type": if active {"active"} else {"idle"}}}}}),
+                );
+                if active {
+                    let turns = read(ws);
+                    assert_eq!(turns["method"], "thread/turns/list");
+                    assert_eq!(turns["params"]["itemsView"], "notLoaded");
+                    write(
+                        ws,
+                        json!({"id": turns["id"], "result": {"data": [{"id": "current-turn", "status": "inProgress"}]}}),
+                    );
+                }
+                let answer = read(ws);
+                assert_eq!(
+                    answer["method"],
+                    if active { "turn/steer" } else { "turn/start" }
+                );
+                if active {
+                    assert_eq!(answer["params"]["expectedTurnId"], "current-turn");
+                }
+                assert!(answer["params"].get("approvalPolicy").is_none());
+                assert!(answer["params"].get("sandbox").is_none());
+                let text = answer["params"]["input"][0]["text"].as_str().unwrap();
+                assert!(text.contains("send_user_message_question_reply"));
+                assert!(
+                    text.contains("question-one")
+                        && text.contains("Which option?")
+                        && text.contains("\"answer\":\"B\"")
+                );
+                write(
+                    ws,
+                    json!({"id": answer["id"], "result": if active { json!({"turnId": "current-turn"}) } else { json!({"turn": {"id": "answer-turn"}}) }}),
+                );
+                assert!(
+                    ws.read().is_err(),
+                    "A resolved question must not be answered twice"
+                );
+            });
+            let pending = connection.views["terminal"].pending[0].clone();
+            let question = requests::interaction(&pending.request).questions[0]
+                .id
+                .clone();
+            for expected in [Delivery::Confirmed, Delivery::NotSent] {
+                let (result, receiver) = mpsc::sync_channel(1);
+                connection
+                    .submit(Submit {
+                        session: "terminal".into(),
+                        approval: approval(&pending),
+                        response: Response::Answers(std::collections::BTreeMap::from([(
+                            question.clone(),
+                            vec!["B".into()],
+                        )])),
+                        result,
+                        deadline: Instant::now() + WAIT,
+                    })
+                    .unwrap();
+                assert_eq!(receiver.recv_timeout(WAIT).unwrap(), expected);
+            }
+            assert!(connection.views["terminal"].pending.is_empty());
+            drop(connection);
+            server.join().unwrap();
+        }
+    }
+    #[test]
+    fn external_reply_invalidates_async_question_before_submission() {
+        for in_flight in [false, true] {
+            let (mut connection, server) = question_connection(move |ws| {
+                if in_flight {
+                    let request = read(ws);
+                    assert_eq!(request["method"], "thread/items/list");
+                    write(
+                        ws,
+                        json!({"method": "item/completed", "params": {
+                            "threadId": "terminal", "turnId": "new-turn", "item": {
+                                "type": "userMessage", "id": "external-answer", "content": [{"type": "text", "text": "Continue"}],
+                            },
+                        }}),
+                    );
+                    write(
+                        ws,
+                        json!({"id": request["id"], "result": {
+                            "data": [{"turnId": "turn", "item": question_item()}], "nextCursor": null,
+                        }}),
+                    );
+                } else {
+                    question_history(ws, true);
+                }
+                assert!(
+                    ws.read().is_err(),
+                    "External answer must prevent a new turn"
+                );
+            });
+            let pending = connection.views["terminal"].pending[0].clone();
+            let question = requests::interaction(&pending.request).questions[0]
+                .id
+                .clone();
+            let (result, receiver) = mpsc::sync_channel(1);
+            connection
+                .submit(Submit {
+                    session: "terminal".into(),
+                    approval: approval(&pending),
+                    response: Response::Answers(std::collections::BTreeMap::from([(
+                        question,
+                        vec!["A".into()],
+                    )])),
+                    result,
+                    deadline: Instant::now() + WAIT,
+                })
+                .unwrap();
+            assert_eq!(receiver.recv_timeout(WAIT).unwrap(), Delivery::NotSent);
+            drop(connection);
+            server.join().unwrap();
+        }
+    }
+    #[test]
+    fn reconnect_restores_idle_async_questions_across_history_pages() {
+        let (mut connection, server) = question_connection(|ws| question_history(ws, false));
+        connection
+            .views
+            .get_mut("terminal")
+            .unwrap()
+            .pending
+            .clear();
+        connection
+            .views
+            .get_mut("terminal")
+            .unwrap()
+            .question_items
+            .clear();
+        connection.restore_messages("terminal", false).unwrap();
+        let pending = &connection.views["terminal"].pending;
+        assert_eq!(pending.len(), 1);
+        assert_eq!(
+            requests::interaction(&pending[0].request).questions[0].title,
+            "Which option?"
+        );
+        drop(connection);
+        server.join().unwrap();
+    }
+    #[test]
+    #[ignore = "creates a temporary conversation and runs sleep 12 in the user's Codex daemon"]
+    fn managed_conversation_survives_client_restart() {
+        let directory = tempfile::tempdir().unwrap();
+        let cwd = directory.path().canonicalize().unwrap();
+        let registry = cwd.join("conversations.json");
+        let prompt = "Connection lifecycle test: run exactly /bin/sleep 12 using your shell tool, then reply exactly AAM_MANAGED_RESTART_OK. Do not read or modify files, access the network, or run other commands.";
+        let id = super::super::managed::open_at(&registry, &cwd, None, Some(prompt)).unwrap();
+        assert_eq!(
+            super::super::managed::open_at(&registry, &cwd, Some(&id), None).unwrap(),
+            id
+        );
+        println!("Created conversation with first message and resumed {id}");
+        let path =
+            crate::app::core::codex_home().join("app-server-control/app-server-control.sock");
+        let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+        let updates = Arc::new(tokio::sync::Notify::new());
+        let mut connection = Connection::connect(&path, 1, &published, &updates).unwrap();
+        connection.join(&id, true).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !connection.views[&id].activities.iter().any(|activity| {
+            matches!(activity,
+            crate::domain::session_activity::SessionActivity::Action(action)
+            if action.kind == crate::domain::session_activity::ActionKind::Command
+            && action.status == crate::domain::session_activity::ActionStatus::Running)
+        }) {
+            assert!(
+                Instant::now() < deadline,
+                "Codex did not start the test command"
+            );
+            if let Some(message) = connection.read().unwrap() {
+                let running = message["method"] == "item/started"
+                    && message["params"]["item"]["type"] == "commandExecution";
+                connection.event(message);
+                if running {
+                    break;
+                }
+            }
+        }
+        drop(connection);
+        println!("Disconnected while command was running");
+        thread::sleep(Duration::from_secs(25));
+        let mut restored = Connection::connect(&path, 2, &published, &updates).unwrap();
+        restored.join(&id, true).unwrap();
+        let result = restored
+            .rpc(
+                "thread/read",
+                json!({"threadId": id, "includeTurns": false}),
+            )
+            .unwrap();
+        assert_eq!(
+            runtime::activity(&result["thread"]["status"]),
+            Some(Activity::Idle)
+        );
+        use crate::domain::session_activity::{MessageRole, SessionActivity};
+        let messages = &restored.views[&id].activities;
+        assert!(messages.iter().any(|activity| matches!(activity, SessionActivity::Message(message) if message.role == MessageRole::Agent && message.text == "AAM_MANAGED_RESTART_OK")));
+        assert!(messages.iter().any(|activity| matches!(activity, SessionActivity::Message(message) if message.role == MessageRole::User)));
+        let count = messages.len();
+        restored.restore_messages(&id, true).unwrap();
+        assert_eq!(
+            restored.views[&id].activities.len(),
+            count,
+            "Rehydration duplicated conversation items"
+        );
+        rename(&path, &id, "Engi rename verification").unwrap();
+        let renamed = restored
+            .rpc(
+                "thread/read",
+                json!({"threadId": id, "includeTurns": false}),
+            )
+            .unwrap();
+        assert_eq!(renamed["thread"]["name"], "Engi rename verification");
+        restored
+            .rpc("thread/archive", json!({"threadId": id}))
+            .unwrap();
+        println!(
+            "PASS: completed without a client; restored status and both message roles; archived test conversation"
+        );
+    }
+    #[test]
+    fn interrupt_reads_one_turn_without_history_and_never_resumes_a_thread() {
+        for running in [true, false] {
+            let (socket, other) = UnixStream::pair().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            other
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let server = thread::spawn(move || {
+                let mut ws =
+                    WebSocket::from_raw_socket(other, tungstenite::protocol::Role::Server, None);
+                message_loaded(&mut ws, true);
+                let fresh = read(&mut ws);
+                assert_eq!(fresh["method"], "thread/read");
+                assert_eq!(fresh["params"]["includeTurns"], false);
+                write(
+                    &mut ws,
+                    json!({"id":fresh["id"],"result":{"thread":{"id":"terminal","status":{"type":if running {"active"}else{"idle"}}}}}),
+                );
+                if running {
+                    let turns = read(&mut ws);
+                    assert_eq!(turns["method"], "thread/turns/list");
+                    assert_eq!(
+                        turns["params"],
+                        json!({"threadId":"terminal","limit":1,"itemsView":"notLoaded","sortDirection":"desc"})
+                    );
+                    write(
+                        &mut ws,
+                        json!({"id":turns["id"],"result":{"data":[{"id":"active","status":"inProgress"}]}}),
+                    );
+                    let stop = read(&mut ws);
+                    assert_eq!(stop["method"], "turn/interrupt");
+                    assert_eq!(
+                        stop["params"],
+                        json!({"threadId":"terminal","turnId":"active"})
+                    );
+                    write(&mut ws, json!({"id":stop["id"],"result":{}}));
+                }
+                assert!(ws.read().is_err());
+            });
+            let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+            let mut connection = Connection {
+                ws: WebSocket::from_raw_socket(socket, tungstenite::protocol::Role::Client, None),
+                views: HashMap::from([(
+                    "terminal".into(),
+                    View {
+                        activity: Activity::Working,
+                        pending: vec![],
+                        progress: None,
+                        item: None,
+                        summary: String::new(),
+                        activities: Default::default(),
+                        question_items: vec![],
+                    },
+                )]),
+                sent: HashMap::new(),
+                next: 0,
+                generation: 1,
+                next_ticket: 0,
+                published,
+                updates: Arc::new(tokio::sync::Notify::new()),
+            };
+            let (result, receiver) = mpsc::sync_channel(1);
+            connection.interrupt(Interrupt {
+                session: "terminal".into(),
+                result,
+                deadline: Instant::now() + WAIT,
+            });
+            assert_eq!(receiver.recv().unwrap().is_ok(), running);
+            drop(connection);
+            server.join().unwrap();
+        }
+    }
     fn message_probe(
+        peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
+    ) -> Result<(), String> {
+        message_probe_with_images(vec![], peer)
+    }
+    fn message_probe_with_images(
+        images: Vec<String>,
         peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
     ) -> Result<(), String> {
         let (socket, other) = UnixStream::pair().unwrap();
@@ -795,6 +1736,7 @@ mod tests {
                     item: None,
                     summary: String::new(),
                     activities: Default::default(),
+                    question_items: vec![],
                 },
             )]),
             sent: HashMap::new(),
@@ -806,6 +1748,7 @@ mod tests {
         };
         let (result, receiver) = mpsc::sync_channel(1);
         c.send_message(SendMessage {
+            images,
             session: "terminal".into(),
             text: "Synthetic message".into(),
             result,
@@ -848,6 +1791,31 @@ mod tests {
             write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
         }).is_ok());
     }
+    #[test]
+    fn image_heavy_server_replies_do_not_disconnect_message_delivery() {
+        assert!(message_probe(|ws| {
+            let list = read(ws);
+            write(ws, json!({"id":list["id"],"result":{"data":["terminal"],"nextCursor":null,"cachedImage":"x".repeat(9*1024*1024)}}));
+            message_idle(ws, true);
+            let turn = read(ws);
+            write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
+        }).is_ok());
+    }
+
+    #[test]
+    fn sends_images_as_inline_input_without_host_file_paths() {
+        let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf0kAAAAASUVORK5CYII=".to_owned();
+        let expected = image.clone();
+        assert!(message_probe_with_images(vec![image], move |ws| {
+            message_loaded(ws, true);
+            message_idle(ws, true);
+            let turn = read(ws);
+            assert_eq!(turn["params"]["input"][0]["text"], "Synthetic message");
+            assert_eq!(turn["params"]["input"][1], json!({"type":"image","url":expected}));
+            write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
+        }).is_ok());
+    }
+
     #[test]
     fn closed_or_newly_busy_terminal_never_receives_a_turn() {
         for loaded in [false, true] {
@@ -954,10 +1922,89 @@ mod tests {
             &mut ws,
             json!({"id":join["id"],"result":{"thread":{"id":"terminal","status":{"type":"active","activeFlags":["waitingOnApproval"]}}}}),
         );
+        let history = read(&mut ws);
+        assert_eq!(history["method"], "thread/items/list");
+        write(
+            &mut ws,
+            json!({"id": history["id"], "result": {"data": [], "nextCursor": null}}),
+        );
         ws
     }
     fn request(id: Value) -> Value {
         json!({"id":id,"method":"item/commandExecution/requestApproval","params":{"threadId":"terminal","turnId":"turn","itemId":"item","command":"echo synthetic","reason":"Synthetic confirmation","availableDecisions":["accept","decline"]}})
+    }
+    #[test]
+    fn live_and_rollout_messages_share_identity_without_deduplicating_text() {
+        use crate::domain::session_activity::SessionActivity;
+        let (socket, _peer) = UnixStream::pair().unwrap();
+        let (published, _observed) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+        let mut connection = Connection {
+            ws: WebSocket::from_raw_socket(socket, tungstenite::protocol::Role::Client, None),
+            views: HashMap::from([(
+                "terminal".into(),
+                View {
+                    activity: Activity::Working,
+                    pending: vec![],
+                    progress: None,
+                    item: None,
+                    summary: String::new(),
+                    activities: Default::default(),
+                    question_items: vec![],
+                },
+            )]),
+            sent: HashMap::new(),
+            next: 0,
+            generation: 1,
+            next_ticket: 0,
+            published,
+            updates: Arc::new(tokio::sync::Notify::new()),
+        };
+        for method in ["item/started", "item/completed"] {
+            for id in ["message-one", "message-two"] {
+                connection.event(json!({"method":method,"params":{
+                    "threadId":"terminal","turnId":"turn","item":{
+                        "id":id,"type":"agentMessage","text":"Repeated"}}}));
+            }
+        }
+        let live = connection.views["terminal"].activities.clone();
+        assert_eq!(live.len(), 2);
+        let journal: String = ["message-one", "message-two"]
+            .into_iter()
+            .map(|id| {
+                json!({"timestamp":"2026-11-20T19:34:33.579Z","type":"response_item",
+                "payload":{"id":id,"type":"message","role":"assistant",
+                    "content":[{"type":"output_text","text":"Repeated"}]}})
+                .to_string()
+                    + "\n"
+            })
+            .collect();
+        for live_first in [false, true] {
+            let mut session = session();
+            if live_first {
+                for a in &live {
+                    session.upsert_activity(a.clone());
+                }
+            }
+            super::super::parse_events_at(&mut session, &journal, 0);
+            for a in &live {
+                session.upsert_activity(a.clone());
+            }
+            let messages: Vec<_> = session
+                .activities
+                .iter()
+                .filter_map(|a| match a {
+                    SessionActivity::Message(m) => Some(m),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                messages.len(),
+                2,
+                "arrival order must not duplicate messages"
+            );
+            assert!(messages.iter().all(|m| m.text.trim() == "Repeated"));
+            assert_ne!(messages[0].id, messages[1].id);
+        }
     }
     #[test]
     fn progress_survives_completion_until_replaced_or_a_message_arrives() {
@@ -974,6 +2021,7 @@ mod tests {
                     item: None,
                     summary: String::new(),
                     activities: Default::default(),
+                    question_items: vec![],
                 },
             )]),
             sent: HashMap::new(),
@@ -1065,7 +2113,13 @@ mod tests {
     }
     #[test]
     fn replays_pending_request_and_answers_on_same_connection_with_exact_id() {
-        for id in [json!(42), json!("42")] {
+        for (id, vscode, mcp) in [
+            (json!(42), false, false),
+            (json!("42"), false, false),
+            (json!("vscode-request"), true, false),
+            (json!(71), false, true),
+            (json!("mcp-request"), true, true),
+        ] {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("server.sock");
             let listener = UnixListener::bind(&path).unwrap();
@@ -1073,11 +2127,16 @@ mod tests {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             let expected = id.clone();
             let server = thread::spawn(move || {
-                let mut ws = handshake(&listener, request(expected.clone()));
+                let pending = if mcp {
+                    json!({"id":expected,"method":"mcpServer/elicitation/request","params":{"threadId":"terminal","turnId":"turn","mode":"form","message":"Allow GitHub to update PR?","requestedSchema":{"type":"object","properties":{}},"_meta":{"codex_approval_kind":"mcp_tool_call","tool_params":{"pr_number":3110}}}})
+                } else {
+                    request(expected.clone())
+                };
+                let mut ws = handshake(&listener, pending);
                 let reply = read(&mut ws);
                 assert_eq!(
                     reply,
-                    json!({"id":expected,"result":{"decision":"decline"}})
+                    json!({"id":expected,"result":if mcp { json!({"action":"decline"}) } else { json!({"decision":"decline"}) }})
                 );
                 write(
                     &mut ws,
@@ -1089,17 +2148,31 @@ mod tests {
                 );
                 thread::sleep(Duration::from_millis(150));
             });
-            let runtime = Runtime::new(path);
+            let runtime = if vscode {
+                Runtime::with_vscode_updates(path, Arc::new(tokio::sync::Notify::new()))
+            } else {
+                Runtime::new(path)
+            };
             let mut s = session();
+            if vscode {
+                s.client = crate::agents::sessions::Client::VSCode;
+            }
             observe(&runtime, &mut s, |s| s.approval().is_some());
             assert_eq!(s.activity, Activity::Confirmation);
             assert!(s.authoritative());
             assert_eq!(
                 runtime.interaction(&s).command.as_deref(),
-                Some("echo synthetic")
+                Some(if mcp {
+                    "{\n  \"pr_number\": 3110\n}"
+                } else {
+                    "echo synthetic"
+                })
             );
             assert_eq!(
-                runtime.deliver(&s, &Response::Action("decision:1".into())),
+                runtime.deliver(
+                    &s,
+                    &Response::Action(if mcp { "mcp:decline" } else { "decision:1" }.into())
+                ),
                 Delivery::Confirmed
             );
             observe(&runtime, &mut s, |s| {

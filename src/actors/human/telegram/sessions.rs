@@ -472,6 +472,7 @@ impl Browser {
 }
 fn app_symbol(client: Client) -> &'static str {
     match client {
+        Client::Monitor => "✈️",
         Client::VSCode => "💻",
         Client::Terminal => "⌨️",
         Client::Desktop { name: "Codex", .. } => "🤖",
@@ -481,6 +482,7 @@ fn app_symbol(client: Client) -> &'static str {
 }
 fn client_order(client: Client) -> u8 {
     match client {
+        Client::Monitor => 0,
         Client::VSCode => 0,
         Client::Terminal => 1,
         Client::Desktop { .. } => 2,
@@ -569,6 +571,8 @@ mod tests {
         history.generation = generation;
         history.cursor = Some("image-page".into());
         history.messages.push(crate::domain::history::Message {
+            question_replies: vec![],
+            role: crate::domain::session_activity::MessageRole::Agent,
             cursor: "image-page".into(),
             text: "[Image]".into(),
             images: crate::agents::codex::images::output_images(
@@ -746,6 +750,8 @@ mod tests {
         assert_eq!(key, monitor::HistoryKey::telegram("codex:1".into()));
         assert!(cursor.is_none());
         let previous = crate::domain::history::Message {
+            question_replies: vec![],
+            role: crate::domain::session_activity::MessageRole::Agent,
             images: vec![],
             cursor: "older".into(),
             text: "Previous agent message".into(),

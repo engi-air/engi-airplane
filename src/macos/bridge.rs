@@ -3,6 +3,10 @@ pub use crate::actors::human::window::{Event, Sender};
 use crate::actors::monitor;
 pub enum PlatformCommand {
     Open(String),
+    ActivateApplication {
+        client: crate::domain::session::Client,
+        target: Option<String>,
+    },
     Setup(bool),
     Login(bool),
     Animation(bool),
@@ -28,6 +32,9 @@ impl Platform {
     }
     pub fn apply(&mut self, command: PlatformCommand) {
         match command {
+            PlatformCommand::ActivateApplication { client, target } => {
+                super::native::activate_application(client, target.as_deref());
+            }
             PlatformCommand::Open(target) => {
                 super::native::open_target(&target);
             }

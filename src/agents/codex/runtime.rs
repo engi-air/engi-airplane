@@ -304,6 +304,19 @@ impl Runtime {
         result
     }
 }
+fn active_turn(state: &Value) -> Option<&str> {
+    if activity(&state["threadRuntimeStatus"]) != Some(Activity::Working)
+        || state["requests"].as_array().is_none_or(|r| !r.is_empty())
+    {
+        return None;
+    }
+    state["turns"]
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|turn| turn["status"] == "inProgress")?["turnId"]
+        .as_str()
+}
 pub(super) fn activity(status: &Value) -> Option<Activity> {
     match status["type"].as_str()? {
         "idle" => Some(Activity::Idle),
@@ -414,8 +427,53 @@ impl Runtime {
             });
         valid && self.allow(&approval.id)
     }
+    /// Stop only the observed active turn through its existing owner. Never resume,
+    /// steal ownership, retry an uncertain delivery, or stop a later turn.
+    pub fn interrupt(&self, session: &str) -> Result<()> {
+        let live = self
+            .observed
+            .borrow()
+            .get(session)
+            .cloned()
+            .context("No live connection to this session.")?;
+        let turn = active_turn(&live.state)
+            .context("No active turn to interrupt.")?
+            .to_owned();
+        let mut connection = Connection::connect(&self.socket)?;
+        let owner = connection.owner(session)?;
+        anyhow::ensure!(
+            owner == live.owner,
+            "Session owner changed. Stop was not sent."
+        );
+        let result = connection.request(
+            "thread-follower-interrupt-turn",
+            json!({"conversationId":session,"mode":"user-stop","expectedTurnId":turn}),
+            4,
+            Some(&owner),
+        )?;
+        anyhow::ensure!(
+            result["resultType"] == "success"
+                && result["result"]["ok"] == true
+                && result["result"]["interruptedTurnId"] == turn,
+            "Could not confirm interruption. Check the agent before trying again."
+        );
+        if let Some(error) = result["result"]["goalPauseError"].as_str() {
+            anyhow::bail!("Turn interrupted, but goal pause failed: {error}");
+        }
+        Ok(())
+    }
     /// Send only to the already running owner; never resume a second agent.
+    #[cfg(test)]
     pub fn send_message(&self, session: &str, text: &str) -> Result<()> {
+        self.send_message_with_images(session, text, &[])
+    }
+    pub fn send_message_with_images(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+    ) -> Result<()> {
+        crate::domain::message_input::validate(text, images)?;
         let mut attempted = false;
         let result = (|| -> Result<bool> {
             let mut connection = Connection::connect(&self.socket)?;
@@ -443,6 +501,13 @@ impl Runtime {
                 let (method, version, params) =
                     async_questions::reply_envelope(state, text, &client_id)
                         .context("This session is not accepting messages right now.")?;
+                let mut params = params;
+                let input = crate::domain::message_input::parts(text, images);
+                if method == "thread-follower-start-turn" {
+                    params["turnStart"]["request"]["input"] = input;
+                } else {
+                    params["input"] = input;
+                }
                 attempted = true;
                 let result = connection.request(method, params, version, Some(&owner))?;
                 return Ok(admission(&result, false, &mut attempted));
@@ -1203,8 +1268,99 @@ fn apply_patch(value: &mut Value, path: &[Value], op: &str, replacement: &Value)
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn interrupt_targets_only_the_observed_owner_and_turn() {
+        use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+        fn read(socket: &mut UnixStream) -> Value {
+            let mut size = [0; 4];
+            socket.read_exact(&mut size).unwrap();
+            let mut data = vec![0; u32::from_le_bytes(size) as usize];
+            socket.read_exact(&mut data).unwrap();
+            serde_json::from_slice(&data).unwrap()
+        }
+        fn write(socket: &mut UnixStream, value: Value) {
+            let data = serde_json::to_vec(&value).unwrap();
+            socket
+                .write_all(&(data.len() as u32).to_le_bytes())
+                .unwrap();
+            socket.write_all(&data).unwrap();
+        }
+        for owner in ["owner", "replacement"] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("ipc.sock");
+            let listener = UnixListener::bind(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            let server = thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let init = read(&mut socket);
+                assert_eq!(init["method"], "initialize");
+                write(
+                    &mut socket,
+                    json!({"type":"response","requestId":init["requestId"],"resultType":"success","result":{"clientId":"monitor"}}),
+                );
+                let discovery = read(&mut socket);
+                assert_eq!(discovery["method"], "thread-owner-discovery");
+                write(
+                    &mut socket,
+                    json!({"type":"response","requestId":discovery["requestId"],"resultType":"success","handledByClientId":owner}),
+                );
+                if owner == "owner" {
+                    let stop = read(&mut socket);
+                    assert_eq!(stop["method"], "thread-follower-interrupt-turn");
+                    assert_eq!(stop["version"], 4);
+                    assert_eq!(stop["targetClientId"], "owner");
+                    assert_eq!(
+                        stop["params"],
+                        json!({"conversationId":"chat","mode":"user-stop","expectedTurnId":"active"})
+                    );
+                    write(
+                        &mut socket,
+                        json!({"type":"response","requestId":stop["requestId"],"resultType":"success","result":{"ok":true,"interruptedTurnId":"active"}}),
+                    );
+                }
+                // The client closes without resuming, starting, or stopping another turn.
+                let mut byte = [0];
+                assert_eq!(socket.read(&mut byte).unwrap(), 0);
+            });
+            let (wanted, _) = tokio::sync::watch::channel(HashSet::new());
+            let state = async_questions::project(
+                &json!({"id":"chat","requests":[],"threadRuntimeStatus":{"type":"active"},"turns":[{"turnId":"old","status":"completed"},{"turnId":"active","status":"inProgress"}]}),
+            );
+            let (_published, observed) = tokio::sync::watch::channel(Arc::new(HashMap::from([(
+                "chat".into(),
+                Live {
+                    owner: "owner".into(),
+                    revision: 1,
+                    state: Arc::new(state),
+                },
+            )])));
+            let runtime = Runtime {
+                socket: path,
+                wanted,
+                observed,
+                state: RefCell::new(State::default()),
+                epoch: 0,
+            };
+            assert_eq!(runtime.interrupt("chat").is_ok(), owner == "owner");
+            server.join().unwrap();
+        }
+        let mut state = json!({"requests":[],"threadRuntimeStatus":{"type":"active"},"turns":[{"turnId":"done","status":"completed"}]});
+        assert_eq!(active_turn(&state), None);
+        state["turns"][0]["status"] = json!("inProgress");
+        assert_eq!(active_turn(&state), Some("done"));
+        state["requests"] = json!([{"id":1}]);
+        assert_eq!(active_turn(&state), None);
+        state["requests"] = json!([]);
+        state["threadRuntimeStatus"] = json!({"type":"idle"});
+        assert_eq!(active_turn(&state), None);
+    }
     #[test]
     fn chat_messages_target_the_existing_owner_and_never_retry_uncertain_delivery() {
+        const IMAGE: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jf0kAAAAASUVORK5CYII=";
         use std::os::unix::{fs::PermissionsExt, net::UnixListener};
         fn read(stream: &mut UnixStream) -> Value {
             let mut size = [0u8; 4];
@@ -1288,6 +1444,16 @@ mod tests {
                         request["params"]["clientUserMessageId"]
                     );
                 }
+                let input = if status == "idle" {
+                    &request["params"]["turnStart"]["request"]["input"]
+                } else {
+                    &request["params"]["input"]
+                };
+                if version == 13 {
+                    assert_eq!(input[1], json!({"type":"image","url":IMAGE}));
+                } else {
+                    assert_eq!(input.as_array().unwrap().len(), 1);
+                }
                 if outcome != "disconnect" {
                     write(
                         &mut socket,
@@ -1304,7 +1470,11 @@ mod tests {
                 state: RefCell::new(State::default()),
                 epoch: 0,
             };
-            let result = runtime.send_message("chat", "Hello from Telegram");
+            let result = if version == 13 {
+                runtime.send_message_with_images("chat", "Hello from Telegram", &[IMAGE.into()])
+            } else {
+                runtime.send_message("chat", "Hello from Telegram")
+            };
             server.join().unwrap();
             match outcome {
                 "success" => assert!(result.is_ok(), "{result:?}"),
@@ -1428,6 +1598,7 @@ mod tests {
             activities: waiting.activities,
         };
         session.upsert_activity(SessionActivity::Message(SessionMessage {
+            question_replies: vec![],
             id: "rollout:before".into(),
             started_at: millis(2000),
             updated_at: millis(2000),

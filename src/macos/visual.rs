@@ -614,8 +614,6 @@ define_class!(
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum DecisionGlyph {
-    Check,
-    Cross,
     Up,
 }
 #[derive(Debug)]
@@ -641,9 +639,7 @@ define_class!(
             self.ivars().label.textColor().unwrap_or_else(primary_text_color).setStroke();
             let path=NSBezierPath::bezierPath();
             match self.ivars().glyph {
-                DecisionGlyph::Check=>{path.moveToPoint(NSPoint::new(20.0,18.0));path.lineToPoint(NSPoint::new(9.0,7.0));path.lineToPoint(NSPoint::new(4.0,12.0));},
                 DecisionGlyph::Up=>{path.moveToPoint(NSPoint::new(12.0,5.0));path.lineToPoint(NSPoint::new(12.0,19.0));path.moveToPoint(NSPoint::new(6.0,13.0));path.lineToPoint(NSPoint::new(12.0,19.0));path.lineToPoint(NSPoint::new(18.0,13.0));},
-                DecisionGlyph::Cross=>{path.moveToPoint(NSPoint::new(18.0,18.0));path.lineToPoint(NSPoint::new(6.0,6.0));path.moveToPoint(NSPoint::new(6.0,18.0));path.lineToPoint(NSPoint::new(18.0,6.0));},
             }
             path.setLineWidth(1.8);path.setLineCapStyle(NSLineCapStyle::Round);path.setLineJoinStyle(NSLineJoinStyle::Round);path.stroke();
             NSGraphicsContext::restoreGraphicsState_class();

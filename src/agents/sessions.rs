@@ -24,8 +24,38 @@ pub trait SessionProvider: Send {
     ) -> Result<Option<crate::agents::history::Message>> {
         Ok(None)
     }
+    fn previous_conversation_message(
+        &self,
+        session: &Session,
+        before: Option<&str>,
+        _anchor: Option<&crate::domain::history::Anchor>,
+    ) -> Result<Option<crate::agents::history::Message>> {
+        self.previous_message(session, before)
+    }
+    fn conversation_page(
+        &self, session: &Session, before: Option<&str>, count: usize, stop_at: Option<&str>,
+    ) -> crate::domain::history::Page {
+        crate::agents::history::conversation_page(before.map(str::to_owned), count, stop_at, |cursor| {
+            self.previous_conversation_message(session, cursor, None)
+        })
+    }
+    fn interrupt(&self, _session: &Session) -> Result<()> {
+        anyhow::bail!("This agent integration does not support interruption.")
+    }
     fn send_message(&self, _session: &Session, _text: &str) -> Result<()> {
         anyhow::bail!("This agent integration does not support sending messages yet.")
+    }
+    fn send_message_with_images(
+        &self,
+        session: &Session,
+        text: &str,
+        images: &[String],
+    ) -> Result<()> {
+        anyhow::ensure!(
+            images.is_empty(),
+            "This agent does not support image attachments"
+        );
+        self.send_message(session, text)
     }
     fn open_target(&self, session: &Session) -> String;
     fn allow(&self, session: &Session) -> bool;

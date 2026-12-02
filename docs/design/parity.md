@@ -157,3 +157,40 @@ The H column uses the `src/web` component through a mock host. M remains AppKit 
 HTML, AppKit, GTK and human-channel consumers now project latest output/current action/oldest pending request from typed session activities. The prototype owns synthetic activity fixtures; native sources use provider identities and UTC times. AppKit rendering and shared behavior have automated macOS checks. GTK field migration is source-verified here; Linux compilation/desktop interaction requires separate verification. See [content state](state-models.md#state-content-timeline) and [adapter/retention contract](../session-activities.md).
 
 Web access revision: M adds a fifth settings pane with server switch, address selection and single-use pairing QR; G supports the same server through CLI but has no management pane. H preview now has five mock settings panes, including Web enable/disable, remote connection, inline addresses and a renewing QR countdown; the production HTTP host uses real snapshots and hides mock settings. See [Web access](../web-access.md) for tested transport behavior and remaining physical-device/GNOME checks.
+
+<a id="parity-session-chat"></a>
+## Dedicated session chat revision (2026-11-22)
+
+These rows supersede baseline title-disclosure and send-to-history entries for H
+and the current SwiftUI macOS frontend. Legacy AppKit and GNOME are unchanged.
+See [session chat contract](components/sessions.md#ses-focused-web-view).
+
+| ID | Behavior | H / live web | M (SwiftUI) | G | Class / evidence |
+|---|---|---|---|---|---|
+| PC-01 | Combined title/robot | Toggle inline preview; trailing chat icon opens chat | Toggle inline preview; trailing chat icon opens chat | Existing inline/native action | C H/M; M G; `openSession` / `enterChat` |
+| PC-02 | Chat chrome | Fixed compact header, global counts, composer; no quota | Same structure, native text fields and hover styles | No dedicated screen | C/P H/M; M G |
+| PC-03 | History paging | Five on entry/upward scroll, initial bottom, anchored prepends | Five, native scroll-height compensation | Explicit history controls | C H/M; M G |
+| PC-04 | Latest control in chat | Floating down arrow above composer; scroll only | Same action/location | No dedicated screen | C H/M; M G |
+| PC-05 | Return | Back/title/Escape; restore list reading mode | Same, restore expansion/query/draft | No dedicated screen | C H/M; M G |
+| PC-06 | List send | Preserve latest/history mode | Preserve latest/history mode | Existing platform behavior, unverified in this revision | C H/M; unknown G |
+| PC-07 | Keyboard viewport | VisualViewport resize/pan tracks on-screen keyboard | Native desktop window/editor lifecycle | Native platform lifecycle | P |
+| PC-08 | History failure | Explicit retry, no automatic retry loop, pending-page guard | Same guard and retry, 15s timeout | Unverified | C H/M; unknown G |
+
+Native regression sources: `Bridge/SessionChatVerification.swift`,
+`SessionControlVerification.swift`, and the production-actor SwiftUI fixture.
+
+<a id="parity-auto-allow"></a>
+## Automatic approvals revision (2026-11-23)
+
+| Behavior | HTML prototype/live web | macOS SwiftUI | GNOME | Evidence |
+|---|---|---|---|---|
+| Per-request Auto allow checkbox | Implemented; prototype simulates consent | Implemented | No control | [AA-01](components/requests.md#req-auto-allow) |
+| Header gear/rule removal | Implemented | Implemented | No panel | `AutoAllowSettings`, shared chat settings |
+| Session question matching | Live actor; preview simulation | Same actor | Shared engine can act on saved rules | `monitor/auto_allow.rs` |
+| Confirmed auto-response history | Shared activity projection | Shared activity projection | Shared activity data | `PendingInputs::automatic` and delivery handling |
+
+
+| ID | Behavior | HTML prototype / live web | macOS SwiftUI | GNOME GTK | Class / evidence |
+|---|---|---|---|---|---|
+| PA-PR-01 | Metadata order | Directory/model/branch | Same | Same, separate rows | C/P, [SE-PR](components/sessions.md#sessions-pr) |
+| PA-PR-02 | Cached PR title, independent review/comments/local indicators, refresh | Simulated in prototype; monitor data in live web | Monitor data, SF Symbols | Not rendered | M/P, [SE-PR](components/sessions.md#sessions-pr) |

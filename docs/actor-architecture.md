@@ -1,3 +1,5 @@
+> Current transport: monitor-owned revisioned diffs with explicit checkpoints; see [State replication](state-replication.md). The default macOS content renderer is [WKWebView](macos-webkit.md), connected through the existing window human actor.
+
 > Implemented content-schema update: sessions now use a bounded `SessionActivity` timeline with independent connection capabilities. See [Session activity model](session-activities.md) for the exact current structures, source identities and retention rules. The conceptual `AgentSession` / `HumanInteraction` schema below describes the earlier actor design; its `last_message` / `human_interaction` fields are not the current Rust `Session` storage schema.
 
 # AI Agent Monitor actor architecture
@@ -472,3 +474,35 @@ The refactor is complete when application code has no global variables, applicat
 - Initially, one Agent Adapter per agent type; no mandatory per-session actor or additional actor framework.
 
 Implementation checks: 156 unit tests and 4 integration tests, Clippy with `-D warnings`, and a structural check for the absence of global variables. Native interface behavior is additionally checked manually.
+
+
+### Newer Codex VS Code transport
+
+The `codex-proxy` CLI process is a transport adapter, not a monitor actor or a
+permission hook. It preserves VS Code's stdio JSON-RPC connection while connecting
+each window to one native Unix-WebSocket app-server. It serializes startup but
+does not terminate that shared server when a window or the monitor closes.
+Configuration is explicit through `configure-codex-vscode`; discovery does not
+launch servers or rewrite editor settings. The Codex agent actor owns an additional
+app-server observer for this endpoint, alongside the terminal observer and legacy
+client IPC adapter. Its pending tickets, response confirmation and reconnect
+generations use the same guarded delivery path as terminal Codex. Window membership
+also accepts successful subscribed resume/unsubscribe events from newer extension
+logs. See [setup and compatibility](codex-vscode-connection.md).
+
+### Repository inventory
+
+The monitor owns a second, catalog-scoped background checker alongside the existing
+per-live-session PR checker. Its retained future serializes filesystem/SQLite/
+GitHub workers and atomic cache writes. It publishes inventory into monitor state;
+the pure domain candidate projection combines that inventory with currently open
+sessions. Consumers render `repositoryEntries`, not synthetic live sessions. No
+new launch/resume commands are introduced. Details and source references:
+[Repository inventory](repository-inventory.md).
+
+
+Explicit repository mutations use a separate monitor-owned `repository_actions`
+executor. One-use plans remain private to that executor; frontends send candidate
+IDs and typed confirmation choices. Blocking Git/fingerprint work runs off the
+monitor/UI threads, and operation outcomes invalidate the local inventory generation.
+See [Worktree operations](worktree-operations.md).

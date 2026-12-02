@@ -36,6 +36,48 @@ use std::{
     time::Instant,
 };
 
+// Recording is opt-in: create this file in the private state directory before
+// opening the menu. Removing it disables recording; no session data is logged.
+#[derive(Clone)]
+struct MenuStartupTrace {
+    started: Instant,
+    path: std::path::PathBuf,
+    run: u64,
+}
+
+impl MenuStartupTrace {
+    fn start() -> Option<Self> {
+        let path = core::state_home().join("menu-startup-profile.jsonl");
+        if !path.is_file() {
+            return None;
+        }
+        Some(Self {
+            started: Instant::now(),
+            path,
+            run: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+        })
+    }
+
+    fn mark(&self, stage: &str) {
+        use std::io::Write;
+        let record = serde_json::json!({
+            "run": self.run,
+            "stage": stage,
+            "elapsed_ms": self.started.elapsed().as_secs_f64() * 1000.0,
+        });
+        if let Ok(mut file) = OpenOptions::new()
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&self.path)
+        {
+            let _ = writeln!(file, "{record}");
+        }
+    }
+}
+
 const MENU_WIDTH: f64 = 460.0;
 
 const SESSION_HEADER_HEIGHT: f64 = session_layout::ROW_HEIGHT;
@@ -52,6 +94,7 @@ const ICON_BUTTON_SIZE: f64 = 28.0;
 struct RowStatus {
     submissions: HashMap<String, crate::actors::monitor::Submission>,
     messages: HashMap<String, crate::actors::monitor::MessageSend>,
+    interrupts: HashMap<String, crate::actors::monitor::MessageStatus>,
     finished: HashSet<String>,
 }
 
@@ -163,13 +206,54 @@ fn request_controls(session: &Session) -> Vec<RequestControl> {
     controls
 }
 
+fn set_preview_corners(view: &NSView, radius: f64) {
+    // SAFETY: NSView owns its optional CALayer; these public CALayer setters take
+    // CGFloat and BOOL. Keep this small bridge independent of Quartz bindings.
+    unsafe {
+        let layer: Option<Retained<AnyObject>> = msg_send![view, layer];
+        if let Some(layer) = layer {
+            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            let _: () = msg_send![&*layer, setMasksToBounds: true];
+        }
+    }
+}
+
+define_class!(
+    // SAFETY: A nonactivating utility panel can accept keyboard editing after a click.
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    struct ApplicationPreviewPanel;
+    unsafe impl NSObjectProtocol for ApplicationPreviewPanel {}
+    impl ApplicationPreviewPanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key(&self) -> bool { true }
+    }
+);
+
+struct ActivationReopen {
+    client: Client,
+    target: Option<String>,
+    receipt: Option<std::sync::mpsc::Receiver<Option<String>>>,
+    expected: Option<String>,
+    deadline: Instant,
+}
+
 #[derive(Default)]
 pub struct State {
+    #[cfg(test)]
+    navigation_probe: RefCell<Option<Vec<(String, bool)>>>,
     // The resident owns only the status item and services. Each menu opening
     // gets a separate controller, retained while detached and disposed on close.
     popup: RefCell<Option<Retained<MenuController>>>,
+    menu_startup_trace: RefCell<Option<MenuStartupTrace>>,
     popup_owner: OnceCell<objc2::rc::Weak<MenuController>>,
     detach_pending: Cell<bool>,
+    application_preview: Cell<bool>,
+    activation_reopen: RefCell<Option<ActivationReopen>>,
+    #[cfg(test)]
+    activation_probe_ready: Cell<bool>,
+    application_preview_frame: Cell<Option<NSRect>>,
+    preview_activation: RefCell<Option<(Client, Option<String>)>>,
     reattaching: Cell<bool>,
     resume_editors_on_attach: Cell<bool>,
     detached_window: RefCell<Option<Retained<NSWindow>>>,
@@ -293,6 +377,11 @@ pub struct State {
     composer_drafts: RefCell<HashMap<String, super::session_composer::Draft>>,
     question_drafts: RefCell<HashMap<String, inline_questions::Draft>>,
     work_glows: RefCell<Vec<Retained<super::work_caption::WorkGlow>>>,
+    stop_buttons: RefCell<Vec<Retained<super::stop_button::StopButton>>>,
+    swiftui: RefCell<Option<super::swiftui::Frontend>>,
+    swiftui_presentation: RefCell<Vec<u8>>,
+    swiftui_focus: RefCell<Option<String>>,
+    runtime: OnceCell<tokio::runtime::Handle>,
     expanded_contexts: RefCell<HashSet<String>>,
     responding: RefCell<HashSet<String>>,
     message_history: RefCell<HashMap<String, MessageHistory>>,
@@ -426,8 +515,34 @@ define_class!(
         #[unsafe(method(menuWillOpen:))]
         fn will_open(&self, _menu: &NSMenu) {
             if self.ivars().root.get().is_none() {
+                if super::swiftui::using_webkit() {
+                    *self.ivars().menu_startup_trace.borrow_mut() = MenuStartupTrace::start();
+                    self.trace_menu_startup("menu_will_open");
+                    _menu.cancelTracking();
+                    let existing = self.ivars().popup.borrow().clone();
+                    if let Some(popup) = existing {
+                        if popup.ivars().application_preview.get() {
+                            popup.dismiss_menu();
+                            return;
+                        }
+                        if popup.is_unpinned() {
+                            // Activate after native menu tracking has fully ended.
+                            unsafe { self.performSelector_withObject_afterDelay(sel!(showDetached:), None, 0.0); }
+                            return;
+                        }
+                    }
+                    unsafe { self.performSelector_withObject_afterDelay(sel!(showWebKitPinned:), None, 0.0); }
+                    return;
+                }
                 let existing = self.ivars().popup.borrow().clone();
                 if let Some(popup) = existing {
+                    // An explicit user open wins over any delayed automatic reopen.
+                    self.ivars().activation_reopen.borrow_mut().take();
+                    if popup.ivars().application_preview.get() {
+                        _menu.cancelTracking();
+                        popup.close_menu(sel!(closeMenu:), None);
+                        return;
+                    }
                     if popup.is_detached() {
                         _menu.cancelTracking();
                         // Leave native menu tracking before activating the window.
@@ -465,9 +580,25 @@ define_class!(
         #[unsafe(method(menuDidClose:))]
         fn did_close(&self, _menu: &NSMenu) {
             self.ivars().menu_open.set(false);
+            if super::swiftui::using_webkit() && self.ivars().root.get().is_none() {
+                // The status menu only schedules the ordinary pinned panel.
+                // Its empty tracking cycle must not dispose that panel.
+                self.install_shortcut();
+                return;
+            }
             if self.ivars().root.get().is_none() {
                 let popup = self.ivars().popup.borrow().clone();
                 if let Some(popup) = popup {
+                    if self.ivars().activation_reopen.borrow().is_some() {
+                        popup.pause_for_application_reopen();
+                        unsafe { self.performSelector_withObject_afterDelay(sel!(activateAndReopenMenu:), None, 0.0); }
+                        return;
+                    }
+                    if popup.ivars().preview_activation.borrow().is_some() {
+                        popup.host_application_preview();
+                        self.install_shortcut();
+                        return;
+                    }
                     if popup.ivars().detach_pending.replace(false) {
                         popup.detach_window();
                         self.install_shortcut();
@@ -521,7 +652,9 @@ define_class!(
     impl MenuController {
         #[unsafe(method(togglePin:))]
         fn toggle_pin(&self, _sender: Option<&AnyObject>) {
-            if self.is_detached() {
+            if self.ivars().application_preview.get() {
+                self.promote_application_preview();
+            } else if self.is_detached() {
                 self.reattach_window();
             } else {
                 self.ivars().detach_pending.set(true);
@@ -537,8 +670,28 @@ define_class!(
         }
         #[unsafe(method(showPinned:))]
         fn show_pinned(&self, _sender: Option<&AnyObject>) { self.show(); }
+        #[unsafe(method(showWebKitPinned:))]
+        fn show_webkit_pinned(&self, _sender: Option<&AnyObject>) { self.open_webkit_pinned(); }
+        #[unsafe(method(toggleWebKitMenu:))]
+        fn toggle_webkit_menu(&self, _sender: Option<&AnyObject>) {
+            self.open_webkit_pinned();
+        }
+        #[unsafe(method(activateAndReopenMenu:))]
+        fn activate_and_reopen_menu(&self, _sender: Option<&AnyObject>) { self.begin_application_reopen(); }
+        #[unsafe(method(checkReopenActivation:))]
+        fn check_reopen_activation(&self, _sender: Option<&AnyObject>) { self.poll_application_reopen(); }
+        #[unsafe(method(openDeferredTarget:))]
+        fn open_deferred_target(&self, target: &NSString) {
+            #[cfg(test)]
+            if let Some(probe) = self.ivars().navigation_probe.borrow_mut().as_mut() {
+                probe.push((target.to_string(), self.ivars().menu_open.get()));
+                return;
+            }
+            native::open_target(&target.to_string());
+        }
         #[unsafe(method(toggleMenuFromHotkey:))]
         fn toggle_menu_from_hotkey(&self, _timer: &NSTimer) {
+            if self.close_application_preview() { return; }
             if self.ivars().menu_open.get() { self.dismiss_menu(); } else { self.show(); }
         }
 
@@ -561,7 +714,10 @@ define_class!(
         #[unsafe(method(closeMenu:))]
         fn close_menu(&self, _sender: Option<&AnyObject>) {
             let window = self.ivars().detached_window.borrow().clone();
-            if let Some(window) = window { window.performClose(None); } else { self.dismiss_menu(); }
+            if let Some(window) = window {
+                if self.ivars().application_preview.get() { window.close(); }
+                else { window.performClose(None); }
+            } else { self.dismiss_menu(); }
         }
         #[unsafe(method(animateStatus:))]
         fn animate_status(&self, _timer: &NSTimer) {
@@ -689,6 +845,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(interruptSession:))]
+        fn interrupt_session(&self, sender: &NSButton) {
+            if let Some(key) = sender.identifier() {
+                let _ = self.monitor().send(crate::actors::monitor::Command::Interrupt { session: key.to_string() });
+            }
+        }
+
         #[unsafe(method(respondToRequest:))]
         fn respond_to_request(&self, sender: Option<&NSButton>) {
             let Some(id) = sender.and_then(|button| button.identifier()).map(|id| id.to_string()) else { return; };
@@ -808,7 +971,7 @@ define_class!(
         #[unsafe(method(copyBotValue:))]
         fn copy_bot_value(&self, sender: &NSButton) {
             let text = if sender.tag() == 0 {
-                NSString::from_str("AI Agent Monitor")
+                NSString::from_str("Engi Airplane")
             } else if let Some(field) = self.ivars().telegram_username.get() {
                 field.stringValue()
             } else { return; };
@@ -1047,6 +1210,7 @@ fn resize_edge(point: NSPoint, bounds: NSRect) -> Option<bool> {
 struct PanelState {
     owner: OnceCell<objc2::rc::Weak<MenuController>>,
     resize_drag: Cell<Option<(f64, NSRect, bool, f64)>>,
+    startup_painted: Cell<bool>,
 }
 
 impl std::fmt::Debug for PanelState {
@@ -1096,6 +1260,12 @@ define_class!(
             // Keep the native menu material underneath, but attenuate wallpaper
             // and window contrast with an appearance-aware translucent surface.
             draw_menu_tint(self.bounds());
+            if self.window().is_some_and(|window| window.isVisible())
+                && !self.ivars().startup_painted.replace(true)
+                && let Some(controller) = self.ivars().owner.get().and_then(|owner| owner.load())
+            {
+                controller.trace_menu_startup("native_first_draw");
+            }
         }
 
         #[unsafe(method(viewDidMoveToWindow))]
@@ -1512,14 +1682,6 @@ fn status_counter_positions(widths: [Option<f64>; 3]) -> ([f64; 3], f64) {
     (positions, end - 26.0)
 }
 
-fn request_glyph(control: &RequestControl) -> Option<visual::DecisionGlyph> {
-    match control.label.as_str() {
-        "Allow once" | "Allow" => Some(visual::DecisionGlyph::Check),
-        "Deny" => Some(visual::DecisionGlyph::Cross),
-        _ => None,
-    }
-}
-
 fn command_action(control: &RequestControl) -> bool {
     control.detail.trim().is_empty()
         && matches!(control.label.as_str(), "Allow once" | "Allow")
@@ -1673,11 +1835,18 @@ fn center_label(label: &NSTextField, center_y: f64) {
 }
 
 impl MenuController {
+    fn trace_menu_startup(&self, stage: &str) {
+        if let Some(trace) = self.ivars().menu_startup_trace.borrow().as_ref() {
+            trace.mark(stage);
+        }
+    }
+
     fn create_popup(&self, menu: &NSMenu) -> Retained<Self> {
         let allocated = Self::alloc(self.mtm()).set_ivars(State::default());
         // SAFETY: Same initializer as the resident, with independent UI storage.
         let popup: Retained<Self> = unsafe { msg_send![super(allocated), init] };
         let state = popup.ivars();
+        *state.menu_startup_trace.borrow_mut() = self.ivars().menu_startup_trace.borrow().clone();
         state.popup_owner.set(objc2::rc::Weak::new(self)).ok();
         state.detached_frame.set(self.ivars().detached_frame.get());
         state.monitor.set(self.monitor().clone()).ok();
@@ -1708,6 +1877,12 @@ impl MenuController {
         state
             .history_generation
             .set(self.ivars().history_generation.get());
+        if let Some(runtime) = self.ivars().runtime.get() {
+            state.runtime.set(runtime.clone()).ok();
+        }
+        *state.swiftui_presentation.borrow_mut() =
+            self.ivars().swiftui_presentation.borrow().clone();
+        *state.swiftui_focus.borrow_mut() = self.ivars().swiftui_focus.borrow_mut().take();
         popup.build_menu();
         popup
     }
@@ -1715,6 +1890,12 @@ impl MenuController {
     fn save_popup_data(&self, popup: &Self) {
         let source = popup.ivars();
         let target = self.ivars();
+        if let Some(frontend) = source.swiftui.borrow().as_ref() {
+            *target.swiftui_presentation.borrow_mut() = frontend.presentation();
+        } else if !source.swiftui_presentation.borrow().is_empty() {
+            *target.swiftui_presentation.borrow_mut() =
+                source.swiftui_presentation.borrow().clone();
+        }
         let mut composers = std::mem::take(&mut *source.composer_drafts.borrow_mut());
         composers.extend(
             source
@@ -1771,7 +1952,7 @@ impl MenuController {
             return;
         }
         self.ivars().popup_width.set(width);
-        if !self.is_detached() {
+        if !self.is_unpinned() {
             self.ivars().pinned_width.set(width);
         }
         if let Some(menu) = self.ivars().menu.get() {
@@ -1808,6 +1989,7 @@ impl MenuController {
     }
 
     pub fn shutdown(&self) {
+        self.ivars().activation_reopen.borrow_mut().take();
         self.remember_detached_frame();
         if let Some(window) = self.ivars().detached_window.borrow_mut().take() {
             window.setDelegate(None);
@@ -1874,8 +2056,40 @@ impl MenuController {
                 break;
             };
             match event {
+                Event::SwiftUI(action) => {
+                    let popup = self.ivars().popup.borrow().clone();
+                    let controller = popup.as_deref().unwrap_or(self);
+                    match action {
+                        crate::actors::human::swiftui::WindowAction::Settings => {
+                            controller.show_settings()
+                        }
+                        crate::actors::human::swiftui::WindowAction::Pin => {
+                            controller.toggle_pin(sel!(togglePin:), None)
+                        }
+                        crate::actors::human::swiftui::WindowAction::Close => {
+                            controller.dismiss_menu()
+                        }
+                        crate::actors::human::swiftui::WindowAction::Resize(height) => {
+                            if !controller.ivars().settings_active.get()
+                                && (controller.ivars().content_height.get() - height).abs() > 1.0
+                            {
+                                controller.resize_content(height);
+                            }
+                        }
+                        crate::actors::human::swiftui::WindowAction::OpenLink(link) => {
+                            if let Some(url) =
+                                objc2_foundation::NSURL::URLWithString(&NSString::from_str(&link))
+                            {
+                                NSWorkspace::sharedWorkspace().openURL(&url);
+                            }
+                        }
+                    }
+                }
                 Event::Stop => crate::macos::native::stop_application(self.mtm()),
                 Event::Toggle => {
+                    if self.close_application_preview() {
+                        continue;
+                    }
                     if self.ivars().menu_open.get() {
                         self.dismiss_menu();
                     } else {
@@ -1887,6 +2101,29 @@ impl MenuController {
                     .forms
                     .borrow_mut()
                     .retain(|form| form.key() != Some(key.clone())),
+                Event::Platform(crate::macos::bridge::PlatformCommand::ActivateApplication {
+                    client,
+                    target,
+                }) => {
+                    let popup = self.ivars().popup.borrow().clone();
+                    if let Some(popup) =
+                        popup.filter(|p| p.ivars().menu_open.get() && !p.is_detached())
+                    {
+                        *self.ivars().activation_reopen.borrow_mut() = Some(ActivationReopen {
+                            client,
+                            target,
+                            receipt: None,
+                            expected: None,
+                            deadline: Instant::now() + std::time::Duration::from_secs(10),
+                        });
+                        popup.dismiss_menu();
+                    } else {
+                        self.activate_application_target(client, target.as_deref());
+                    }
+                }
+                Event::Platform(crate::macos::bridge::PlatformCommand::Open(target)) => {
+                    self.open_target_after_menu(&target);
+                }
                 Event::Platform(command) => self
                     .ivars()
                     .platform
@@ -1899,7 +2136,7 @@ impl MenuController {
                     form,
                     draft,
                 } => {
-                    if form {
+                    if form && !super::swiftui::enabled() {
                         self.dismiss_menu();
                         self.show_form(*session, draft);
                     } else {
@@ -1909,6 +2146,10 @@ impl MenuController {
                         controller.ivars().expanded.borrow_mut().insert(key.clone());
                         *controller.ivars().keyboard_focus.borrow_mut() = Some(key);
                         controller.ivars().filter_dirty.set(true);
+                        *controller.ivars().swiftui_focus.borrow_mut() = Some(session.key());
+                        if let Some(frontend) = controller.ivars().swiftui.borrow().as_ref() {
+                            frontend.configure(&serde_json::json!({"focusSession":session.key()}));
+                        }
                         if controller.ivars().menu_open.get() {
                             controller.hide_settings();
                             controller.filter();
@@ -2112,9 +2353,26 @@ impl MenuController {
         }
     }
 
+    fn close_application_preview(&self) -> bool {
+        let popup = self.ivars().popup.borrow().clone();
+        if let Some(popup) = popup.filter(|p| p.ivars().application_preview.get()) {
+            popup.dismiss_menu();
+            return true;
+        }
+        false
+    }
+
     fn dismiss_menu(&self) {
         // Navigation and answers dismiss transient menus, but must leave the
         // deliberately detached window available beside the agent application.
+        if self.ivars().application_preview.get() {
+            let window = self.ivars().detached_window.borrow().clone();
+            if let Some(window) = window {
+                window.orderOut(None);
+                window.close();
+            }
+            return;
+        }
         if self.is_detached() {
             return;
         }
@@ -2125,10 +2383,29 @@ impl MenuController {
         }
     }
 
+    fn open_target_after_menu(&self, target: &str) {
+        let popup = self.ivars().popup.borrow().clone();
+        popup.as_deref().unwrap_or(self).dismiss_menu();
+        // Opening while NSMenu tracks can leave the destination behind its
+        // tracking window. Default-mode selectors run only after tracking and
+        // menuDidClose (including foreground restoration) have completed.
+        // Queue on the resident: the disposable popup may be destroyed on close.
+        let target = NSString::from_str(target);
+        // SAFETY: This main-thread selector has one retained Objective-C object
+        // argument. Foundation retains the receiver and argument until delivery.
+        unsafe {
+            self.performSelector_withObject_afterDelay(
+                sel!(openDeferredTarget:),
+                Some(&target),
+                0.0,
+            );
+        }
+    }
+
     fn show(&self) {
         let state = self.ivars();
         let popup = state.popup.borrow().clone();
-        if let Some(popup) = popup
+        if let Some(popup) = popup.as_ref()
             && popup.focus_detached()
         {
             return;
@@ -2141,7 +2418,12 @@ impl MenuController {
         if let Some(button) = state.status.get().and_then(|item| item.button(self.mtm()))
             && button.window().is_some()
         {
-            self.acquire_menu_cursor_owner();
+            // A retained popup owns foreground restoration on this reopen path.
+            if let Some(popup) = popup.as_ref() {
+                popup.acquire_menu_cursor_owner();
+            } else {
+                self.acquire_menu_cursor_owner();
+            }
             // SAFETY: AppKit owns the attached status menu's button action.
             unsafe {
                 button.performClick(None);
@@ -2151,6 +2433,10 @@ impl MenuController {
 
     fn is_detached(&self) -> bool {
         self.ivars().detached_window.borrow().is_some()
+    }
+
+    fn is_unpinned(&self) -> bool {
+        self.is_detached() && !self.ivars().application_preview.get()
     }
 
     #[allow(deprecated)]
@@ -2208,8 +2494,11 @@ impl MenuController {
         unsafe {
             window.setReleasedWhenClosed(false);
         }
-        window.setTitle(ns_string!("AI Agent Monitor"));
+        window.setTitle(ns_string!("Engi Airplane"));
         window.setContentMinSize(NSSize::new(MENU_WIDTH, 200.0));
+        // FullSizeContentView changes the frame height. Install the final chrome
+        // before restoring saved geometry, otherwise each unpin shrinks it again.
+        self.install_detached_chrome(&window);
         *state.detached_window.borrow_mut() = Some(window.clone());
         window.setContentView(Some(root));
         if let Some(origin) = origin {
@@ -2226,30 +2515,6 @@ impl MenuController {
             NSAutoresizingMaskOptions::ViewWidthSizable
                 | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
-        if let Some(button) = state.pin_button.get() {
-            button.setHidden(true);
-        }
-        if let Some(background) = state.pin_background.get() {
-            background.setHidden(true);
-        }
-        let accessory = NSTitlebarAccessoryViewController::new(self.mtm());
-        accessory.setLayoutAttribute(NSLayoutAttribute::Left);
-        let pin = NSButton::initWithFrame(NSButton::alloc(self.mtm()), rect(0.0, 0.0, 28.0, 24.0));
-        pin.setBordered(false);
-        pin.setToolTip(Some(ns_string!("Pin to menu bar")));
-        pin.setImage(
-            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                ns_string!("pin.fill"),
-                Some(ns_string!("Pin to menu bar")),
-            )
-            .as_deref(),
-        );
-        unsafe {
-            pin.setTarget(Some(self));
-            pin.setAction(Some(sel!(togglePin:)));
-        }
-        accessory.setView(&pin);
-        window.addTitlebarAccessoryViewController(&accessory);
         window.setDelegate(Some(ProtocolObject::from_ref(self)));
         state.menu_open.set(true);
         if let Some(menu) = state.menu.get() {
@@ -2270,6 +2535,306 @@ impl MenuController {
             self.focus_detached();
         }
         self.start_pointer_tracking();
+    }
+
+    fn install_detached_chrome(&self, window: &NSWindow) {
+        // A pinned preview panel starts transparent. Changing its style mask on
+        // unpin does not reset that background, so restore standard window chrome.
+        window.setOpaque(true);
+        window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+        window.setTitlebarAppearsTransparent(false);
+        let state = self.ivars();
+        if let Some(button) = state.pin_button.get() {
+            button.setHidden(true);
+        }
+        if let Some(background) = state.pin_background.get() {
+            background.setHidden(true);
+        }
+        if super::swiftui::using_webkit() {
+            // Standard macOS controls remain native; the opaque web header fills
+            // the title area and owns its title, version and application buttons.
+            window.setStyleMask(window.styleMask() | NSWindowStyleMask::FullSizeContentView);
+            window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
+            window.setTitlebarAppearsTransparent(true);
+            window.setMovableByWindowBackground(true);
+            return;
+        }
+        let accessory = NSTitlebarAccessoryViewController::new(self.mtm());
+        accessory.setLayoutAttribute(NSLayoutAttribute::Right);
+        let pin = NSButton::initWithFrame(NSButton::alloc(self.mtm()), rect(0.0, 0.0, 28.0, 24.0));
+        pin.setBordered(false);
+        pin.setToolTip(Some(ns_string!("Pin to menu bar")));
+        pin.setImage(
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                ns_string!("pin.fill"),
+                Some(ns_string!("Pin to menu bar")),
+            )
+            .as_deref(),
+        );
+        unsafe {
+            pin.setTarget(Some(self));
+            pin.setAction(Some(sel!(togglePin:)));
+        }
+        accessory.setView(&pin);
+        window.addTitlebarAccessoryViewController(&accessory);
+    }
+
+    fn activate_application_target(&self, client: Client, target: Option<&str>) {
+        #[cfg(test)]
+        if let Some(probe) = self.ivars().navigation_probe.borrow_mut().as_mut() {
+            probe.push((
+                format!("activate:{}", client.label()),
+                self.ivars().menu_open.get(),
+            ));
+            return;
+        }
+        native::activate_application(client, target);
+    }
+
+    fn pause_for_application_reopen(&self) {
+        self.ivars().menu_open.set(false);
+        self.suspend_host_editors();
+        self.stop_pointer_tracking();
+        self.stop_keyboard_tracking();
+        self.restore_menu_application();
+        self.ivars().reattaching.set(true);
+        self.ivars().resume_editors_on_attach.set(true);
+        // Keep the same NSMenuItem, SwiftUI host, chat, history, drafts and scroll views.
+    }
+
+    fn begin_application_reopen(&self) {
+        let Some(mut pending) = self.ivars().activation_reopen.borrow_mut().take() else {
+            return;
+        };
+        #[cfg(test)]
+        if self.ivars().navigation_probe.borrow().is_some() {
+            self.activate_application_target(pending.client, pending.target.as_deref());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let _ = tx.send(Some("fixture-application".into()));
+            pending.receipt = Some(rx);
+        }
+        #[cfg(test)]
+        let probed = self.ivars().navigation_probe.borrow().is_some();
+        #[cfg(not(test))]
+        let probed = false;
+        if !probed {
+            pending.receipt = Some(native::activate_application_observed(
+                pending.client,
+                pending.target.as_deref(),
+            ));
+        }
+        *self.ivars().activation_reopen.borrow_mut() = Some(pending);
+        self.schedule_activation_poll();
+    }
+
+    fn schedule_activation_poll(&self) {
+        // Default run-loop mode: never activate or reopen within menu tracking.
+        unsafe {
+            self.performSelector_withObject_afterDelay(sel!(checkReopenActivation:), None, 0.03);
+        }
+    }
+
+    fn poll_application_reopen(&self) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(mut pending) = self.ivars().activation_reopen.borrow_mut().take() else {
+            return;
+        };
+        let mut failed = false;
+        if pending.expected.is_none()
+            && let Some(receiver) = pending.receipt.as_ref()
+        {
+            match receiver.try_recv() {
+                Ok(Some(path)) => pending.expected = Some(path),
+                Ok(None) | Err(TryRecvError::Disconnected) => failed = true,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        #[cfg(test)]
+        let ready = if self.ivars().navigation_probe.borrow().is_some() {
+            self.ivars().activation_probe_ready.get()
+        } else {
+            pending
+                .expected
+                .as_deref()
+                .is_some_and(Self::application_path_is_frontmost)
+        };
+        #[cfg(not(test))]
+        let ready = pending
+            .expected
+            .as_deref()
+            .is_some_and(Self::application_path_is_frontmost);
+        if !ready && !failed && Instant::now() < pending.deadline {
+            *self.ivars().activation_reopen.borrow_mut() = Some(pending);
+            self.schedule_activation_poll();
+            return;
+        }
+        #[cfg(test)]
+        if let Some(probe) = self.ivars().navigation_probe.borrow_mut().as_mut() {
+            probe.push(("reopen-menu".into(), self.ivars().menu_open.get()));
+            return;
+        }
+        self.show();
+    }
+
+    fn application_path_is_frontmost(path: &str) -> bool {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .and_then(|app| app.bundleURL())
+            .and_then(|url| url.path())
+            .is_some_and(|actual| actual.to_string() == path)
+    }
+
+    #[cfg(test)]
+    fn capture_application_preview_frame(&self) {
+        self.ivars().application_preview_frame.set(
+            self.ivars()
+                .root
+                .get()
+                .and_then(|root| root.window())
+                .map(|window| window.frame()),
+        );
+    }
+
+    fn open_webkit_pinned(&self) {
+        self.trace_menu_startup("deferred_open");
+        let existing = self.ivars().popup.borrow().clone();
+        if let Some(popup) = existing.as_ref() {
+            if popup.ivars().application_preview.get() { popup.dismiss_menu(); return; }
+            if popup.is_unpinned() { popup.focus_detached(); return; }
+        }
+        let Some(menu) = self.ivars().menu.get() else { return; };
+        self.trace_menu_startup("popup_create_start");
+        let popup = existing.unwrap_or_else(|| self.create_popup(menu));
+        self.trace_menu_startup("popup_create_end");
+        *self.ivars().popup.borrow_mut() = Some(popup.clone());
+        let Some(root) = popup.ivars().root.get() else { return; };
+        let Some(button) = self.ivars().status.get().and_then(|item|item.button(self.mtm())) else {return;};
+        let Some(status_window) = button.window() else {return;};
+        let Some(screen) = status_window.screen() else {return;};
+        let anchor = status_window.convertRectToScreen(button.convertRect_toView(button.bounds(),None));
+        let visible = screen.visibleFrame();
+        let mut frame = rect(
+            anchor.origin.x,
+            visible.origin.y + visible.size.height - root.frame().size.height,
+            popup.menu_width(),
+            root.frame().size.height,
+        );
+        frame.origin = menu_work_area_origin(frame,visible);
+        popup.ivars().application_preview_frame.set(Some(frame));
+        popup.trace_menu_startup("before_activation");
+        popup.acquire_menu_cursor_owner();
+        popup.trace_menu_startup("after_activation");
+        popup.host_transient_panel(None);
+        popup.trace_menu_startup("panel_shown");
+        popup.receive_sessions();
+        popup.trace_menu_startup("open_complete");
+    }
+
+    fn host_application_preview(&self) {
+        let activation = self.ivars().preview_activation.borrow_mut().take();
+        if let Some(activation) = activation { self.host_transient_panel(Some(activation)); }
+    }
+
+    fn host_transient_panel(&self, activation: Option<(crate::domain::session::Client, Option<String>)>) {
+        let state = self.ivars();
+        let Some(root) = state.root.get() else {
+            return;
+        };
+        let frame = state
+            .application_preview_frame
+            .take()
+            .or_else(|| root.window().map(|window| window.frame()))
+            .unwrap_or(root.frame());
+        self.suspend_host_editors();
+        for extension in [state.header_extension.get(), state.footer_extension.get()]
+            .into_iter()
+            .flatten()
+        {
+            extension.removeFromSuperview();
+        }
+        if let Some(item) = state.menu_item.get() {
+            item.setView(None);
+        }
+        root.removeFromSuperview();
+        // SAFETY: Public NSPanel designated initializer on this main-thread subclass.
+        let panel: Retained<ApplicationPreviewPanel> = unsafe {
+            msg_send![ApplicationPreviewPanel::alloc(self.mtm()),
+                initWithContentRect: frame,
+                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+                backing: NSBackingStoreType::Buffered,
+                defer: false]
+        };
+        panel.setFloatingPanel(true);
+        panel.setBecomesKeyOnlyIfNeeded(true);
+        panel.setHidesOnDeactivate(false);
+        panel.setLevel(NSFloatingWindowLevel);
+        panel.setOpaque(false);
+        panel.setBackgroundColor(Some(&NSColor::clearColor()));
+        panel.setHasShadow(true);
+        panel.setAcceptsMouseMovedEvents(true);
+        unsafe {
+            panel.setReleasedWhenClosed(false);
+        }
+        let window: Retained<NSWindow> = panel.into_super().into_super();
+        state.application_preview.set(true);
+        *state.detached_window.borrow_mut() = Some(window.clone());
+        root.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        root.setWantsLayer(true);
+        set_preview_corners(root, 14.0);
+        window.setContentView(Some(root));
+        window.setDelegate(Some(ProtocolObject::from_ref(self)));
+        state.menu_open.set(true);
+        if let Some(menu) = state.menu.get() {
+            menu.removeAllItems();
+            add_popup_placeholder(menu, self.mtm());
+        }
+        self.sync_swiftui_host_frame();
+        self.resume_host_editors();
+        if NSApplication::sharedApplication(self.mtm()).activationPolicy()
+            != NSApplicationActivationPolicy::Prohibited
+        {
+            window.orderFrontRegardless();
+        }
+        self.start_pointer_tracking();
+        if let Some(button) = state.status.get().and_then(|s| s.button(self.mtm())) {
+            button.highlight(true);
+        }
+        if let Some((client,target)) = activation {
+            self.activate_application_target(client, target.as_deref());
+        } else {
+            if super::swiftui::using_webkit()
+                && let Some(frontend) = state.swiftui.borrow().as_ref()
+            {
+                window.setInitialFirstResponder(Some(frontend.view()));
+                window.makeFirstResponder(Some(frontend.view()));
+            }
+            window.makeKeyAndOrderFront(None);
+        }
+    }
+
+    fn promote_application_preview(&self) {
+        let state = self.ivars();
+        let Some(panel) = state.detached_window.borrow_mut().take() else {
+            return;
+        };
+        // Do not turn a visible nonactivating NSPanel into a titled window.
+        // Hide and retire its native surface, retaining the same UI in NSWindow.
+        self.suspend_host_editors();
+        panel.setDelegate(None);
+        panel.orderOut(None);
+        panel.setContentView(None);
+        state.application_preview.set(false);
+        if let Some(button) = state.status.get().and_then(|s| s.button(self.mtm())) {
+            button.highlight(false);
+        }
+        if let Some(root) = state.root.get() {
+            set_preview_corners(root, 0.0);
+        }
+        self.detach_window();
+        panel.close();
     }
 
     fn layout_detached(&self) {
@@ -2360,14 +2925,22 @@ impl MenuController {
 
     fn dispose_detached(&self) {
         let state = self.ivars();
+        if state.application_preview.get()
+            && let Some(button) = state.status.get().and_then(|s| s.button(self.mtm()))
+        {
+            button.highlight(false);
+        }
         self.remember_detached_frame();
         let window = state.detached_window.borrow_mut().take();
         if let Some(window) = window {
             window.setDelegate(None);
+            window.orderOut(None);
+            window.setContentView(None);
         }
         self.set_detached_application_policy(false);
         state.menu_open.set(false);
         self.close_panel();
+        if state.application_preview.get() {self.restore_menu_application();}
         if let Some(owner) = state.popup_owner.get().and_then(|o| o.load()) {
             owner.save_popup_data(self);
             *owner.ivars().telegram_auto_open.borrow_mut() =
@@ -2401,6 +2974,9 @@ impl MenuController {
     }
 
     fn remember_detached_frame(&self) {
+        if self.ivars().application_preview.get() {
+            return;
+        }
         let window = self.ivars().detached_window.borrow().clone();
         let Some(window) = window else {
             return;
@@ -2451,7 +3027,7 @@ impl MenuController {
         this.ivars().snapshot_timer.set(timer).ok();
         *this.ivars().applications.borrow_mut() =
             this.monitor().snapshot().preferences.applications.clone();
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("AI Agent Monitor"));
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi Airplane"));
         menu.setAutoenablesItems(false);
         menu.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         add_popup_placeholder(&menu, mtm);
@@ -2479,12 +3055,16 @@ impl MenuController {
 
     fn show_settings(&self) {
         let state = self.ivars();
+        if let Some(frontend) = state.swiftui.borrow().as_ref() {
+            frontend.configure(&serde_json::json!({"settings":true}));
+            return;
+        }
         let shell = state.settings_shell.get_or_init(|| {
             let view =
                 NSView::initWithFrame(NSView::alloc(self.mtm()), rect(0.0, 0.0, 460.0, 244.0));
             let note = self.label(
                 &view,
-                "Open AI Agent Monitor automatically",
+                "Open Engi Airplane automatically",
                 rect(44.0, 190.0, 392.0, 18.0),
                 11.0,
                 0.0,
@@ -2620,7 +3200,7 @@ impl MenuController {
             bot_father.setToolTip(Some(ns_string!("Open Telegram with /newbot ready to send")));
             telegram_view.addSubview(&bot_father);
             self.label(&telegram_view, "2. Choose your bot’s name and username", rect(24.0, 276.0, 412.0, 20.0), 12.0, 0.3, false);
-            for (tag, title, value, y, width) in [(0, "Bot name:", "AI Agent Monitor".to_owned(), 244.0, 254.0), (1, "Bot username:", crate::macos::telegram_setup::username(false), 212.0, 220.0)] {
+            for (tag, title, value, y, width) in [(0, "Bot name:", "Engi Airplane".to_owned(), 244.0, 254.0), (1, "Bot username:", crate::macos::telegram_setup::username(false), 212.0, 220.0)] {
                 let label = self.label(&telegram_view, title, rect(24.0, y + 2.0, 82.0, 20.0), 11.0, 0.0, false);
                 center_label(&label, y + 12.0);
                 let field = NSTextField::textFieldWithString(&NSString::from_str(&value), self.mtm());
@@ -2710,7 +3290,7 @@ impl MenuController {
             connected.addSubview(&change);
             let remove = unsafe { NSButton::buttonWithTitle_target_action(ns_string!("Unlink bot"), Some(self), Some(sel!(removeTelegram:)), self.mtm()) };
             remove.setFrame(rect(152.0, 10.0, 116.0, 28.0));
-            remove.setToolTip(Some(ns_string!("Disconnect and remove this bot from AI Agent Monitor")));
+            remove.setToolTip(Some(ns_string!("Disconnect and remove this bot from Engi Airplane")));
             connected.addSubview(&remove);
             connected.setAutoresizesSubviews(false);
             telegram_root.addSubview(&connected);
@@ -2723,7 +3303,7 @@ impl MenuController {
             let tabs = NSTabViewController::new(self.mtm());
             state.settings_tabs.set(tabs.clone()).expect("settings tabs initialized once");
             tabs.setTabStyle(NSTabViewControllerTabStyle::Unspecified);
-            tabs.setTitle(Some(ns_string!("AI Agent Monitor Settings")));
+            tabs.setTitle(Some(ns_string!("Engi Airplane Settings")));
             for (title, symbol, content) in [
                 ("General", "gearshape", &view),
                 ("Applications", "square.stack.3d.up", &applications_view),
@@ -2781,6 +3361,9 @@ impl MenuController {
             self.ivars().keyboard_focus.borrow_mut().take();
             self.clear_hover();
         }
+        if let Some(frontend) = state.swiftui.borrow().as_ref() {
+            frontend.view().setHidden(true);
+        }
         shell.scroll.setHidden(false);
         self.layout_settings();
         if let Some(window) = shell.scroll.window() {
@@ -2829,6 +3412,10 @@ impl MenuController {
 
     fn hide_settings(&self) {
         let state = self.ivars();
+        if let Some(frontend) = state.swiftui.borrow().as_ref() {
+            frontend.configure(&serde_json::json!({"settings":false}));
+            return;
+        }
         if !state.settings_active.replace(false) {
             return;
         }
@@ -2847,6 +3434,18 @@ impl MenuController {
         }
         if let Some(footer) = state.footer.get() {
             footer.setHidden(false);
+        }
+        if let Some(frontend) = state.swiftui.borrow().as_ref() {
+            frontend.view().setHidden(false);
+            frontend.configure(&serde_json::json!({"clearFocus":true}));
+        }
+        if state.swiftui.borrow().is_some() {
+            if let Some(scroll) = state.scroll.get() {
+                scroll.setHidden(true);
+            }
+            if let Some(footer) = state.footer.get() {
+                footer.setHidden(true);
+            }
         }
         self.render_footer();
         self.filter();
@@ -3211,7 +3810,7 @@ impl MenuController {
         if let Some(note) = state.login_note.get() {
             note.setToolTip(None);
             note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            note.setStringValue(ns_string!("Open AI Agent Monitor automatically"));
+            note.setStringValue(ns_string!("Open Engi Airplane automatically"));
             if status == settings::LoginStatus::RequiresApproval {
                 note.setStringValue(ns_string!("Allow launch at login in macOS settings"));
             } else if status == settings::LoginStatus::Unavailable {
@@ -3266,14 +3865,30 @@ impl MenuController {
         if let Some(button) = item.button(self.mtm()) {
             self.build_status_artwork(&button);
         }
-        // Let AppKit own status-item selection and switching between menu-bar
-        // items. The custom view confines the menu to the work area before draw.
-        item.setMenu(self.ivars().menu.get().map(|menu| &**menu));
+        if super::swiftui::using_webkit() {
+            // The web frontend owns an ordinary panel, not an NSMenu view.
+            // Starting native menu tracking before reparenting the content can
+            // leave its cached menu window visible after the panel closes.
+            self.configure_webkit_status_item(&item);
+        } else {
+            // The native fallback still uses AppKit menu tracking.
+            item.setMenu(self.ivars().menu.get().map(|menu| &**menu));
+        }
         self.ivars()
             .status
             .set(item)
             .expect("status initialized once");
         self.update_badge(self.monitor().snapshot().pending_count());
+    }
+
+    fn configure_webkit_status_item(&self, item: &NSStatusItem) {
+        item.setMenu(None);
+        if let Some(button) = item.button(self.mtm()) {
+            unsafe {
+                button.setTarget(Some(self));
+                button.setAction(Some(sel!(toggleWebKitMenu:)));
+            }
+        }
     }
 
     fn build_status_artwork(&self, button: &NSView) {
@@ -3801,6 +4416,7 @@ impl MenuController {
     }
 
     fn build_menu(&self) {
+        self.trace_menu_startup("shell_build_start");
         let mtm = self.mtm();
         #[cfg(not(test))]
         {
@@ -3841,7 +4457,7 @@ impl MenuController {
         toolbar.addSubview(&hero);
         let title = self.label(
             &toolbar,
-            "AI Agent Monitor",
+            "Engi Airplane",
             rect(61.0, 48.0, 158.0, 25.0),
             18.0,
             0.35,
@@ -3886,7 +4502,7 @@ impl MenuController {
                 "Open project on GitHub",
             ),
             ("gearshape", sel!(settings:), 366.0, "Settings"),
-            ("power", sel!(quit:), 399.0, "Quit AI Agent Monitor"),
+            ("power", sel!(quit:), 399.0, "Quit Engi Airplane"),
         ] {
             let button = self.action_button(
                 &toolbar,
@@ -3996,7 +4612,7 @@ impl MenuController {
             std::mem::take(&mut *self.ivars().buttons.borrow_mut());
         view.setPostsFrameChangedNotifications(true);
         let menu = self.ivars().menu.get().cloned().unwrap_or_else(|| {
-            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("AI Agent Monitor"));
+            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi Airplane"));
             menu.setDelegate(Some(ProtocolObject::from_ref(self)));
             menu
         });
@@ -4058,9 +4674,58 @@ impl MenuController {
             .caption
             .set(caption)
             .expect("caption initialized once");
+        self.trace_menu_startup("native_shell_built");
+        if super::swiftui::enabled()
+            && let Some(runtime) = self.ivars().runtime.get()
+        {
+            self.trace_menu_startup("frontend_create_start");
+            match super::swiftui::Frontend::embedded(
+                mtm,
+                runtime,
+                self.monitor().clone(),
+                self.ivars().ui_sender.get().unwrap().clone(),
+            ) {
+                Ok(frontend) => {
+                    self.trace_menu_startup("frontend_created");
+                    let root = self.ivars().root.get().unwrap();
+                    frontend.view().setFrame(root.bounds());
+                    frontend.view().setAutoresizingMask(
+                        NSAutoresizingMaskOptions::ViewWidthSizable
+                            | NSAutoresizingMaskOptions::ViewHeightSizable,
+                    );
+                    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(
+                        &self.ivars().swiftui_presentation.borrow(),
+                    ) {
+                        frontend.configure(&serde_json::json!({"presentation":value}));
+                    }
+                    if let Some(key) = self.ivars().swiftui_focus.borrow_mut().take() {
+                        frontend.configure(&serde_json::json!({"focusSession":key}));
+                    }
+                    self.trace_menu_startup("frontend_measure_start");
+                    let initial_height = frontend.measure(self.menu_width());
+                    self.trace_menu_startup("frontend_measure_end");
+                    root.addSubview(frontend.view());
+                    self.ivars().scroll.get().unwrap().setHidden(true);
+                    self.ivars().footer.get().unwrap().setHidden(true);
+                    *self.ivars().swiftui.borrow_mut() = Some(frontend);
+                    self.ivars().footer_height.set(0.0);
+                    // Do not expose the 476pt placeholder and then resize via
+                    // the actor queue after the first visible frame.
+                    if initial_height.is_finite() && initial_height > 0.0 {
+                        self.resize_content(initial_height);
+                    }
+                    root.layoutSubtreeIfNeeded();
+                    self.sync_pin_position();
+                }
+                Err(error) => {
+                    eprintln!("SwiftUI frontend could not start; using native fallback: {error}")
+                }
+            }
+        }
         self.render_footer();
         self.render_rows(&[]);
         self.refresh();
+        self.trace_menu_startup("shell_build_end");
     }
 
     fn action_button(
@@ -4149,6 +4814,7 @@ impl MenuController {
             .and_then(|url| url.path())
             .map(|path| path.to_string())
             .or_else(|| match client {
+                Client::Monitor => crate::app::core::bundle_executable().parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.to_string_lossy().into_owned()),
                 Client::Desktop { app_path, .. } => Some(app_path.to_owned()),
                 Client::VSCode => Some("/Applications/Visual Studio Code.app".to_owned()),
                 Client::Terminal => Some("/System/Applications/Utilities/Terminal.app".to_owned()),
@@ -4269,6 +4935,12 @@ impl MenuController {
     }
 
     fn close_panel(&self) {
+        let frontend = { self.ivars().swiftui.borrow_mut().take() };
+        if let Some(frontend) = frontend {
+            *self.ivars().swiftui_presentation.borrow_mut() = frontend.presentation();
+            frontend.configure(&serde_json::json!({"resignEditing":true}));
+            frontend.view().removeFromSuperview();
+        }
         if let Some(scroll) = self.ivars().scroll.get() {
             scroll.ivars().controller.borrow_mut().take();
         }
@@ -4328,6 +5000,7 @@ impl MenuController {
             && state.root.get().and_then(|root| root.window()).is_some()
             && state.focus_answer_on_open.replace(false)
             && !state.settings_active.get()
+            && state.swiftui.borrow().is_none()
         {
             self.focus_answer();
         }
@@ -4400,6 +5073,11 @@ impl MenuController {
         }
         if state.settings_active.get() {
             return self.handle_settings_key(event);
+        }
+        if state.menu_open.get()
+            && let Some(frontend) = state.swiftui.borrow().as_ref()
+        {
+            return frontend.key(event);
         }
         if state.menu_open.get() {
             let composers: Vec<_> = state.composers.borrow().values().cloned().collect();
@@ -4870,7 +5548,13 @@ impl MenuController {
             // SAFETY: Target is the retained controller and implements pollPointer:.
             let timer = unsafe {
                 NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
-                    1.0 / 60.0,
+                    // WebKit handles pointer events and animation itself. The
+                    // native shell only needs a slow geometry/resize fallback.
+                    if super::swiftui::using_webkit() && state.swiftui.borrow().is_some() {
+                        0.1
+                    } else {
+                        1.0 / 60.0
+                    },
                     self,
                     sel!(pollPointer:),
                     None,
@@ -4918,7 +5602,7 @@ impl MenuController {
         if let Some(popup) = popup {
             return popup.handle_width_mouse(event);
         }
-        if self.is_detached()
+        if self.is_unpinned()
             || !self.ivars().menu_open.get()
             || event.r#type() != NSEventType::LeftMouseDown
         {
@@ -4949,7 +5633,7 @@ impl MenuController {
             popup.sync_resize_cursor();
             return;
         }
-        let active = !self.is_detached()
+        let active = !self.is_unpinned()
             && self.ivars().menu_open.get()
             && self.ivars().root.get().is_some_and(|root| {
                 root.ivars().resize_drag.get().is_some()
@@ -4999,6 +5683,14 @@ impl MenuController {
 
     fn sync_action_cursor(&self) {
         let state = self.ivars();
+        if super::swiftui::using_webkit()
+            && state.swiftui.borrow().is_some()
+            && !state.settings_active.get()
+        {
+            // CSS and WebKit own link, input and button cursors. Avoid a
+            // synchronous WindowServer query on every native pointer tick.
+            return;
+        }
         if NSApplication::sharedApplication(self.mtm()).activationPolicy()
             == NSApplicationActivationPolicy::Prohibited
         {
@@ -5262,6 +5954,9 @@ impl MenuController {
 
     fn update_hover_at(&self, point: NSPoint) {
         let state = self.ivars();
+        for button in state.stop_buttons.borrow().iter() {
+            button.hover_at(point);
+        }
         if !state.menu_open.get() {
             self.clear_hover();
             return;
@@ -5872,7 +6567,11 @@ impl MenuController {
     }
 
     fn render_rows(&self, sessions: &[Session]) {
+        if self.ivars().swiftui.borrow().is_some() {
+            return;
+        }
         self.ivars().work_glows.borrow_mut().clear();
+        self.ivars().stop_buttons.borrow_mut().clear();
         let snapshot = self.monitor().snapshot();
         let composers: Vec<_> = self.ivars().composers.borrow().values().cloned().collect();
         for composer in &composers {
@@ -6029,11 +6728,7 @@ impl MenuController {
                     );
                     natural.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, 0.23)));
                     natural.sizeToFit();
-                    let icon_width = if request_glyph(control).is_some() {
-                        21.0
-                    } else {
-                        0.0
-                    };
+                    let icon_width = 0.0;
                     let width = (natural.frame().size.width.ceil()
                         + 4.0
                         + 2.0 * BUTTON_HORIZONTAL_INSET
@@ -6131,9 +6826,63 @@ impl MenuController {
                             .is_some_and(|progress| *progress > 0.0)
                 })
                 .map(|text| {
-                    let (view, glow) =
-                        super::work_caption::new(self.mtm(), text, self.detail_width());
-                    self.ivars().work_glows.borrow_mut().push(glow);
+                    let can_stop = session.agent == "codex"
+                        && session.authoritative()
+                        && session.activity == Activity::Working
+                        && session.approval().is_none();
+                    let stop_state = snapshot.interrupts.get(&session.key());
+                    let busy = matches!(
+                        stop_state,
+                        Some(
+                            crate::actors::monitor::MessageStatus::Sending
+                                | crate::actors::monitor::MessageStatus::Sent
+                        )
+                    );
+                    let error = match stop_state {
+                        Some(crate::actors::monitor::MessageStatus::Failed(error)) => {
+                            Some(error.as_str())
+                        }
+                        _ => None,
+                    };
+                    let caption = if busy {
+                        "Stopping…"
+                    } else {
+                        error.unwrap_or(text)
+                    };
+                    let width = self.detail_width();
+                    let (view, glow) = super::work_caption::new(
+                        self.mtm(),
+                        caption,
+                        if can_stop { width - 102.0 } else { width },
+                    );
+                    if busy || error.is_some() {
+                        glow.setHidden(true);
+                    } else {
+                        self.ivars().work_glows.borrow_mut().push(glow);
+                    }
+                    if can_stop {
+                        view.setFrameSize(NSSize::new(width, 28.0));
+                        let children = view.subviews();
+                        for index in 0..children.count() {
+                            let child = children.objectAtIndex(index);
+                            let frame = child.frame();
+                            child
+                                .setFrameOrigin(NSPoint::new(frame.origin.x, frame.origin.y + 6.0));
+                        }
+                        let stop = super::stop_button::StopButton::new(self.mtm(), width, busy);
+                        stop.setIdentifier(Some(&NSString::from_str(&session.key())));
+                        if let Some(crate::actors::monitor::MessageStatus::Failed(error)) =
+                            stop_state
+                        {
+                            stop.setToolTip(Some(&NSString::from_str(error)));
+                        }
+                        unsafe {
+                            stop.setTarget(Some(self));
+                            stop.setAction(Some(sel!(interruptSession:)));
+                        }
+                        view.addSubview(&stop);
+                        self.ivars().stop_buttons.borrow_mut().push(stop);
+                    }
                     view
                 });
             let history = self
@@ -6241,7 +6990,7 @@ impl MenuController {
                     height
                         + metadata_height
                         + MESSAGE_TOP_GAP
-                        + 20.0
+                        + 28.0
                         + controls_height
                         + context_height
                         + 2.0 * question_padding
@@ -6495,7 +7244,7 @@ impl MenuController {
                 let message_top = question_top + question_padding;
                 let text_end = message_top + text_height;
                 let message_end = text_end + context_height;
-                let controls_gap = if inline.is_some() { 0.0 } else { 12.0 };
+                let controls_gap = if inline.is_some() { 0.0 } else { 20.0 };
                 let footer_y =
                     message_end + controls_gap + controls_height + question_padding + metadata_gap;
                 if is_question {
@@ -6713,7 +7462,7 @@ impl MenuController {
                             context.setFrameOrigin(NSPoint::new(
                                 content_x,
                                 message_end
-                                    + 8.0
+                                    + controls_gap
                                     + control_inset
                                     + request_scope_y(&control_frames, &context_heights, index),
                             ));
@@ -6727,7 +7476,10 @@ impl MenuController {
                             &id,
                             rect(
                                 content_x + control_inset + control_frames[index].origin.x,
-                                message_end + 8.0 + control_inset + control_frames[index].origin.y,
+                                message_end
+                                    + controls_gap
+                                    + control_inset
+                                    + control_frames[index].origin.y,
                                 control_frames[index].size.width,
                                 control_frames[index].size.height,
                             ),
@@ -6766,8 +7518,7 @@ impl MenuController {
                         } else {
                             0.0
                         };
-                        let glyph = request_glyph(&control);
-                        let icon_width = if glyph.is_some() { 21.0 } else { 0.0 };
+                        let icon_width = 0.0;
                         let available = frame.size.width
                             - 2.0 * BUTTON_HORIZONTAL_INSET
                             - icon_width
@@ -6795,22 +7546,6 @@ impl MenuController {
                             caption_width,
                             caption_height,
                         ));
-                        let symbol = glyph.map(|glyph| {
-                            visual::DecisionIcon::new(
-                                self.mtm(),
-                                rect(
-                                    group_x,
-                                    frame.origin.y + (frame.size.height - 14.0) / 2.0,
-                                    14.0,
-                                    14.0,
-                                ),
-                                caption.clone(),
-                                glyph,
-                            )
-                        });
-                        if let Some(symbol) = &symbol {
-                            document.addSubview(symbol);
-                        }
                         button.setTransparent(true);
                         document.addSubview_positioned_relativeTo(
                             &caption,
@@ -6819,7 +7554,7 @@ impl MenuController {
                         );
                         if let Some(hover) = self.ivars().buttons.borrow_mut().last_mut() {
                             hover.caption = Some(caption);
-                            hover.symbol = symbol;
+                            hover.symbol = None;
                             if let Some(surface) = hover.background.downcast_ref::<GlassBox>() {
                                 surface.ivars().kind.set(5);
                             }
@@ -6928,8 +7663,108 @@ impl MenuController {
         self.advance_robot_eyes();
     }
 
+    fn sync_swiftui_host_frame(&self) {
+        let state = self.ivars();
+        let (Some(root), frontend) = (state.root.get(), state.swiftui.borrow()) else {
+            return;
+        };
+        let Some(frontend) = frontend.as_ref() else {
+            return;
+        };
+        let root_view: &NSView = root;
+        let detached = self.is_detached();
+        let content = root.window().and_then(|window| window.contentView());
+        // NSMenuItemViewer restores its own clipping even after public setters
+        // disable it. Keep that clipping, but give its viewport the full native
+        // menu extent. Root/item size stays unchanged, so menu sizing is stable.
+        let viewer = if !detached {
+            unsafe { root.superview() }
+        } else {
+            None
+        };
+        if let (Some(content), Some(viewer)) = (content.as_ref(), viewer.as_ref())
+            && !std::ptr::eq(&**content, root_view)
+            && !std::ptr::eq(&**viewer, &**content)
+            && let Some(wrapper) = unsafe { viewer.superview() }
+        {
+            root.setAutoresizingMask(NSAutoresizingMaskOptions::ViewNotSizable);
+            let extent = wrapper.convertRect_fromView(content.bounds(), Some(content));
+            if viewer.frame() != extent {
+                viewer.setFrame(extent);
+            }
+        }
+        let viewport = if detached {
+            root.bounds()
+        } else {
+            content.as_ref().map_or(root.bounds(), |content| {
+                root.convertRect_fromView(content.bounds(), Some(content))
+            })
+        };
+        // NSMenu adds padding outside its custom item. Let the one live SwiftUI
+        // scroller paint that area too; the native window clips its own corners.
+        // A separate AppKit mesh slice cannot follow SwiftUI's scroll offset.
+        if root.clipsToBounds() != detached {
+            root.setClipsToBounds(detached);
+        }
+        if !detached
+            && let Some(content) = content.as_ref()
+            && !std::ptr::eq(&**content, root_view)
+        {
+            // Native item wrappers may clip even when our own root does not.
+            // Stop at the content viewport so the OS keeps its corner clipping.
+            let mut ancestor = unsafe { root.superview() };
+            while let Some(parent) = ancestor {
+                if std::ptr::eq(&*parent, &**content) {
+                    break;
+                }
+                let is_viewer = viewer
+                    .as_ref()
+                    .is_some_and(|viewer| std::ptr::eq(&**viewer, &*parent));
+                if !is_viewer && parent.clipsToBounds() {
+                    parent.setClipsToBounds(false);
+                }
+                ancestor = unsafe { parent.superview() };
+            }
+        }
+        if frontend.view().frame() != viewport {
+            frontend.view().setFrame(viewport);
+        }
+        if super::swiftui::using_webkit() {
+            let owner = state.popup_owner.get().and_then(|owner| owner.load());
+            let status = owner.as_deref().unwrap_or(self).ivars().status.get();
+            let status_frame = status
+                .and_then(|status| status.button(self.mtm()))
+                .and_then(|button| {
+                    button.window().map(|window| {
+                        window.convertRectToScreen(button.convertRect_toView(button.bounds(), None))
+                    })
+                })
+                .map(|frame| serde_json::json!({
+                    "x": frame.origin.x, "y": frame.origin.y,
+                    "width": frame.size.width, "height": frame.size.height,
+                }));
+            frontend.configure_window(&serde_json::json!({
+                "transient": state.application_preview.get(),
+                "detached": self.is_unpinned(),
+                "statusItemFrame": status_frame,
+            }));
+        }
+        for slice in [state.header_extension.get(), state.footer_extension.get()]
+            .into_iter()
+            .flatten()
+        {
+            if !slice.isHidden() {
+                slice.setHidden(true);
+            }
+        }
+    }
+
     fn sync_header_extension(&self) {
         let state = self.ivars();
+        if state.swiftui.borrow().is_some() {
+            self.sync_swiftui_host_frame();
+            return;
+        }
         if !state.menu_open.get() || self.is_detached() {
             return;
         }
@@ -6941,7 +7776,7 @@ impl MenuController {
         };
         let frame = content.convertRect_fromView(root.bounds(), Some(root));
         let bounds = content.bounds();
-        let gap = if content.isFlipped() {
+        let mut gap = if content.isFlipped() {
             rect(
                 bounds.origin.x,
                 bounds.origin.y,
@@ -6957,6 +7792,19 @@ impl MenuController {
                 (bounds.origin.y + bounds.size.height - top).max(0.0),
             )
         };
+        if gap.size.height > 0.0 {
+            // Native menu/item bounds may fall on fractional backing pixels.
+            // Overlap the seam instead of leaving two abutting fills that can
+            // expose a hairline at the top-left corner.
+            let scale = root
+                .window()
+                .map_or(1.0, |window| window.backingScaleFactor());
+            let overlap = 1.0 / scale.max(1.0);
+            if !content.isFlipped() {
+                gap.origin.y -= overlap;
+            }
+            gap.size.height += overlap;
+        }
         let Some(backdrop) = state.backdrop.get() else {
             return;
         };
@@ -6984,6 +7832,10 @@ impl MenuController {
 
     fn sync_footer_extension(&self) {
         let state = self.ivars();
+        if state.swiftui.borrow().is_some() {
+            self.sync_swiftui_host_frame();
+            return;
+        }
         if !state.menu_open.get() || self.is_detached() {
             return;
         }
@@ -7095,6 +7947,15 @@ impl MenuController {
 
     fn sync_pin_position(&self) {
         let state = self.ivars();
+        if state.swiftui.borrow().is_some() {
+            if let Some(pin) = state.pin_button.get() {
+                pin.setHidden(true);
+            }
+            if let Some(bg) = state.pin_background.get() {
+                bg.setHidden(true);
+            }
+            return;
+        }
         let (Some(root), Some(scroll), Some(pin), Some(background)) = (
             state.root.get(),
             state.scroll.get(),
@@ -7128,6 +7989,13 @@ impl MenuController {
 
     fn render_footer(&self) {
         let state = self.ivars();
+        if state.swiftui.borrow().is_some() {
+            state.footer_height.set(0.0);
+            if let Some(footer) = state.footer.get() {
+                footer.setHidden(true);
+            }
+            return;
+        }
         if state.settings_active.get() {
             return;
         }
@@ -7629,9 +8497,21 @@ impl MenuController {
             .detached_window
             .borrow()
             .as_ref()
+            .filter(|_| !state.application_preview.get())
             .map_or(natural_height, |w| {
                 w.contentRectForFrameRect(w.frame()).size.height
             });
+        if state.application_preview.get()
+            && let Some(window) = state.detached_window.borrow().clone()
+        {
+            let mut frame = window.frame();
+            let size = NSSize::new(self.menu_width(), height);
+            if frame.size != size {
+                frame.origin.y += frame.size.height - size.height;
+                frame.size = size;
+                window.setFrame_display(frame, false);
+            }
+        }
         let viewport = height;
         NSAnimationContext::beginGrouping();
         let context = NSAnimationContext::currentContext();
@@ -7657,6 +8537,11 @@ impl MenuController {
         if settings && let Some(shell) = state.settings_shell.get() {
             shell.resize(NSSize::new(self.menu_width(), height));
         }
+        if let Some(frontend) = state.swiftui.borrow().as_ref() {
+            self.sync_swiftui_host_frame();
+            frontend.configure(&serde_json::json!({"detached":self.is_detached() && !state.application_preview.get()}));
+            self.sync_pin_position();
+        }
         self.sync_backdrop();
         NSAnimationContext::endGrouping();
         if resized
@@ -7677,6 +8562,30 @@ impl MenuController {
             .monitor()
             .send(crate::actors::monitor::Command::Refresh);
     }
+    /// The AppKit shell needs routing/status metadata, never transcript copies.
+    fn shell_sessions(sessions: &[Session]) -> Vec<Session> {
+        sessions
+            .iter()
+            .map(|s| Session {
+                agent: s.agent,
+                id: s.id.clone(),
+                title: s.title.clone(),
+                cwd: s.cwd.clone(),
+                workspace: s.workspace.clone(),
+                git_branch: s.git_branch.clone(),
+                model: s.model.clone(),
+                model_display_name: s.model_display_name.clone(),
+                reasoning_effort: s.reasoning_effort.clone(),
+                updated_at: s.updated_at,
+                client: s.client,
+                activity: s.activity,
+                target: s.target.clone(),
+                connection: s.connection,
+                activities: Default::default(),
+            })
+            .collect()
+    }
+
     fn receive_sessions(&self) {
         self.receive_sessions_with_mouse(self.mouse_tracking_active());
     }
@@ -7704,7 +8613,11 @@ impl MenuController {
         if state.root.get().is_none() {
             // No popup UI exists while closed. Services, native notifications,
             // standalone forms and the status item remain resident.
-            *state.all.borrow_mut() = snapshot.sessions.clone();
+            *state.all.borrow_mut() = if super::swiftui::enabled() {
+                Self::shell_sessions(&snapshot.sessions)
+            } else {
+                snapshot.sessions.clone()
+            };
             *state.applications.borrow_mut() = snapshot.preferences.applications.clone();
             state.composer_drafts.borrow_mut().retain(|key, _| {
                 snapshot
@@ -7800,6 +8713,7 @@ impl MenuController {
         let status = RowStatus {
             submissions: snapshot.submissions.clone(),
             messages: snapshot.message_sends.clone(),
+            interrupts: snapshot.interrupts.clone(),
             finished: snapshot.unseen_finished.keys().cloned().collect(),
         };
         if state.row_status.borrow().as_ref() != Some(&status) {
@@ -7819,7 +8733,11 @@ impl MenuController {
                 })
                 .map(|(key, _)| key.clone()),
         );
-        let sessions = snapshot.sessions.clone();
+        let sessions = if state.swiftui.borrow().is_some() {
+            Self::shell_sessions(&snapshot.sessions)
+        } else {
+            snapshot.sessions.clone()
+        };
         let preferences = &snapshot.preferences;
         let applications_changed = *state.applications.borrow() != preferences.applications;
         *state.applications.borrow_mut() = preferences.applications.clone();
@@ -7853,6 +8771,10 @@ impl MenuController {
 
     fn filter(&self) {
         let state = self.ivars();
+        if state.swiftui.borrow().is_some() {
+            state.filter_dirty.set(false);
+            return;
+        }
         if state.settings_active.get() {
             return;
         }
@@ -8047,6 +8969,7 @@ pub fn start(mtm: MainThreadMarker, show: bool) -> Result<Option<Resident>> {
     let ipc = actors.start_ipc()?;
     let controller =
         MenuController::create(mtm, lock, actors.monitor.clone(), ui.clone(), incoming);
+    controller.ivars().runtime.set(actors.runtime_handle()).ok();
     // Wait for launch completion before an explicit CLI request opens the menu.
     // The regular app launch keeps only its status icon, with no popup window.
     if show {
@@ -8217,6 +9140,7 @@ mod close_tests {
     fn full_monitor_queue_does_not_leave_history_loading() {
         let (tx, _rx) = tokio::sync::mpsc::channel(1);
         let monitor = crate::actors::monitor::Handle {
+            updates: None,
             tx,
             state: tokio::sync::watch::channel(std::sync::Arc::new(
                 crate::actors::monitor::State::default(),
@@ -8252,6 +9176,8 @@ mod close_tests {
             "Latest message"
         );
         history.messages.push(crate::domain::history::Message {
+            question_replies: vec![],
+            role: crate::domain::session_activity::MessageRole::Agent,
             images: vec![],
             cursor: "earlier".into(),
             text: "Previous message\n".into(),
@@ -8318,6 +9244,7 @@ mod close_tests {
             ..Default::default()
         };
         let handle = crate::actors::monitor::Handle {
+            updates: None,
             tx: tokio::sync::mpsc::channel(1).0,
             state: tokio::sync::watch::channel(std::sync::Arc::new(snapshot)).1,
         };
@@ -8356,6 +9283,7 @@ mod close_tests {
             state
                 .monitor
                 .set(crate::actors::monitor::Handle {
+                    updates: None,
                     tx: commands,
                     state: snapshots
                 })

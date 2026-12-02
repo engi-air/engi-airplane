@@ -17,6 +17,20 @@ fn sign_app(bundle: &Path) -> Result<()> {
     if identity != "-" {
         command.args(["--options", "runtime", "--timestamp"]);
     }
+    let library = bundle.join("Contents/Frameworks/libAAMSwiftUI.dylib");
+    if library.is_file() {
+        let mut inner = Command::new("/usr/bin/codesign");
+        inner.args(["--force", "--sign", &identity]);
+        if identity != "-" {
+            inner.args(["--options", "runtime", "--timestamp"]);
+        }
+        let result = inner.arg(&library).output()?;
+        anyhow::ensure!(
+            result.status.success(),
+            "codesign SwiftUI library: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
     let result = command.arg(bundle).output()?;
     if !result.status.success() {
         bail!("codesign: {}", String::from_utf8_lossy(&result.stderr));
@@ -74,6 +88,24 @@ pub fn bundle() -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::swiftui::write_web_resources(&contents.join("Resources"))?;
+        let frameworks = contents.join("Frameworks");
+        fs::create_dir_all(&frameworks)?;
+        let temporary = tempfile::NamedTempFile::new_in(&frameworks)?;
+        fs::write(temporary.path(), crate::macos::swiftui::LIBRARY)?;
+        fs::set_permissions(temporary.path(), fs::Permissions::from_mode(0o755))?;
+        temporary.persist(frameworks.join("libAAMSwiftUI.dylib"))?;
+        fs::write(
+            contents.join("Resources/github.svg"),
+            include_bytes!("../../assets/github.svg"),
+        )?;
+        fs::write(
+            contents.join("Resources/monitor-mesh.png"),
+            include_bytes!("../../assets/monitor-mesh.png"),
+        )?;
+    }
     sign_app(contents.parent().unwrap())?;
     println!("Built: {}", contents.parent().unwrap().display());
     Ok(())
@@ -102,7 +134,7 @@ pub fn dmg() -> Result<()> {
     };
     let image = output.join(format!("AI-Agent-Monitor-{architecture}.dmg"));
     let result = Command::new("/usr/bin/hdiutil")
-        .args(["create", "-volname", "AI Agent Monitor", "-srcfolder"])
+        .args(["create", "-volname", "Engi Airplane", "-srcfolder"])
         .arg(stage.path())
         .args(["-fs", "HFS+", "-format", "UDZO", "-ov"])
         .arg(&image)

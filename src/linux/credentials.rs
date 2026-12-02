@@ -38,7 +38,7 @@ pub fn save_named(name: &str, token: &str) -> Result<()> {
     let mut child = command()
         .args([
             "store",
-            "--label=AI Agent Monitor credential",
+            "--label=Engi Airplane credential",
             "application",
             "ai-agent-monitor",
             "credential",

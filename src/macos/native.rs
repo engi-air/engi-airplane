@@ -72,6 +72,123 @@ define_class!(
     }
 );
 
+/// Activate the host application without requesting menu dismissal or session navigation.
+pub fn activate_application(client: crate::domain::session::Client, target: Option<&str>) -> bool {
+    use crate::domain::session::Client;
+    if matches!(client, Client::Terminal)
+        && let Some(result) = target.and_then(super::terminal::activate)
+    {
+        return result;
+    }
+    if client == Client::VSCode
+        && let Some(value) = target.filter(|value| vscode_workspace_target(value).is_some())
+    {
+        return open_target(value);
+    }
+    let bundle = match client {
+        Client::Monitor => "com.melsomino.ai-agent-monitor",
+        Client::VSCode => "com.microsoft.VSCode",
+        Client::Terminal => "com.apple.Terminal",
+        Client::Desktop { app_path, .. } => {
+            return NSWorkspace::sharedWorkspace()
+                .openURL(&NSURL::fileURLWithPath(&NSString::from_str(app_path)));
+        }
+        Client::Unknown => return false,
+    };
+    let bundle = NSString::from_str(bundle);
+    let applications = NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle);
+    for index in 0..applications.count() {
+        if applications
+            .objectAtIndex(index)
+            .activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
+        {
+            return true;
+        }
+    }
+    NSWorkspace::sharedWorkspace()
+        .URLForApplicationWithBundleIdentifier(&bundle)
+        .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
+}
+
+/// A receipt means activation was requested successfully, not that it has finished.
+/// The caller must wait for this path to become the frontmost application.
+pub fn activate_application_observed(
+    client: crate::domain::session::Client,
+    target: Option<&str>,
+) -> std::sync::mpsc::Receiver<Option<String>> {
+    use crate::domain::session::Client;
+    if matches!(client, Client::Terminal)
+        && let Some(receipt) = target.and_then(super::terminal::activate_observed)
+    {
+        return receipt;
+    }
+    let expected = match client {
+        Client::Monitor => crate::app::core::bundle_executable().parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.to_string_lossy().into_owned()),
+        Client::VSCode | Client::Terminal => {
+            let bundle = NSString::from_str(if client == Client::VSCode {
+                "com.microsoft.VSCode"
+            } else {
+                "com.apple.Terminal"
+            });
+            let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle);
+            let running = (0..apps.count()).find_map(|i| {
+                apps.objectAtIndex(i)
+                    .bundleURL()
+                    .and_then(|url| url.path())
+                    .map(|path| path.to_string())
+            });
+            running.or_else(|| {
+                NSWorkspace::sharedWorkspace()
+                    .URLForApplicationWithBundleIdentifier(&bundle)
+                    .and_then(|url| url.path())
+                    .map(|path| path.to_string())
+            })
+        }
+        Client::Desktop { app_path, .. } => Some(app_path.to_owned()),
+        Client::Unknown => None,
+    };
+    if client == Client::VSCode
+        && let (Some(app), Some(target)) = (expected.as_deref(), target)
+        && let Some(mut command) = vscode_window_command(app, target)
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let success = crate::app::process::output_with_timeout(
+                &mut command,
+                std::time::Duration::from_secs(5),
+            )
+            .is_ok_and(|(code, _, _)| code == Some(0));
+            let _ = tx.send(if success { expected } else { None });
+        });
+        return rx;
+    }
+    let success = activate_application(client, target);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = tx.send(if success { expected } else { None });
+    rx
+}
+
+fn vscode_workspace_target(value: &str) -> Option<std::path::PathBuf> {
+    let path = core::vscode_path(value)?;
+    (path.is_dir() || (path.is_file() && path.extension().is_some_and(|e| e == "code-workspace")))
+        .then_some(path)
+}
+fn vscode_window_command(app: &str, value: &str) -> Option<std::process::Command> {
+    let workspace = vscode_workspace_target(value)?;
+    let cli = std::path::Path::new(app).join("Contents/Resources/app/bin/code");
+    if !cli.is_file() {
+        return None;
+    }
+    let mut command = std::process::Command::new(cli);
+    // Let VS Code match its already-open workspace. --reuse-window would instead
+    // replace the last active window, while --new-window could duplicate it.
+    command
+        .arg("--")
+        .arg(workspace)
+        .env_remove("VSCODE_IPC_HOOK_CLI");
+    Some(command)
+}
+
 pub fn open_target(value: &str) -> bool {
     if let Some(result) = super::terminal::open(value) {
         return result;
@@ -394,4 +511,49 @@ pub fn stop_application(mtm: MainThreadMarker) {
     app.stop(None);
     if let Some(event)=NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
         NSEventType::ApplicationDefined,objc2_foundation::NSPoint::new(0.0,0.0),objc2_app_kit::NSEventModifierFlags::empty(),0.0,0,None,0,0,0){app.postEvent_atStart(&event,false);}
+}
+
+#[cfg(test)]
+mod activation_window_tests {
+    use super::*;
+    #[test]
+    fn vscode_window_request_uses_exact_workspace_without_reusing_last_window() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = directory.path().join("Code.app");
+        let bin = app.join("Contents/Resources/app/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("code"), b"fixture").unwrap();
+        let workspace = directory.path().join("Project with spaces");
+        std::fs::create_dir(&workspace).unwrap();
+        let target = core::vscode_file_target(&workspace);
+        let command = vscode_window_command(app.to_str().unwrap(), &target).unwrap();
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            vec![std::ffi::OsStr::new("--"), workspace.as_os_str()]
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == "VSCODE_IPC_HOOK_CLI" && value.is_none())
+        );
+        let multi = directory.path().join("Multi root.code-workspace");
+        std::fs::write(&multi, b"{}").unwrap();
+        assert_eq!(
+            vscode_workspace_target(&core::vscode_file_target(&multi)),
+            Some(multi)
+        );
+    }
+    #[test]
+    fn vscode_window_activation_does_not_open_missing_or_arbitrary_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("note.txt");
+        std::fs::write(&file, b"fixture").unwrap();
+        assert!(vscode_workspace_target(&core::vscode_file_target(&file)).is_none());
+        assert!(
+            vscode_workspace_target(&core::vscode_file_target(&directory.path().join("missing")))
+                .is_none()
+        );
+        assert!(vscode_workspace_target("https://example.com/project").is_none());
+        assert!(vscode_workspace_target("vscode://file/tmp?window=other").is_none());
+    }
 }

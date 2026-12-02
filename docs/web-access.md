@@ -22,7 +22,7 @@ Settings → Web shows a collapsible **ngrok: not configured / connected / conne
 
 ngrok is embedded through the official Rust SDK; no separate agent, CLI configuration or ngrok installation is required. Expand the **ngrok** section and click the **ngrok/browser-arrow** button to open your account's authtoken page, paste the token and click **Connect**. Credentials are stored under a separate `ngrok-authtoken` entry in macOS Keychain (Ubuntu's Secret Service for the shared backend). They are never included in status reports, command arguments or Debug output. The SDK does not read an existing ngrok CLI configuration. Once stored, the expanded section shows **Token: stored securely in macOS Keychain** and **Change**, without revealing the token. Change opens an empty replacement field; Cancel restores the saved-token row. The current connection remains active until Connect submits the replacement. A connected section has no Connect button. A failed connection with a saved token shows **Reconnect**, which reuses that credential. Before configuration **Token** appears above an editable **Paste token** field. An ngrok-lettermark/browser-arrow button beside the field opens the dashboard; Connect is disabled until the field contains non-whitespace text. **Will be stored securely in macOS Keychain** is aligned below the input. The disclosure preserves its expanded state during status polling. Web access remains off on monitor restart. The saved token persists independently of the listener.
 
-The SDK forwards HTTPS traffic to a private ephemeral loopback ingress with the existing exact Host/Origin checks, browser authorization, WSS and compression. Only HTTPS subdomains of ngrok-free.app, ngrok-free.dev, ngrok.app, ngrok.dev and ngrok.io are accepted; custom domains are not configured by this integration. Startup has a 45-second deadline. The SDK handles transient reconnection; if forwarding terminates, the origin is cleared and remote browsers disconnect, retaining authorization. Reconnecting ngrok closes only its previous SDK session, disconnects ngrok browsers without forgetting their authorization and leaves Cloudflare and LAN browsers connected. Disabling Web access closes all remote paths and disconnects all browsers without forgetting their authorization. CLI `web ngrok-start` uses the saved credential; initial token entry is available through the macOS settings pane's authenticated local IPC, not command arguments. `web tunnel-start` starts/restarts Cloudflare without stopping ngrok; `web tunnel-stop` stops all public tunnels. Status has independent `tunnel` (Cloudflare) and `ngrok` objects and a combined `urls`/`pairingLinks` list. `ngrok.tokenSaved` is a boolean; the token itself is never returned.
+The SDK forwards HTTPS traffic to a private ephemeral loopback ingress with the existing exact Host/Origin checks, browser authorization, WSS and compression. Only HTTPS subdomains of ngrok-free.app, ngrok-free.dev, ngrok.app, ngrok.dev and ngrok.io are accepted; custom domains are not configured by this integration. Startup has a 45-second deadline. The SDK handles transient reconnection; if forwarding terminates, the origin is cleared and remote browsers disconnect, retaining authorization. Reconnecting ngrok closes only its previous SDK session, disconnects ngrok browsers without forgetting their authorization and leaves Cloudflare and LAN browsers connected. Disabling Web access closes all remote paths and disconnects all browsers without forgetting their authorization. CLI `web ngrok-start` uses the saved credential; initial token entry is available in native settings or a paired browser’s authenticated Settings → Web, never in command arguments. `web tunnel-start` starts/restarts Cloudflare without stopping ngrok; `web tunnel-stop` stops all public tunnels. Status has independent `tunnel` (Cloudflare) and `ngrok` objects and a combined `urls`/`pairingLinks` list. `ngrok.tokenSaved` is a boolean; the token itself is never returned.
 
 ngrok account limits and Free-plan browser interstitials apply. A phone may need to accept ngrok's browser warning before pairing. Actual cellular reachability depends on both networks. Local tests cover validation, secret redaction and both providers' remote authorization; live SDK connectivity requires a personal account and must be verified separately. HTTPS terminates at ngrok, so this is not end-to-end encryption against the provider. See [ngrok Rust SDK](https://docs.rs/ngrok/0.19.1/ngrok/).
 
@@ -72,7 +72,7 @@ AIAgentMonitor web revoke DEVICE_ID
 AIAgentMonitor web stop
 ```
 
-Without `--listen`, CLI Start binds only `127.0.0.1:8765`. Start and Pair print a terminal QR and pairing links. Status returns addresses, the current unconsumed pairing link and paired device IDs. These management commands use the existing same-user Unix socket, never the network API. Links are credentials while valid; do not publish their output.
+Without `--listen`, CLI Start binds only `127.0.0.1:8765`. Start and Pair print a terminal QR and pairing links. Status returns addresses, the current unconsumed pairing link and paired device IDs. CLI management commands use the existing same-user Unix socket. Paired browsers can use the limited, authenticated settings API described below. Links are credentials while valid; do not publish their output.
 
 ## Browser capabilities
 
@@ -84,7 +84,9 @@ Without `--listen`, CLI Start binds only `127.0.0.1:8765`. Start and Pair print 
 - Switch the session application on the host computer by selecting its title. It does not open a phone-native agent app.
 - Disconnect the browser using the header power icon; it does not quit the desktop monitor.
 
-The remote host hides the prototype settings gear. Simulated Telegram/settings actions are never exposed as real controls. The design preview remains a separate mock host, with no network access to the monitor.
+The remote host exposes Settings with General, Repositories, Integrations and Web tabs. These use real monitor snapshots and authenticated `/api/command` settings operations. Animation, host application visibility, Telegram setup/replacement/test/unlink and supported host login/agent setup are routed to the existing monitor actors. The global keyboard shortcut is read-only in the browser and changed on the host computer. The Web tab reads actual addresses, tunnel states and devices through the resident controller; it supports credentials/reconnect, single-use QR renewal and revocation. Turning web access off disconnects the browser; turn it back on from the host.
+
+Settings require the same paired cookie and exact Origin checks as agent actions. Tunnel/bot tokens are sent only in request bodies, never returned in snapshots or debug logs. The browser API allows a fixed settings/control whitelist; it cannot select a dev directory, bind an arbitrary listener or execute arbitrary IPC requests. QR matrices are generated locally from actual controller pairing links. Settings only poll tunnel startup while that tab is open; connected QR countdowns run locally and request renewal on expiry. Unchanged controls/editors are reconciled in place; tokens stay local while editing and are cleared after acceptance, close or destruction. The design preview retains a separate simulation adapter and never contacts live services.
 
 A disconnected page disables submissions/message entry until it receives a fresh snapshot. WebSocket reconnect and returning to the foreground obtain current state; actions are not automatically replayed. A browser needs a new QR after explicit revocation or expiry. At the same origin it can reconnect after server restart using the saved authorization once Web access is enabled again. A changed tunnel hostname still requires opening/pairing at the new address; saved authorization cannot transfer a browser cookie between hostnames. The mobile layout uses the dynamic viewport and supports native screen keyboard resizing; it has no service worker or background push notifications.
 
@@ -103,7 +105,7 @@ Embedded assets: `/`, `/monitor.css`, `/monitor.js`, `/settings.js`, `/stream.js
 
 All API routes except Pair require a valid device session. Mutations and WebSocket upgrades require the matching Origin; the Host must match a listener address. No permissive CORS is configured. Responses use no-store and a restrictive content security policy. Static assets are compiled into the binary; arbitrary paths are not served. Pairing secrets and cookies are excluded from browser state snapshots.
 
-Limits: 16 paired browsers, 8 simultaneous WebSockets, 64 KiB incoming JSON/WebSocket frames, 16000 message characters, 32 history sessions per browser and at most 30 earlier messages per session. History consumers are distinct from native/Telegram consumers and are released on logout, revoke and server stop. The server never loads the whole agent transcript into the UI snapshot.
+Limits: 16 paired browsers, 8 simultaneous WebSockets, 64 KiB incoming JSON/WebSocket frames, 16000 message characters, 32 observed chats per browser. History consumers have independent positions; their saved conversation model is shared by the monitor. Closing the last browser stream releases its chat subscriptions, as do logout, revoke and server stop. The server never loads the whole agent transcript into the UI snapshot.
 
 ### Incremental stream protocol (version 1)
 
@@ -190,3 +192,72 @@ That check starts an isolated fixture server and hidden WebKit view at phone wid
 The quota capsule's ellipsis control expands upwards and requests reset inventory only when opened. Authenticated `POST /api/command` with `{"type":"reset-credits"}` dispatches `ReadUsageResets`; it does not redeem a reset. The monitor publishes `usageResets` through the normal snapshot/diff stream (`phase`: idle/loading/ready/error; request `generation`; nullable `availableCount`, `credits`, `error`). Each detail contains a display `title` and nullable Unix-seconds `expiresAt`; opaque redemption IDs and account authentication are excluded. Multiple clients share one in-flight read; each page keeps its own disclosure state. Opening a page or receiving a snapshot never starts the read. Loading disables no unrelated session actions. Error, unavailable detail rows, zero resets and unknown expiration are shown explicitly. Offline pages and diagnostic Freeze/Repeat disable the control.
 
 The reader opens a short-lived private Codex CLI App Server stdio connection, sends initialize/initialized and only `account/rateLimits/read` with reset details requested. It never resumes/starts a thread, uses a reset or changes Codex settings. A 25-second deadline terminates the private child connection; existing Codex clients and servers are not stopped. It requires an installed, signed-in Codex CLI supporting reset-credit fields. Provider summary count is authoritative, even when details are null or capped. See the [Codex App Server protocol](https://learn.chatgpt.com/docs/app-server) and [quota inventory UI](design/components/glass-surfaces.md#quota-reset-inventory).
+
+### Tuna shutdown and diagnostics
+
+Explicit Web Stop, remote-access stop and Tuna reconnect wait for the managed Tuna client to finish. The client first receives SIGINT (its normal Ctrl+C path), with a five-second grace period before forced termination. The controller waits for worker completion before starting a replacement connector. This allows a reachable Tuna service to release the prior tunnel; it does not guarantee recovery from network loss or external process termination.
+
+Known CLI failures are mapped to fixed, actionable status messages without exposing raw account/credential logs. A tunnel-limit error directs the user to remove the stale tunnel in the Tuna dashboard. The connector does not request broader API permissions or automatically delete account tunnels.
+
+## Live frontend development
+
+The running web server can serve the shared frontend directly from a checkout,
+without rebuilding the application after HTML, CSS or JavaScript edits:
+
+```sh
+"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" web dev --directory "$PWD"
+```
+
+Web access must already be running. `--directory` accepts either the repository
+root or its `src/web` directory. This is a local authenticated IPC command, not a
+remote browser API. Existing addresses, tunnels, paired browsers and agent
+connections stay in place. Return to embedded release files with:
+
+```sh
+"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" web dev --off
+```
+
+The source selection is temporary: stopping web access or restarting the monitor
+restores bundled assets. `web status` reports `assets.mode`, `directory`, `version`
+and any read error. This change does not add a settings control or affect the
+native frontend or the prototype's own static server.
+
+Only the seven existing frontend files are loaded: `index.html`, `monitor.css`,
+`monitor.js`, `settings.js`, `remote.js`, `stream.js` and `remote.css`. The server
+never publishes the repository as a general file browser. Files must be regular,
+UTF-8, at most 2 MiB each; symlinks are rejected. The shared HTML bootstrap marker
+must remain present. An invalid initial directory leaves the previous mode intact.
+A missing/incomplete file during later editing retains the last readable set,
+reports an error through local status and retries on the next poll.
+
+In development mode the server checks content every 500 ms, off the async runtime
+thread. A SHA-256 revision includes all frontend bytes and the source mode, so
+rewriting identical bytes does not reload clients. Bundled mode does not poll the
+filesystem. HTTP assets retain `Cache-Control: no-store`.
+
+The HTML includes its loaded revision in `aam-assets-version`. Full WebSocket
+snapshots include `assetsVersion`; changes are announced independently of session
+state as `{"type":"assets","protocol":1,"version":"…"}`. A client reloads
+only when the announced revision differs from its document. The initial snapshot
+also detects changes missed during disconnection or while the page was loading.
+Pairing cookies survive the reload. This is a full page refresh: unsent drafts and
+other in-memory presentation state have the usual browser-refresh lifetime.
+
+
+### Browser reconnect recovery
+
+The browser pauses automatic reconnect after three consecutive unsuccessful
+attempts and shows a modal choice: **Continue reconnecting** or **Reload page**.
+Continue resets the failure counter and starts a fresh attempt; reload performs
+normal browser navigation. Switching away and back does not bypass the choice.
+An attempt includes the bootstrap snapshot and the first valid WebSocket state;
+a successful snapshot HTTP response or WebSocket handshake alone does not reset
+the counter. A synchronized stream resets the counter, and its subsequent normal
+disconnection starts reconnecting without counting that healthy connection as a
+failed attempt. Bootstrap HTTP and initial WebSocket state each have a 15-second
+timeout. Expired/revoked pairing continues to use the existing pairing gate.
+The last snapshot remains visible with response controls disabled during loss of
+connection; no agent command is replayed automatically.
+
+Sources: `src/web/remote.js::scheduleReconnect`, `start`, `connect`;
+regression: `scripts/check-web-reconnect.swift`.

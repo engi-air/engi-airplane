@@ -742,7 +742,7 @@ impl Worker {
         self.cleanup = Default::default();
         self.outbox.clear();
         self.outbox
-            .push_back("Connected to AI Agent Monitor. Use Sessions to open your agents.".into());
+            .push_back("Connected to Engi Airplane. Use Sessions to open your agents.".into());
         if let Err(error) = self.restore_browser() {
             self.note(&error.to_string());
         }
@@ -1026,7 +1026,7 @@ impl Worker {
             Event::Sync(sessions) => self.sync_sessions(&sessions),
             Event::Test => {
                 if self.config.enabled && self.config.chat.is_some() {
-                    match self.api("sendMessage",json!({"chat_id":self.config.chat,"text":"AI Agent Monitor is connected. Agent questions will appear here with answer buttons."})) {
+                    match self.api("sendMessage",json!({"chat_id":self.config.chat,"text":"Engi Airplane is connected. Agent questions will appear here with answer buttons."})) {
                         Ok(_) => self.note("Test notification sent."), Err(error)=>self.note(&error.to_string()),
                     }
                 }
@@ -1348,7 +1348,7 @@ impl Worker {
                 if self.browser.as_mut().is_some_and(|browser|browser.open_info()) {return Ok(());}
                 vec!["Select a session in Sessions first.".into()]
             }
-            BotCommand::Status => vec![format!("AI Agent Monitor {}\nNotifications: {}\nPending questions: {}",
+            BotCommand::Status => vec![format!("Engi Airplane {}\nNotifications: {}\nPending questions: {}",
                 self.monitor.snapshot().versions.current, if self.config.enabled {"enabled"} else {"paused"}, self.pending.len())],
             BotCommand::Help => vec!["/sessions — List all open sessions, including idle sessions\n/web_access — Get browser connection links\n/status — Monitor and notification status\n/info — Selected session folder and Git branch\n/help — Show these commands\n\nOpen a session and type in chat to send a message to that agent. Previous message loads an earlier agent message. Use answer buttons on question messages, or reply to one to enter a custom answer.\nCommands require your computer and monitor to be running.".into()],
         };
@@ -1377,7 +1377,7 @@ impl Worker {
                 self.pair = None;
                 self.save();
                 self.publish();
-                let _=self.api("sendMessage",json!({"chat_id":chat,"text":"Connected to AI Agent Monitor. Use /sessions to list open sessions, or the command buttons below.","reply_markup":command_keyboard()}));
+                let _=self.api("sendMessage",json!({"chat_id":chat,"text":"Connected to Engi Airplane. Use /sessions to list open sessions, or the command buttons below.","reply_markup":command_keyboard()}));
                 return;
             }
             if !self.paired(user, chat, kind) {
@@ -1433,6 +1433,7 @@ impl Worker {
                 };
                 let id = format!("telegram:{chat}:{message_id}");
                 match self.monitor.send(monitor::Command::SendMessage {
+                    images: vec![],
                     id: id.clone(),
                     session,
                     text: text.to_owned(),
@@ -1607,7 +1608,7 @@ fn web_access_links_with(
 ) -> Result<Vec<String>> {
     let report = request(crate::web::Control::Pair)?;
     if report["running"] != true {
-        return Ok(vec!["Web access is off. Enable it in AI Agent Monitor → Settings → Web, then use Web access again.".into()]);
+        return Ok(vec!["Web access is off. Enable it in Engi Airplane → Settings → Web, then use Web access again.".into()]);
     }
     let links = report["pairingLinks"]
         .as_array()
@@ -2174,6 +2175,7 @@ mod tests {
         let (tx, mut commands) = tokio::sync::mpsc::channel(8);
         let (_, snapshots) = tokio::sync::watch::channel(std::sync::Arc::new(state.clone()));
         worker.monitor = monitor::Handle {
+            updates: None,
             tx,
             state: snapshots,
         };
@@ -2197,7 +2199,9 @@ mod tests {
         browser.navigate(77, select).unwrap();
         worker.browser = Some(browser);
         worker.update(&json!({"message":{"message_id":100,"from":{"id":42},"chat":{"id":42,"type":"private"},"text":"Continue with tests"}}));
-        let monitor::Command::SendMessage { id, session, text } = commands.try_recv().unwrap()
+        let monitor::Command::SendMessage {
+            id, session, text, ..
+        } = commands.try_recv().unwrap()
         else {
             panic!("message command expected")
         };
@@ -2238,6 +2242,7 @@ mod tests {
         let (tx, mut commands) = tokio::sync::mpsc::channel(8);
         let (_, snapshots) = tokio::sync::watch::channel(std::sync::Arc::new(state.clone()));
         worker.monitor = monitor::Handle {
+            updates: None,
             tx,
             state: snapshots,
         };
@@ -2685,6 +2690,7 @@ mod tests {
         let (_published, snapshots) =
             tokio::sync::watch::channel(std::sync::Arc::new(state.clone()));
         worker.monitor = monitor::Handle {
+            updates: None,
             tx,
             state: snapshots,
         };

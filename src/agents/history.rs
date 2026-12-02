@@ -1,4 +1,4 @@
-//! Read earlier agent messages on demand, with append-stable transcript cursors.
+//! Read earlier conversation messages on demand, with append-stable transcript cursors.
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::{
@@ -11,9 +11,12 @@ use std::{
 };
 
 pub use crate::domain::history::Message;
+use crate::domain::{history::Anchor, session_activity::MessageRole};
 pub struct Record {
+    pub question_replies: Vec<crate::domain::history::QuestionReply>,
     pub text: String,
     pub kind: u8,
+    pub role: MessageRole,
     pub images: Vec<crate::domain::media::Image>,
 }
 fn hash(text: &str) -> u64 {
@@ -21,7 +24,7 @@ fn hash(text: &str) -> u64 {
     text.hash(&mut hash);
     hash.finish()
 }
-fn record_hash(record: &Record) -> u64 {
+pub(crate) fn record_hash(record: &Record) -> u64 {
     if record.images.is_empty() {
         return hash(&record.text);
     }
@@ -32,9 +35,19 @@ fn record_hash(record: &Record) -> u64 {
     }
     hasher.finish()
 }
-fn matches_anchor(text: &str, anchor: &str) -> bool {
+pub(crate) fn matches_anchor(text: &str, anchor: &str) -> bool {
     text.trim_end() == anchor.trim_end()
         || crate::agents::tracking::text(text).trim_end() == anchor.trim_end()
+}
+pub(crate) fn matches_record_anchor(record: &Record, anchor: &Anchor) -> bool {
+    record.role == anchor.role
+        && matches_anchor(&record.text, &anchor.text)
+        && (anchor.images.is_empty()
+            || record
+                .images
+                .iter()
+                .map(|image| &image.id)
+                .eq(anchor.images.iter()))
 }
 fn cursor(metadata: &std::fs::Metadata, offset: u64, record: &Record) -> String {
     format!(
@@ -65,11 +78,26 @@ pub fn jsonl(
     anchor: Option<&str>,
     parse: fn(&Value) -> Option<Record>,
 ) -> Result<Option<Message>> {
+    let anchor = anchor.map(|text| Anchor {
+        message_id: None,
+        images: vec![],
+        text: text.to_owned(),
+        role: MessageRole::Agent,
+    });
+    jsonl_from(path, before, anchor.as_ref(), parse)
+}
+
+pub fn jsonl_from(
+    path: &Path,
+    before: Option<&str>,
+    anchor: Option<&Anchor>,
+    parse: fn(&Value) -> Option<Record>,
+) -> Result<Option<Message>> {
     let mut file = File::open(path).context("No session transcript available")?;
     let metadata = file.metadata()?;
     let mut position = metadata.len();
     let mut previous = None;
-    let mut found_anchor = anchor.is_none_or(str::is_empty);
+    let mut found_anchor = anchor.is_none_or(|a| a.text.is_empty() && a.images.is_empty());
     if let Some(before) = before {
         let (offset, kind, hash) = decode(before, &metadata)?;
         anyhow::ensure!(offset < metadata.len(), "Transcript was truncated");
@@ -150,7 +178,7 @@ fn read_record(
     Ok(serde_json::from_slice::<Value>(&line)
         .ok()
         .and_then(|value| parse(&value))
-        .filter(|record| !record.text.trim().is_empty()))
+        .filter(|record| !record.text.trim().is_empty() || !record.images.is_empty()))
 }
 fn select(
     metadata: &std::fs::Metadata,
@@ -158,32 +186,45 @@ fn select(
     record: Record,
     previous: &mut Option<(u8, u64)>,
     found: &mut bool,
-    anchor: Option<&str>,
+    anchor: Option<&Anchor>,
 ) -> Option<Message> {
     let fingerprint = record_hash(&record);
-    if previous.is_some_and(|(kind, hash)| kind != record.kind && hash == fingerprint) {
+    if previous.is_some_and(|(kind, hash)| {
+        ((kind == 0 && record.kind == 1)
+            || (kind == 1 && record.kind == 0)
+            || (kind == 5 && record.kind == 6)
+            || (kind == 6 && record.kind == 5))
+            && hash == fingerprint
+    }) {
         return None;
     }
     *previous = Some((record.kind, fingerprint));
     if !*found {
-        if anchor.is_some_and(|anchor| matches_anchor(&record.text, anchor)) {
+        if anchor.is_some_and(|anchor| matches_record_anchor(&record, anchor)) {
             *found = true;
         }
         return None;
     }
     Some(Message {
+        question_replies: record.question_replies.clone(),
         cursor: cursor(metadata, offset, &record),
+        role: record.role,
         text: record.text.trim_end().to_owned(),
         images: record.images,
     })
 }
 
 pub fn codex(value: &Value) -> Option<Record> {
+    codex_conversation(value).filter(|record| record.role == MessageRole::Agent)
+}
+pub fn codex_conversation(value: &Value) -> Option<Record> {
     let images = crate::agents::codex::images::output_images(value);
     if !images.is_empty() {
         return Some(Record {
+            question_replies: vec![],
             text: "[Image]".into(),
             kind: 4,
+            role: MessageRole::Agent,
             images,
         });
     }
@@ -191,10 +232,41 @@ pub fn codex(value: &Value) -> Option<Record> {
     if payload["channel"] == "analysis" || payload["phase"] == "analysis" {
         return None;
     }
+    if value["type"] == "event_msg" && payload["type"] == "user_message" {
+        return Some(Record {
+            question_replies: crate::agents::codex::async_questions::user_question_replies(
+                payload["message"].as_str()?,
+            ),
+            text: crate::agents::codex::async_questions::display_user_text(
+                payload["message"].as_str()?,
+            ),
+            kind: 5,
+            role: MessageRole::User,
+            images: vec![],
+        });
+    }
+    if value["type"] == "response_item" && payload["type"] == "message" && payload["role"] == "user"
+    {
+        let text = payload["content"]
+            .as_array()?
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Some(Record {
+            question_replies: crate::agents::codex::async_questions::user_question_replies(&text),
+            text: crate::agents::codex::async_questions::display_user_text(&text),
+            kind: 6,
+            role: MessageRole::User,
+            images: crate::agents::codex::images::input_images(&payload["content"]),
+        });
+    }
     if value["type"] == "event_msg" && payload["type"] == "agent_message" {
         return Some(Record {
+            question_replies: vec![],
             text: payload["message"].as_str()?.to_owned(),
             kind: 0,
+            role: MessageRole::Agent,
             images: vec![],
         });
     }
@@ -203,6 +275,7 @@ pub fn codex(value: &Value) -> Option<Record> {
         && payload["role"] == "assistant"
     {
         return Some(Record {
+            question_replies: vec![],
             text: payload["content"]
                 .as_array()?
                 .iter()
@@ -210,16 +283,45 @@ pub fn codex(value: &Value) -> Option<Record> {
                 .collect::<Vec<_>>()
                 .join("\n"),
             kind: 1,
+            role: MessageRole::Agent,
             images: vec![],
         });
     }
     None
 }
 pub fn claude(value: &Value) -> Option<Record> {
+    claude_conversation(value).filter(|record| record.role == MessageRole::Agent)
+}
+pub fn claude_conversation(value: &Value) -> Option<Record> {
+    if value["isSidechain"] != true && value["type"] == "user" {
+        let text = value["message"]["content"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| {
+                Some(
+                    value["message"]["content"]
+                        .as_array()?
+                        .iter()
+                        .filter(|p| p["type"] == "text")
+                        .filter_map(|p| p["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                )
+            })?;
+        return Some(Record {
+            question_replies: vec![],
+            text,
+            kind: 7,
+            role: MessageRole::User,
+            images: vec![],
+        });
+    }
+
     if value["isSidechain"] == true || value["type"] != "assistant" {
         return None;
     }
     Some(Record {
+        question_replies: vec![],
         text: value["message"]["content"]
             .as_array()?
             .iter()
@@ -228,6 +330,7 @@ pub fn claude(value: &Value) -> Option<Record> {
             .collect::<Vec<_>>()
             .join("\n"),
         kind: 2,
+        role: MessageRole::Agent,
         images: vec![],
     })
 }
@@ -245,8 +348,10 @@ pub fn cline(path: &Path, before: Option<&str>, anchor: Option<&str>) -> Result<
         (value["type"] == "say"
             && matches!(value["say"].as_str(), Some("text" | "completion_result")))
         .then(|| Record {
+            question_replies: vec![],
             text: value["text"].as_str().unwrap_or("").to_owned(),
             kind: 3,
+            role: MessageRole::Agent,
             images: vec![],
         })
     };
@@ -274,7 +379,9 @@ pub fn cline(path: &Path, before: Option<&str>, anchor: Option<&str>) -> Result<
             continue;
         }
         return Ok(Some(Message {
+            question_replies: record.question_replies.clone(),
             cursor: cursor(&metadata, index as u64, &record),
+            role: record.role,
             text: record.text.trim_end().into(),
             images: record.images,
         }));
@@ -413,4 +520,115 @@ mod image_tests {
                 .is_none()
         );
     }
+}
+
+#[cfg(test)]
+mod conversation_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn conversation_pages_preserve_authors_repeated_inputs_and_role_specific_anchors() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("conversation.jsonl");
+        let row = |role: &str, text: &str| {
+            json!({"type":"response_item","payload":{"type":"message","role":role,"content":[{"type":"text","text":text}]}}).to_string()
+        };
+        std::fs::write(
+            &path,
+            [
+                row("user", "Same"),
+                row("user", "Same"),
+                row("assistant", "Same"),
+                row("user", "Next"),
+                row("assistant", "Latest"),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let anchor = Anchor {
+            message_id: None,
+            images: vec![],
+            text: "Latest".into(),
+            role: MessageRole::Agent,
+        };
+        let first = jsonl_from(&path, None, Some(&anchor), codex_conversation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (first.role, first.text.as_str()),
+            (MessageRole::User, "Next")
+        );
+        let second = jsonl_from(&path, Some(&first.cursor), None, codex_conversation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (second.role, second.text.as_str()),
+            (MessageRole::Agent, "Same")
+        );
+        let third = jsonl_from(&path, Some(&second.cursor), None, codex_conversation)
+            .unwrap()
+            .unwrap();
+        let fourth = jsonl_from(&path, Some(&third.cursor), None, codex_conversation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(third.role, MessageRole::User);
+        assert_eq!(fourth.role, MessageRole::User);
+        assert_ne!(third.cursor, fourth.cursor);
+        let user_anchor = Anchor {
+            message_id: None,
+            images: vec![],
+            text: "Same".into(),
+            role: MessageRole::User,
+        };
+        let older = jsonl_from(&path, None, Some(&user_anchor), codex_conversation)
+            .unwrap()
+            .unwrap();
+        assert_eq!(older.role, MessageRole::User);
+        assert_eq!(
+            jsonl(&path, None, Some("Latest"), codex)
+                .unwrap()
+                .unwrap()
+                .role,
+            MessageRole::Agent
+        );
+    }
+    #[test]
+    fn public_reply_envelopes_render_as_answers_instead_of_protocol_text() {
+        let reply = format!(
+            "<send_user_message_question_reply>\n{}\n</send_user_message_question_reply>",
+            json!([{"question":"Which scope?","answer":"The changed modules"}])
+        );
+        let record = codex_conversation(&json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":reply}]}})).unwrap();
+        assert_eq!(record.text, "Which scope?\nThe changed modules");
+        assert_eq!(record.role, MessageRole::User);
+    }
+}
+
+/// Read input only; tool output and answers to structured questions are not drafts.
+/// A bounded read on one provider worker; the stop position makes head checks cheap.
+pub(crate) fn conversation_page(
+    mut cursor: Option<String>,
+    count: usize,
+    stop_at: Option<&str>,
+    mut previous: impl FnMut(Option<&str>) -> Result<Option<Message>>,
+) -> crate::domain::history::Page {
+    let mut page = crate::domain::history::Page::default();
+    for _ in 0..count.clamp(1, 20) {
+        match previous(cursor.as_deref()) {
+            Ok(Some(message)) => {
+                if cursor.as_deref() == Some(&message.cursor) {
+                    page.error = Some("Conversation cursor did not advance".into());
+                    break;
+                }
+                cursor = Some(message.cursor.clone());
+                let reached_head = stop_at.is_some_and(|key| key == message.storage_key());
+                page.messages.push(message);
+                if reached_head { break; }
+            }
+            Ok(None) => { page.exhausted = true; break; }
+            Err(error) => { page.error = Some(error.to_string()); break; }
+        }
+    }
+    page.messages.reverse();
+    page
 }

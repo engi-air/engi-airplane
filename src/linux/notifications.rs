@@ -72,7 +72,7 @@ impl Notifications {
             if self.passive_seen.insert(notice.id) {
                 if let Some(bus) = &self.connection {
                     let args = (
-                        "AI Agent Monitor",
+                        "Engi Airplane",
                         0u32,
                         self.icon.to_string_lossy().as_ref(),
                         notice.content.title.as_str(),
@@ -186,7 +186,7 @@ impl Notifications {
                 .unwrap_or_default();
             let hints = HashMap::from([("desktop-entry", "ai-agent-monitor".to_variant())]);
             let args = (
-                "AI Agent Monitor",
+                "Engi Airplane",
                 0u32,
                 self.icon.to_string_lossy().as_ref(),
                 session.title.as_str(),

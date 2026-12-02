@@ -3,6 +3,21 @@ use crate::agents::interaction::{Action, Choice, Interaction, Question, Response
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+fn tool_approval(request: &Value) -> bool {
+    let params = &request["params"];
+    let schema = &params["requestedSchema"];
+    request["method"] == "mcpServer/elicitation/request"
+        && params["mode"] == "form"
+        && params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+        && schema["type"] == "object"
+        && schema["properties"]
+            .as_object()
+            .is_some_and(|p| p.is_empty())
+        && schema
+            .get("required")
+            .is_none_or(|r| r.as_array().is_some_and(|r| r.is_empty()))
+}
+
 fn decisions(request: &Value) -> Vec<Value> {
     let params = &request["params"];
     if let Some(decisions) = params["availableDecisions"].as_array() {
@@ -89,6 +104,25 @@ pub fn interaction(request: &Value) -> Interaction {
     let params = &request["params"];
     let mut result = Interaction::default();
     match request["method"].as_str() {
+        Some("mcpServer/elicitation/request") if tool_approval(request) => {
+            // Keep connector approvals out of text-only Auto allow rules: the
+            // same tool name can be called with different mutation arguments.
+            result.actions = vec![
+                Action {
+                    id: "mcp:accept".into(),
+                    label: "Allow once".into(),
+                    detail: String::new(),
+                },
+                Action {
+                    id: "mcp:decline".into(),
+                    label: "Deny".into(),
+                    detail: String::new(),
+                },
+            ];
+            if params["_meta"]["tool_params"].is_object() {
+                result.command = serde_json::to_string_pretty(&params["_meta"]["tool_params"]).ok();
+            }
+        }
         Some("item/commandExecution/requestApproval" | "item/fileChange/requestApproval") => {
             if request["method"] == "item/commandExecution/requestApproval" {
                 result.command = params["command"]
@@ -189,6 +223,25 @@ pub fn interaction(request: &Value) -> Interaction {
     result
 }
 
+pub fn app_server_response(request: &Value, response: &Response) -> Option<Value> {
+    if tool_approval(request) {
+        let Response::Action(id) = response else {
+            return None;
+        };
+        return match id.as_str() {
+            "mcp:accept" => Some(json!({"action":"accept","content":{}})),
+            "mcp:decline" => Some(json!({"action":"decline"})),
+            _ => None,
+        };
+    }
+    let (_, field, result) = wire_response(request, response)?;
+    Some(if field == "decision" {
+        json!({"decision":result})
+    } else {
+        result
+    })
+}
+
 pub fn wire_response(
     request: &Value,
     response: &Response,
@@ -274,6 +327,38 @@ pub fn follower_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn connector_approval_is_explicit_and_has_no_persistent_or_auto_allow_choice() {
+        let mut request = json!({"id":"mcp-1","method":"mcpServer/elicitation/request","params":{
+            "mode":"form","requestedSchema":{"type":"object","properties":{}},
+            "_meta":{"codex_approval_kind":"mcp_tool_call","persist":["session","always"],"tool_params":{"pr_number":3110,"base_branch":"rc"}}
+        }});
+        let controls = interaction(&request);
+        assert_eq!(
+            controls
+                .actions
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
+            ["mcp:accept", "mcp:decline"]
+        );
+        assert!(controls.command.unwrap().contains("3110"));
+        assert_eq!(
+            app_server_response(&request, &Response::Action("mcp:accept".into())),
+            Some(json!({"action":"accept","content":{}}))
+        );
+        assert_eq!(
+            app_server_response(&request, &Response::Action("mcp:decline".into())),
+            Some(json!({"action":"decline"}))
+        );
+        assert!(app_server_response(&request, &Response::Action("allow".into())).is_none());
+        assert!(app_server_response(&request, &Response::Action("mcp:always".into())).is_none());
+        request["params"]["requestedSchema"]["properties"] = json!({"answer":{"type":"string"}});
+        assert!(interaction(&request).actions.is_empty());
+        assert!(app_server_response(&request, &Response::Action("mcp:accept".into())).is_none());
+        request["params"]["mode"] = json!("openai/userVerification");
+        assert!(interaction(&request).actions.is_empty());
+    }
     #[test]
     fn offered_decisions_are_authoritative_and_preserve_amendments() {
         let request = json!({"method":"item/commandExecution/requestApproval","params":{"availableDecisions":["decline",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["git","status"]}}]}});

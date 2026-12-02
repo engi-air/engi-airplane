@@ -3,6 +3,7 @@ use crate::{domain::session::Session, macos::bridge::PlatformCommand};
 use tokio::sync::mpsc;
 pub type Sender = mpsc::Sender<Event>;
 pub enum Event {
+    SwiftUI(crate::actors::human::swiftui::WindowAction),
     Toggle,
     Stop,
     ShowRequest {

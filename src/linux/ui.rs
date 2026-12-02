@@ -34,6 +34,9 @@ pub struct Desktop {
     events: RefCell<mpsc::Receiver<UiEvent>>,
     panel: panel::Panel,
     list: gtk::Box,
+    repository_entries: gtk::Box,
+    repository_signature: RefCell<String>,
+    repository_operation: RefCell<Option<super::repository_operations::Panel>>,
     scroll: gtk::ScrolledWindow,
     footer: gtk::Box,
     usage: gtk::Box,
@@ -63,7 +66,7 @@ impl Desktop {
         platform: tokio::sync::mpsc::Receiver<platform::Event>,
     ) -> anyhow::Result<Rc<Self>> {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
-        window.set_title("AI Agent Monitor");
+        window.set_title("Engi Airplane");
         window.set_role("ai-agent-monitor-panel");
         window.set_decorated(false);
         window.set_resizable(false);
@@ -151,6 +154,8 @@ impl Desktop {
         root.pack_start(&overlay, true, true, 0);
         let empty = widgets::label("No open sessions", "empty", true);
         list.pack_start(&empty, false, false, 0);
+        let repository_entries = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        list.pack_start(&repository_entries, false, false, 0);
         let footer = gtk::Box::new(gtk::Orientation::Vertical, 6);
         style::class(&footer, "footer");
         let filter_label = widgets::label("", "filter", false);
@@ -194,7 +199,7 @@ impl Desktop {
         versions.pack_start(&release, false, false, 0);
         bottom.pack_start(&versions, true, true, 0);
         let gear = widgets::icon_button("emblem-system-symbolic", "Settings");
-        let quit = widgets::icon_button("system-shutdown-symbolic", "Quit AI Agent Monitor");
+        let quit = widgets::icon_button("system-shutdown-symbolic", "Quit Engi Airplane");
         gear.set_can_focus(false);
         quit.set_can_focus(false);
         bottom.pack_end(&quit, false, false, 0);
@@ -218,6 +223,9 @@ impl Desktop {
             events: RefCell::new(events),
             panel,
             list,
+            repository_entries,
+            repository_signature: RefCell::new(String::new()),
+            repository_operation: RefCell::new(None),
             scroll,
             footer,
             usage,
@@ -390,6 +398,18 @@ impl Desktop {
             };
             match event {
                 platform::Event::Toggle => self.show(),
+                platform::Event::Platform(platform::PlatformCommand::ActivateApplication {
+                    target,
+                    ..
+                }) => {
+                    if let Some(target) = target {
+                        let timestamp = self.activation_time.replace(0);
+                        if let Err(error) = super::open_session(&target, timestamp) {
+                            self.error.set_text(&error.to_string());
+                            self.error.show();
+                        }
+                    }
+                }
                 platform::Event::Platform(platform::PlatformCommand::Open(target)) => {
                     let timestamp = self.activation_time.replace(0);
                     if self.attached.get() && self.panel.activate_editor(&target, timestamp) {
@@ -517,6 +537,12 @@ impl Desktop {
             self.release.hide();
             self.version.show();
         }
+        super::repository_operations::sync(
+            &self.window,
+            &state.repository_action,
+            &self.handle,
+            &mut self.repository_operation.borrow_mut(),
+        );
         self.notifications.borrow_mut().update(&state);
         self.panel.publish(&state, self.window.is_visible());
         if let Some(settings) = self.settings.borrow().as_ref() {
@@ -574,10 +600,38 @@ impl Desktop {
             let row = self.rows.borrow().get(&s.key()).cloned().unwrap();
             row.update(self, s, &state);
         }
+        let query = self.query.borrow().to_lowercase();
+        let candidates: Vec<_> = state
+            .repository_candidates()
+            .into_iter()
+            .filter(|row| {
+                query.is_empty()
+                    || format!(
+                        "{} {} {} {}",
+                        row.title,
+                        row.repository_name,
+                        row.directory.as_deref().unwrap_or(""),
+                        row.branch.as_deref().unwrap_or("")
+                    )
+                    .to_lowercase()
+                    .contains(&query)
+            })
+            .collect();
+        let signature = serde_json::to_string(&candidates).unwrap_or_default();
+        if *self.repository_signature.borrow() != signature {
+            super::repository_entries::render(&self.repository_entries, &candidates, &self.handle);
+            self.repository_signature.replace(signature);
+        }
+        if self.repository_entries.parent().is_none() {
+            self.list
+                .pack_start(&self.repository_entries, false, false, 0);
+        }
+        self.list.reorder_child(&self.repository_entries, -1);
         self.empty
             .set_text(model::empty_text(&state, &self.query.borrow()));
         self.list.show_all();
-        self.empty.set_visible(sessions.is_empty());
+        self.empty
+            .set_visible(sessions.is_empty() && candidates.is_empty());
         self.filter_label
             .set_text(&format!("Filter: {}", self.query.borrow()));
         self.filter_label
@@ -1288,14 +1342,6 @@ impl Row {
         let folder = widgets::meta("folder-symbolic", &short);
         folder.set_tooltip_text(Some(&cwd.display().to_string()));
         self.metadata.pack_start(&folder, false, false, 0);
-        if let Some(branch) = &session.git_branch {
-            self.metadata.pack_start(
-                &widgets::meta("vcs-branch-symbolic", branch),
-                false,
-                false,
-                0,
-            );
-        }
         if let Some(label) = session.model_label() {
             let row = widgets::meta("computer-chip-symbolic", &label);
             row.set_tooltip_text(Some(&format!(
@@ -1303,6 +1349,14 @@ impl Row {
                 session.model.as_deref().unwrap_or_default()
             )));
             self.metadata.pack_start(&row, false, false, 0);
+        }
+        if let Some(branch) = &session.git_branch {
+            self.metadata.pack_start(
+                &widgets::meta("vcs-branch-symbolic", branch),
+                false,
+                false,
+                0,
+            );
         }
         self.detail.show_all();
         self.feedback.set_visible(!feedback.is_empty());
@@ -1407,6 +1461,7 @@ mod tests {
         let (tx, mut commands) = tokio::sync::mpsc::channel(256);
         let (_published, state_rx) = tokio::sync::watch::channel(Arc::new(state));
         let handle = monitor::Handle {
+            updates: None,
             tx,
             state: state_rx,
         };

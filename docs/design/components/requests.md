@@ -32,7 +32,7 @@ Codex adapter maps current protocol decisions to captions:
 
 Available decisions govern alternatives; defaults are synthesized **by the adapter** where Codex omits `availableDecisions`, not by frontends. Unsupported decisions are omitted. Command approval default is Allow once,Deny plus valid amendments/session alternative if available; file approval includes Allow all edits. Option picker can be shown as body but has no implemented decision translation. Claude ordinary permission capability is Allow only. Cline has no remote approval action. See [requests.rs](../../../src/agents/codex/requests.rs) `decisions`, `decision_label`, `decision_detail`, `interaction`; [runtime](../../../src/agents/codex/runtime.rs) `body`.
 
-**RQ-01a — Scoped action disclosure (M/H implemented).** Actions with a nonempty detail (for example **Allow similar**) render as a natural-width split pill with a trailing 28-point disclosure segment, a thin internal vertical divider and a continuous shared surface. There is no gap or detached circular button between the action and disclosure. The detail starts hidden. Clicking the disclosure MUST reveal the literal, selectable monospace prefix/host/JSON below that row; clicking it again MUST hide it. There is no duplicate action-label caption. Revealing details MUST NOT submit an approval. The action remains independently clickable while details are hidden or visible. Disclosure is excluded from custom keyboard traversal and does not take keyboard focus on pointer activation. Expansion is keyed by the request and action, survives unchanged-request redraws, and resets when the popup closes (M) or the renderer is remounted (H). Expanding native details recalculates the popup document height. Revealed scope text is fully shown rather than requiring a second expander. M/H decisions use natural caption widths rather than equal stretched columns. Immediate decisions precede scoped decisions in one wrapping row with a 10 pt gap. A scoped button and its disclosure form an indivisible block for wrapping. **Allow similar** has no checkmark; Allow once retains its checkmark and Deny its cross. Expanded scope text occupies a full-width row below all decision buttons. Expanding/collapsing scope MUST NOT change decision button positions or widths. On insufficient width, wrap only between decision blocks. G retains its existing detailed-action layout; parity is outstanding. Sources: `menu.rs` `request_context`, `request_action_layout`, `respond_to_request`; `monitor.js` `requestMarkup` and scope click handler; `monitor.css` `.aam-scope-row`, `.aam-scope-toggle`.
+**RQ-01a — Scoped action disclosure (M/H implemented).** Actions with a nonempty detail (for example **Allow similar**) render as a natural-width split pill with a trailing 28-point disclosure segment, a thin internal vertical divider and a continuous shared surface. There is no gap or detached circular button between the action and disclosure. The detail starts hidden. Clicking the disclosure MUST reveal the literal, selectable monospace prefix/host/JSON below that row; clicking it again MUST hide it. There is no duplicate action-label caption. Revealing details MUST NOT submit an approval. The action remains independently clickable while details are hidden or visible. Disclosure is excluded from custom keyboard traversal and does not take keyboard focus on pointer activation. Expansion is keyed by the request and action, survives unchanged-request redraws, and resets when the popup closes (M) or the renderer is remounted (H). Expanding native details recalculates the popup document height. Revealed scope text is fully shown rather than requiring a second expander. M/H decisions use natural caption widths rather than equal stretched columns. Immediate decisions precede scoped decisions in one wrapping row with a 10 pt gap. A scoped button and its disclosure form an indivisible block for wrapping. M/H approval decisions have text-only labels: no checkmark on Allow once/Allow similar and no cross on Deny. The request text-to-decision gap is 20 pt/px when the decisions directly follow the request body. Expanded scope text occupies a full-width row below all decision buttons. Expanding/collapsing scope MUST NOT change decision button positions or widths. On insufficient width, wrap only between decision blocks. G retains its existing detailed-action layout; parity is outstanding. Sources: `menu.rs` `request_context`, `request_action_layout`, `respond_to_request`; `monitor.js` `requestMarkup` and scope click handler; `monitor.css` `.aam-scope-row`, `.aam-scope-toggle`.
 
 **RQ-02 — Main command disclosure (M/H implemented).** For a command approval offering **Allow once** (or **Allow**), the main command MUST start fully hidden. The primary decision is a split pill: its text segment submits the existing approval action, and a separate trailing 28-point disclosure segment toggles command visibility. A thin vertical divider separates the segments inside the same continuous surface. There is no separate **Command** caption or command button above the decisions. The disclosure MUST NOT submit, select or change the approval decision, and MUST remain outside custom keyboard traversal without taking focus on pointer activation. Native tooltips/accessibility labels are **Show command** / **Hide command**.
 
@@ -91,3 +91,35 @@ M ordinary action failures do not have the same inline status renderer as questi
 3. Preset selection in a multiple form changes radio only; Space/Enter picks it. Input Enter leaves menu open; Send creates one response only if complete.
 4. Change only command/options under same approval ID: controls rebuilt, old controls rejected. Repeat unrelated snapshots: draft/caret/focus remain where source supports it.
 5. Resolve in agent or Telegram while local field focused: request and old focus disappear after reconciliation; message stays. Test sending, uncertain, failed, expired and unsupported separately.
+
+### Enter activation in the current SwiftUI and web frontends
+
+Enter on a keyboard-focused session title opens its application. Enter on an
+action or Send answer button activates that button once, subject to its enabled
+and validation state. Enter on an answer choice only selects that answer,
+including in a single-question request; it MUST NOT submit. Submission requires
+explicit activation of Send answer. Mouse clicks on single-question preset
+buttons retain their direct-submit behavior. Editor handling takes precedence:
+plain Enter in a custom-answer field selects/commits the custom answer without
+submitting, while the composer and modified-Enter rules retain their established
+behavior. The diagnostic AppKit and GNOME frontends have not been changed by this
+revision. Sources: `State/KeyboardNavigation.swift`, `src/web/monitor.js` keydown
+handler. This supersedes earlier descriptions of single-question keyboard
+activation for SwiftUI and web.
+
+
+Web approval action rows use one compact 32px minimum outer height on desktop
+and coarse-pointer screens. The former touch-only 44px override is removed.
+Split controls include their wrapper border in that height; label and disclosure
+parts stretch to the same row height as ordinary action buttons. Long labels
+retain natural wrapping rather than being clipped to a fixed height. This change
+does not resize the native buttons or unrelated header controls. Source:
+`src/web/monitor.css` (`--aam-decision-height`, `.aam-command-split`).
+
+<a id="req-auto-allow"></a>
+## Manual confirmation
+
+Auto allow has been removed from permission forms and session settings. Saved
+rules no longer dispatch replies, and legacy RememberAutoAllow commands are
+ignored. Each request requires an explicit manual response. Old records remain
+readable to preserve historical messages.

@@ -10,7 +10,7 @@ use std::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-fn executable() -> Result<PathBuf> {
+pub(super) fn executable() -> Result<PathBuf> {
     let home = crate::app::core::home();
     let mut paths = std::env::var_os("PATH")
         .map(|value| {

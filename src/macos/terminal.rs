@@ -18,6 +18,83 @@ pub fn target(session: &Session) -> String {
     url.to_string()
 }
 
+/// Explicit inventory action, distinct from focusing an already-live client.
+pub fn launch_target(cwd: &Path, resume: Option<&str>) -> String {
+    let mut url = url::Url::parse("agent-monitor-terminal://launch").unwrap();
+    url.query_pairs_mut()
+        .append_pair("agent", "codex")
+        .append_pair("cwd", &cwd.to_string_lossy());
+    if let Some(id) = resume {
+        url.query_pairs_mut().append_pair("id", id);
+    }
+    url.to_string()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Launch {
+    cwd: PathBuf,
+    resume: Option<String>,
+}
+fn launch_request(value: &str) -> Option<Launch> {
+    let url = url::Url::parse(value).ok()?;
+    if url.scheme() != SCHEME || url.host_str() != Some("launch") {
+        return None;
+    }
+    let fields: HashMap<_, _> = url
+        .query_pairs()
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    if fields.get("agent")?.as_str() != "codex" {
+        return None;
+    }
+    let cwd = PathBuf::from(fields.get("cwd")?);
+    if !cwd.is_absolute() {
+        return None;
+    }
+    let resume = fields.get("id").cloned();
+    if resume.as_ref().is_some_and(|id| id.trim().is_empty()) {
+        return None;
+    }
+    Some(Launch { cwd, resume })
+}
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+fn launch_command(launch: &Launch) -> String {
+    let start = match &launch.resume {
+        Some(id) => format!("codex resume -- {}", shell_quote(id)),
+        None => "codex".into(),
+    };
+    format!(
+        "cd -- {} && {start}",
+        shell_quote(&launch.cwd.to_string_lossy())
+    )
+}
+fn launch(launch: Launch) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        launch.cwd.is_dir(),
+        "Restore the missing worktree folder before opening Terminal"
+    );
+    let command = launch_command(&launch);
+    let (status, _, error) = output_with_timeout(
+        Command::new("/usr/bin/osascript").args(["-e", LAUNCH_SCRIPT, "--", &command]),
+        Duration::from_secs(30),
+    )?;
+    anyhow::ensure!(
+        status == Some(0),
+        "Could not start Codex in Terminal: {}",
+        error.trim()
+    );
+    Ok(())
+}
+const LAUNCH_SCRIPT: &str = r#"on run argv
+    set startCommand to item 1 of argv
+    tell application id "com.apple.Terminal"
+        do script startCommand
+        activate
+    end tell
+end run"#;
+
 #[derive(Debug)]
 struct Process {
     pid: u32,
@@ -122,8 +199,24 @@ fn directories(text: &str) -> HashMap<u32, PathBuf> {
 }
 
 pub fn open(value: &str) -> Option<bool> {
+    if let Some(request) = launch_request(value) {
+        std::thread::spawn(move || {
+            if let Err(error) = launch(request) {
+                eprintln!("ai-agent-monitor: {error:#}");
+            }
+        });
+        return Some(true);
+    }
+    dispatch(value, false)
+}
+
+pub fn activate(value: &str) -> Option<bool> {
+    dispatch(value, true)
+}
+
+fn activation_target(value: &str) -> Option<(String, String, PathBuf)> {
     let url = url::Url::parse(value).ok()?;
-    if url.scheme() != SCHEME {
+    if url.scheme() != SCHEME || url.host_str() != Some("session") {
         return None;
     }
     let query: HashMap<_, _> = url
@@ -132,15 +225,32 @@ pub fn open(value: &str) -> Option<bool> {
         .collect();
     let agent = query.get("agent")?.clone();
     if !matches!(agent.as_str(), "codex" | "claude") {
-        return Some(false);
+        return None;
     }
-    let id = query.get("id")?.clone();
-    let cwd = PathBuf::from(query.get("cwd")?);
-    // Process discovery and Apple Events must not stall the menu's main thread.
+    Some((
+        agent,
+        query.get("id")?.clone(),
+        PathBuf::from(query.get("cwd")?),
+    ))
+}
+fn dispatch(value: &str, application_only: bool) -> Option<bool> {
+    let (agent, id, cwd) = activation_target(value)?;
     std::thread::spawn(move || {
-        let _ = focus(&agent, &id, &cwd);
+        let _ = focus(&agent, &id, &cwd, application_only);
     });
     Some(true)
+}
+
+/// Report the actual terminal host after its application-only activation command.
+/// Discovery/Apple Events stay off the menu's main thread.
+pub fn activate_observed(value: &str) -> Option<std::sync::mpsc::Receiver<Option<String>>> {
+    let (agent, id, cwd) = activation_target(value)?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let app = focus(&agent, &id, &cwd, true).ok().flatten();
+        let _ = tx.send(app.map(|path| path.to_string_lossy().into_owned()));
+    });
+    Some(rx)
 }
 
 fn processes() -> anyhow::Result<HashMap<u32, Process>> {
@@ -171,20 +281,33 @@ fn processes() -> anyhow::Result<HashMap<u32, Process>> {
     Ok(processes)
 }
 
-/// A daemon-held rollout is not sufficient: every visible terminal session
-/// needs a live foreground client. One client can account for only one session.
-pub(crate) fn retain_live_codex(sessions: &mut Vec<Session>, files: &str) -> anyhow::Result<()> {
-    if !sessions
-        .iter()
-        .any(|session| session.client == crate::agents::sessions::Client::Terminal)
-    {
+/// Reconcile current foreground clients, including threads originally created in
+/// VS Code. A daemon-held rollout alone cannot keep a terminal session visible.
+/// One terminal client can account for only one session; live IDE membership is
+/// protected from directory-only guesses.
+pub(crate) fn retain_live_codex(
+    sessions: &mut Vec<Session>,
+    files: &str,
+    live_ide_ids: &HashSet<String>,
+) -> anyhow::Result<()> {
+    if !sessions.iter().any(|session| {
+        matches!(
+            session.client,
+            crate::agents::sessions::Client::Terminal | crate::agents::sessions::Client::VSCode
+        )
+    }) {
         return Ok(());
     }
     let processes = processes()?;
     let directories = directories(files);
     let candidates: Vec<_> = sessions
         .iter()
-        .filter(|session| session.client == crate::agents::sessions::Client::Terminal)
+        .filter(|session| {
+            matches!(
+                session.client,
+                crate::agents::sessions::Client::Terminal | crate::agents::sessions::Client::VSCode
+            )
+        })
         .map(|session| {
             (
                 session.id.clone(),
@@ -194,7 +317,13 @@ pub(crate) fn retain_live_codex(sessions: &mut Vec<Session>, files: &str) -> any
             )
         })
         .collect();
-    let live = live_ids(&processes, &directories, &candidates);
+    let live = live_ids(&processes, &directories, &candidates, live_ide_ids);
+    for session in sessions.iter_mut() {
+        if live.contains(&session.id) {
+            session.client = crate::agents::sessions::Client::Terminal;
+            session.workspace = None;
+        }
+    }
     sessions.retain(|session| {
         session.client != crate::agents::sessions::Client::Terminal || live.contains(&session.id)
     });
@@ -205,6 +334,7 @@ fn live_ids(
     processes: &HashMap<u32, Process>,
     directories: &HashMap<u32, PathBuf>,
     sessions: &[(String, PathBuf, i64)],
+    live_ide_ids: &HashSet<String>,
 ) -> HashSet<String> {
     let mut clients: Vec<_> = processes
         .values()
@@ -236,7 +366,7 @@ fn live_ids(
     });
     let mut remaining: Vec<_> = sessions
         .iter()
-        .filter(|(id, _, _)| !live.contains(id))
+        .filter(|(id, _, _)| !live.contains(id) && !live_ide_ids.contains(id))
         .collect();
     remaining.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
     for (id, cwd, _) in remaining {
@@ -252,7 +382,12 @@ fn live_ids(
     live
 }
 
-fn focus(agent: &str, id: &str, cwd: &Path) -> anyhow::Result<()> {
+fn focus(
+    agent: &str,
+    id: &str,
+    cwd: &Path,
+    application_only: bool,
+) -> anyhow::Result<Option<PathBuf>> {
     let timeout = Duration::from_secs(3);
     let processes = processes()?;
     // lsof limits cwd discovery to the agent's processes and the current user.
@@ -295,12 +430,17 @@ fn focus(agent: &str, id: &str, cwd: &Path) -> anyhow::Result<()> {
                 Command::new("/usr/bin/open").arg("-a").arg(&apps[0]),
                 timeout,
             )?;
+            return Ok(Some(apps[0].to_path_buf()));
         }
-        return Ok(());
+        return Ok(None);
     };
     let Some(app) = host(&processes, process.pid) else {
-        return Ok(());
+        return Ok(None);
     };
+    if application_only {
+        output_with_timeout(Command::new("/usr/bin/open").arg("-a").arg(&app), timeout)?;
+        return Ok(Some(app.to_path_buf()));
+    }
     let tty = format!("/dev/{}", process.tty);
     if app.file_name().is_some_and(|name| name == "Terminal.app") {
         output_with_timeout(
@@ -314,9 +454,9 @@ fn focus(agent: &str, id: &str, cwd: &Path) -> anyhow::Result<()> {
         )?;
     } else {
         // Hosts without a tab scripting interface still receive application focus.
-        output_with_timeout(Command::new("/usr/bin/open").arg("-a").arg(app), timeout)?;
+        output_with_timeout(Command::new("/usr/bin/open").arg("-a").arg(&app), timeout)?;
     }
-    Ok(())
+    Ok(Some(app.to_path_buf()))
 }
 
 const TERMINAL_SCRIPT: &str = r#"on run argv
@@ -357,6 +497,74 @@ end run"#;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inventory_launch_is_explicit_and_does_not_route_as_existing_client_focus() {
+        let path = std::path::Path::new("/tmp/project with 'quotes'");
+        for id in [None, Some("thread-id")] {
+            let target = super::launch_target(path, id);
+            let request = super::launch_request(&target).unwrap();
+            assert_eq!(request.cwd, path);
+            assert_eq!(request.resume.as_deref(), id);
+            assert!(super::activation_target(&target).is_none());
+        }
+        for invalid in [
+            "agent-monitor-terminal://launch?agent=codex&cwd=relative",
+            "agent-monitor-terminal://launch?agent=claude&cwd=/tmp",
+            "agent-monitor-terminal://launch?agent=codex&cwd=/tmp&id=",
+        ] {
+            assert!(super::launch_request(invalid).is_none());
+        }
+        assert!(
+            super::launch_request("agent-monitor-terminal://session?agent=codex&cwd=/tmp&id=live")
+                .is_none()
+        );
+        assert!(
+            super::activation_target(
+                "agent-monitor-terminal://session?agent=codex&cwd=/tmp&id=live"
+            )
+            .is_some()
+        );
+    }
+    #[test]
+    fn terminal_start_uses_exact_directory_and_resume_identity_without_shell_expansion() {
+        let temporary = tempfile::tempdir().unwrap();
+        let path = temporary
+            .path()
+            .join("project 'quoted' $(printf ignored); space");
+        std::fs::create_dir(&path).unwrap();
+        for id in [None, Some("thread'; printf injected; #")] {
+            let launch = super::Launch {
+                cwd: path.clone(),
+                resume: id.map(str::to_owned),
+            };
+            // A shell-local fake codex records arguments; no real agent is started.
+            let script = format!(
+                "codex() {{ printf '%s\\0' \"$PWD\" \"$@\"; }}\n{}",
+                super::launch_command(&launch)
+            );
+            let result = std::process::Command::new("/bin/zsh")
+                .args(["-f", "-c", &script])
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let actual = result
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter(|value| !value.is_empty())
+                .map(|value| String::from_utf8_lossy(value).into_owned())
+                .collect::<Vec<_>>();
+            let mut expected = vec![path.to_string_lossy().into_owned()];
+            if let Some(id) = id {
+                expected.extend(["resume".into(), "--".into(), id.into()]);
+            }
+            assert_eq!(actual, expected);
+        }
+    }
+
     #[test]
     fn versioned_claude_binary_routes_to_its_terminal() {
         let processes = super::process_lines(
@@ -452,16 +660,61 @@ mod tests {
             ),
         ];
         assert_eq!(
-            live_ids(&processes, &dirs, &sessions),
+            live_ids(&processes, &dirs, &sessions, &HashSet::new()),
             HashSet::from(["current".into(), resumed.into()])
         );
         processes.remove(&10);
         assert_eq!(
-            live_ids(&processes, &dirs, &sessions),
+            live_ids(&processes, &dirs, &sessions, &HashSet::new()),
             HashSet::from([resumed.into()])
         );
         processes.remove(&30);
-        assert!(live_ids(&processes, &dirs, &sessions).is_empty());
+        assert!(live_ids(&processes, &dirs, &sessions, &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn terminal_resume_can_match_an_editor_origin_without_stealing_live_ide_membership() {
+        let processes = process_lines("10 2 ttys001 codex\n20 1 ?? /bin/codex");
+        let dirs = HashMap::from([
+            (10, PathBuf::from("/project")),
+            (20, PathBuf::from("/closed")),
+        ]);
+        let sessions = vec![
+            ("editor-still-open".into(), PathBuf::from("/project"), 9),
+            ("resumed-from-editor".into(), PathBuf::from("/project"), 2),
+            ("closed-editor".into(), PathBuf::from("/closed"), 3),
+        ];
+        assert_eq!(
+            live_ids(
+                &processes,
+                &dirs,
+                &sessions,
+                &HashSet::from(["editor-still-open".into()])
+            ),
+            HashSet::from(["resumed-from-editor".into()])
+        );
+        assert!(
+            live_ids(
+                &processes,
+                &dirs,
+                &sessions,
+                &sessions.iter().map(|s| s.0.clone()).collect()
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn explicit_terminal_resume_identity_overrides_origin_and_directory() {
+        let id = "01a188b1-a902-7540-9b67-94747ca1ccf2";
+        let mut processes = process_lines("10 2 ttys001 codex");
+        processes.get_mut(&10).unwrap().args = format!("codex resume {id}");
+        let dirs = HashMap::from([(10, PathBuf::from("/different"))]);
+        let sessions = vec![(id.into(), PathBuf::from("/original"), 1)];
+        assert_eq!(
+            live_ids(&processes, &dirs, &sessions, &HashSet::from([id.into()])),
+            HashSet::from([id.into()])
+        );
     }
 
     #[test]

@@ -18,6 +18,11 @@ name = "visual_frontend"
 path = "tests/visual_frontend.rs"
 harness = false
 
+[[test]]
+name = "swiftui_frontend"
+path = "tests/swiftui_frontend.rs"
+harness = false
+
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros", "process"] }
 anyhow = "1"
@@ -41,6 +46,7 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 url = "2"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ngrok = { version = "0.19.1", default-features = false, features = ["ring"] }
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "regex-fancy"] }
 
 [dev-dependencies]
 flate2 = "1"
@@ -53,7 +59,7 @@ unicode-segmentation = "1"
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSTitlebarAccessoryViewController", "NSLayoutConstraint", "NSScroller", "NSCursor", "NSProgressIndicator", "NSPasteboard", "NSAlert", "NSTabViewController", "NSTabView", "NSTabViewItem", "NSViewController", "NSToolbar", "NSPopUpButton", "NSSecureTextField", "NSAttributedString", "NSAppearance", "NSColorList", "NSAccessibility", "NSSwitch", "NSBezierPath", "NSGradient", "NSColorSpace", "NSImageRep", "NSBitmapImageRep", "NSShadow", "NSAffineTransform", "NSGraphicsContext", "NSApplication", "NSAnimationContext", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSScreen", "NSView", "NSEvent", "NSControl", "NSButton", "NSButtonCell", "NSImage", "NSTextField", "NSText", "NSTextTable", "NSTextView", "NSTextStorage", "NSTextContainer", "NSLayoutManager", "NSImageView", "NSImageCell", "NSScrollView", "NSClipView", "NSCell", "NSTextFieldCell", "NSParagraphStyle", "NSMenu", "NSMenuItem", "NSBox", "NSUserInterfaceItemIdentification", "NSFont", "NSFontDescriptor", "objc2-core-foundation", "NSColor", "NSGraphics", "block2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSTitlebarAccessoryViewController", "NSLayoutConstraint", "NSScroller", "NSCursor", "NSProgressIndicator", "NSPasteboard", "NSAlert", "NSTabViewController", "NSTabView", "NSTabViewItem", "NSViewController", "NSToolbar", "NSPopUpButton", "NSSecureTextField", "NSAttributedString", "NSStringDrawing", "NSAppearance", "NSColorList", "NSAccessibility", "NSSwitch", "NSBezierPath", "NSGradient", "NSColorSpace", "NSImageRep", "NSBitmapImageRep", "NSShadow", "NSAffineTransform", "NSGraphicsContext", "NSApplication", "NSAnimationContext", "NSResponder", "NSRunningApplication", "NSWorkspace", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSPanel", "NSScreen", "NSView", "NSEvent", "NSControl", "NSButton", "NSButtonCell", "NSImage", "NSTextField", "NSText", "NSTextTable", "NSTextView", "NSTextStorage", "NSTextContainer", "NSLayoutManager", "NSImageView", "NSImageCell", "NSScrollView", "NSClipView", "NSCell", "NSTextFieldCell", "NSParagraphStyle", "NSMenu", "NSMenuItem", "NSBox", "NSUserInterfaceItemIdentification", "NSFont", "NSFontDescriptor", "objc2-core-foundation", "NSColor", "NSGraphics", "block2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSPathUtilities", "NSAttributedString", "NSData", "NSUserDefaults", "NSArray", "NSDictionary", "NSError", "NSObject", "NSSet", "NSString", "NSURL", "NSRunLoop", "NSTimer", "NSDate", "NSDateFormatter", "NSNotification", "NSDistributedNotificationCenter", "NSIndexSet", "block2"] }
 objc2-user-notifications = { version = "0.3", features = ["block2"] }
 

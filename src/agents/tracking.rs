@@ -283,6 +283,7 @@ pub fn snapshot(r: &Record) -> Session {
             let time = crate::domain::session_activity::millis((r.updated / 1_000_000) as i64);
             __session.upsert_activity(crate::domain::session_activity::SessionActivity::Message(
                 crate::domain::session_activity::SessionMessage {
+                    question_replies: vec![],
                     id: format!("hook-message:{}", r.updated),
                     started_at: time,
                     updated_at: time,

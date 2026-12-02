@@ -11,6 +11,10 @@ pub enum Event {
 #[cfg(not(target_os = "macos"))]
 pub enum PlatformCommand {
     Open(String),
+    ActivateApplication {
+        client: crate::domain::session::Client,
+        target: Option<String>,
+    },
     Animation(bool),
     Applications(crate::domain::preferences::Applications),
 }
@@ -28,6 +32,7 @@ pub fn session_order(
 ) -> std::cmp::Ordering {
     use crate::domain::session::Client;
     let rank = |client| match client {
+        Client::Monitor => 0,
         Client::VSCode => 0,
         Client::Terminal => 1,
         Client::Desktop { .. } => 2,

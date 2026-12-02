@@ -1,7 +1,10 @@
 //! Codex backend with direct client and VS Code integrations.
 mod app_server;
 pub(crate) mod async_questions;
+mod history_db;
 pub(crate) mod images;
+pub(crate) mod managed;
+pub(crate) mod message_identity;
 mod models;
 mod progress;
 mod projection;
@@ -9,8 +12,10 @@ pub(crate) mod requests;
 mod rollout_cache;
 mod rollout_questions;
 pub(crate) mod runtime;
+pub(crate) mod saved_sessions;
 pub(crate) mod usage;
 pub(crate) mod usage_resets;
+mod user_text;
 pub(crate) mod vscode;
 
 use crate::{
@@ -28,10 +33,16 @@ use std::{
     time::Duration,
 };
 
+/// A provider message has one identity across the transcript and live transport.
+fn message_activity_id(source_id: &str) -> String {
+    format!("rollout-message:{source_id}")
+}
+
 /// Codex database, transcript, direct client and VS Code integration.
 pub struct Codex {
     runtime: runtime::Runtime,
     app_server: app_server::Runtime,
+    vscode_app_server: app_server::Runtime,
     updates: std::sync::Arc<tokio::sync::Notify>,
     images: std::cell::RefCell<images::Cache>,
     vscode: std::cell::RefCell<vscode::LogCache>,
@@ -45,6 +56,10 @@ impl Default for Codex {
             runtime: runtime::Runtime::with_updates(updates.clone()),
             app_server: app_server::Runtime::with_updates(
                 crate::app::core::codex_home().join("app-server-control/app-server-control.sock"),
+                updates.clone(),
+            ),
+            vscode_app_server: app_server::Runtime::with_vscode_updates(
+                crate::app::codex_bridge::socket_path(),
                 updates.clone(),
             ),
             updates,
@@ -94,7 +109,9 @@ impl SessionProvider for Codex {
             &self.images,
             &self.rollouts,
         )?;
+        managed::include_sessions(&mut sessions)?;
         self.app_server.observe(&mut sessions);
+        self.vscode_app_server.observe(&mut sessions);
         Ok(sessions)
     }
 
@@ -108,16 +125,38 @@ impl SessionProvider for Codex {
             if let Some(view) = live.remove(&session.id) {
                 session.set_authoritative(true);
                 session.activity = view.activity;
-                session.observe_activities(view.activities);
+                let activities = message_identity::align(session, view.activities);
+                session.observe_activities(activities);
             } else {
                 session.set_authoritative(false);
                 session.clear_current_action();
             }
         }
         self.app_server.observe(sessions);
+        self.vscode_app_server.observe(sessions);
         for session in sessions {
             session.set_interaction(self.interaction(session));
         }
+    }
+
+    fn conversation_page(
+        &self, session: &Session, before: Option<&str>, count: usize, stop_at: Option<&str>,
+    ) -> crate::domain::history::Page {
+        let read = || -> Result<crate::domain::history::Page> {
+            let home = crate::app::core::codex_home();
+            if let Some(database) = history_db::open_for_page(&home, &session.id, before)? {
+                return Ok(crate::agents::history::conversation_page(before.map(str::to_owned), count, stop_at, |cursor| {
+                    database.previous(cursor, None, true)
+                }));
+            }
+            let path = history_path(&home, &session.id)?;
+            Ok(crate::agents::history::conversation_page(before.map(str::to_owned), count, stop_at, |cursor| {
+                crate::agents::history::jsonl_from(&path, cursor, None, crate::agents::history::codex_conversation)
+            }))
+        };
+        read().unwrap_or_else(|error| crate::domain::history::Page {
+            error: Some(error.to_string()), ..Default::default()
+        })
     }
 
     fn previous_message(
@@ -125,12 +164,42 @@ impl SessionProvider for Codex {
         session: &Session,
         before: Option<&str>,
     ) -> Result<Option<crate::agents::history::Message>> {
+        if let Some(database) = history_db::open_for_page(&crate::app::core::codex_home(), &session.id, before)? {
+            let anchor = crate::domain::history::Anchor {
+                message_id: None,
+                images: session
+                    .images()
+                    .iter()
+                    .map(|image| image.id.clone())
+                    .collect(),
+                text: session.last_message().to_owned(),
+                role: crate::domain::session_activity::MessageRole::Agent,
+            };
+            return database.previous(before, Some(&anchor), false);
+        }
         let path = history_path(&crate::app::core::codex_home(), &session.id)?;
         crate::agents::history::jsonl(
             &path,
             before,
             Some(session.last_message()),
             crate::agents::history::codex,
+        )
+    }
+    fn previous_conversation_message(
+        &self,
+        session: &Session,
+        before: Option<&str>,
+        anchor: Option<&crate::domain::history::Anchor>,
+    ) -> Result<Option<crate::agents::history::Message>> {
+        if let Some(database) = history_db::open_for_page(&crate::app::core::codex_home(), &session.id, before)? {
+            return database.previous(before, anchor, true);
+        }
+        let path = history_path(&crate::app::core::codex_home(), &session.id)?;
+        crate::agents::history::jsonl_from(
+            &path,
+            before,
+            anchor,
+            crate::agents::history::codex_conversation,
         )
     }
 
@@ -144,6 +213,9 @@ impl SessionProvider for Codex {
     }
 
     fn open_target(&self, session: &Session) -> String {
+        if session.client == Client::Monitor {
+            return String::new();
+        }
         let storage = crate::app::core::vscode_home().join("User/workspaceStorage");
         if let Some(workspace) = &session.workspace {
             crate::app::core::vscode_file_target(workspace)
@@ -152,15 +224,39 @@ impl SessionProvider for Codex {
         }
     }
 
-    fn send_message(&self, session: &Session, text: &str) -> Result<()> {
-        if session.client == Client::Terminal {
-            self.app_server.send_message(session, text)
+    fn interrupt(&self, session: &Session) -> Result<()> {
+        if self.vscode_app_server.handles(session) {
+            self.vscode_app_server.interrupt(session)
+        } else if matches!(session.client, Client::Terminal | Client::Monitor) {
+            self.app_server.interrupt(session)
         } else {
-            self.runtime.send_message(&session.id, text)
+            self.runtime.interrupt(&session.id)
+        }
+    }
+    fn send_message(&self, session: &Session, text: &str) -> Result<()> {
+        self.send_message_with_images(session, text, &[])
+    }
+    fn send_message_with_images(
+        &self,
+        session: &Session,
+        text: &str,
+        images: &[String],
+    ) -> Result<()> {
+        if self.vscode_app_server.handles(session) {
+            self.vscode_app_server
+                .send_message_with_images(session, text, images)
+        } else if matches!(session.client, Client::Terminal | Client::Monitor) {
+            self.app_server
+                .send_message_with_images(session, text, images)
+        } else {
+            self.runtime
+                .send_message_with_images(&session.id, text, images)
         }
     }
     fn interaction(&self, session: &Session) -> crate::agents::interaction::Interaction {
-        if app_server::Runtime::owns_approval(session) {
+        if self.vscode_app_server.owns_pending(session) {
+            self.vscode_app_server.interaction(session)
+        } else if app_server::Runtime::owns_approval(session) {
             self.app_server.interaction(session)
         } else {
             self.runtime.interaction_for(session)
@@ -171,14 +267,19 @@ impl SessionProvider for Codex {
         session: &Session,
         response: &crate::agents::interaction::Response,
     ) -> crate::agents::interaction::Delivery {
-        if app_server::Runtime::owns_approval(session) {
+        if self.vscode_app_server.owns_pending(session) {
+            self.vscode_app_server.deliver(session, response)
+        } else if app_server::Runtime::owns_approval(session) {
             self.app_server.deliver(session, response)
         } else {
             self.runtime.deliver_for(session, response)
         }
     }
     fn respond(&self, session: &Session, response: &crate::agents::interaction::Response) -> bool {
-        if app_server::Runtime::owns_approval(session) {
+        if self.vscode_app_server.owns_pending(session) {
+            self.vscode_app_server.deliver(session, response)
+                == crate::agents::interaction::Delivery::Confirmed
+        } else if app_server::Runtime::owns_approval(session) {
             self.app_server.deliver(session, response)
                 == crate::agents::interaction::Delivery::Confirmed
         } else {
@@ -186,7 +287,12 @@ impl SessionProvider for Codex {
         }
     }
     fn allow(&self, session: &Session) -> bool {
-        if app_server::Runtime::owns_approval(session) {
+        if self.vscode_app_server.owns_pending(session) {
+            self.vscode_app_server.deliver(
+                session,
+                &crate::agents::interaction::Response::Action("allow".into()),
+            ) == crate::agents::interaction::Delivery::Confirmed
+        } else if app_server::Runtime::owns_approval(session) {
             self.app_server.deliver(
                 session,
                 &crate::agents::interaction::Response::Action("allow".into()),
@@ -233,21 +339,30 @@ fn open(
             .and_then(|id| names.get(id.trim()))
             .cloned();
     }
-    #[cfg(target_os = "macos")]
-    crate::macos::terminal::retain_live_codex(&mut sessions, &output)?;
     let vscode_ids = sessions
         .iter()
         .filter(|session| session.client == Client::VSCode)
         .map(|session| session.id.clone())
         .collect();
     let storage = crate::app::core::vscode_home().join("User/workspaceStorage");
-    if let Some(mut live) = vscode::live_sessions_with_writers(
+    let live = vscode::live_sessions_with_writers(
         &vscode_ids,
         &storage,
         &mut vscode_cache.borrow_mut(),
         &output,
         home,
-    ) {
+    );
+    // Creation metadata survives a resume in another app. Reconcile live terminal
+    // clients before filtering stale IDE membership; never guess away a live IDE.
+    #[cfg(target_os = "macos")]
+    crate::macos::terminal::retain_live_codex(
+        &mut sessions,
+        &output,
+        live.as_ref()
+            .map(|live| &live.active)
+            .unwrap_or(&vscode_ids),
+    )?;
+    if let Some(mut live) = live {
         // A shared backend can keep writing a rollout after its IDE window closed.
         // Require live extension-host membership or its own retained writer
         // when rotation has erased the membership event.
@@ -263,7 +378,8 @@ fn open(
     for session in &mut sessions {
         if let Some(live) = runtime.remove(&session.id) {
             session.activity = live.activity;
-            session.observe_activities(live.activities);
+            let activities = message_identity::align(session, live.activities);
+            session.observe_activities(activities);
             session.set_authoritative(true);
         } else {
             session.set_authoritative(false);
@@ -667,9 +783,10 @@ impl RolloutReader {
                 }
                 Some("agent_message") if !self.canonical => {
                     if let Some(text) = payload["message"].as_str().filter(|s| !s.is_empty()) {
-                        self.legacy.insert(format!("rollout-message:{source_id}"));
+                        self.legacy.insert(message_activity_id(&source_id));
                         session.upsert_activity(SessionActivity::Message(SessionMessage {
-                            id: format!("rollout-message:{source_id}"),
+                            question_replies: vec![],
+                            id: message_activity_id(&source_id),
                             started_at: time,
                             updated_at: time,
                             role: MessageRole::Agent,
@@ -690,9 +807,20 @@ impl RolloutReader {
                         .filter_map(|item| item["text"].as_str())
                         .collect::<Vec<_>>()
                         .join("\n");
-                    if !text.is_empty() {
+                    let question_replies = if payload["role"] == "user" {
+                        async_questions::user_question_replies(&text)
+                    } else {
+                        vec![]
+                    };
+                    let text = if payload["role"] == "user" {
+                        async_questions::display_user_text(&text)
+                    } else {
+                        text
+                    };
+                    if !text.trim().is_empty() {
                         session.upsert_activity(SessionActivity::Message(SessionMessage {
-                            id: format!("rollout-message:{source_id}"),
+                            question_replies,
+                            id: message_activity_id(&source_id),
                             started_at: time,
                             updated_at: time,
                             role: if payload["role"] == "user" {

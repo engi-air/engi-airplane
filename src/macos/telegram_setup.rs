@@ -55,10 +55,10 @@ fn from_name(name: &str, random: Option<&str>) -> String {
         Some(value) => format!("_{value}_bot"),
         None => "_bot".into(),
     };
-    canonical.truncate(32 - "aiagmon_".len() - suffix.len());
+    canonical.truncate(32 - "engiairplane_".len() - suffix.len());
     let base = canonical.trim_end_matches('_');
     let base = if base.is_empty() { "my" } else { base };
-    format!("aiagmon_{base}{suffix}")
+    format!("engiairplane_{base}{suffix}")
 }
 
 #[cfg(test)]
@@ -81,17 +81,17 @@ mod tests {
     #[test]
     fn readable_usernames_transliterate_full_names() {
         for (name, expected) in [
-            ("Alex Morgan", "aiagmon_alex_morgan_bot"),
+            ("Alex Morgan", "engiairplane_alex_morgan_bot"),
             (
                 "\u{418}\u{432}\u{430}\u{43d} \u{41f}\u{435}\u{442}\u{440}\u{43e}\u{432}",
-                "aiagmon_ivan_petrov_bot",
+                "engiairplane_ivan_petrov_bot",
             ),
-            ("José García", "aiagmon_jose_garcia_bot"),
-            ("John Smith", "aiagmon_john_smith_bot"),
-            ("\u{5f20}\u{4f1f}", "aiagmon_zhang_wei_bot"),
-            ("  John --- Smith__ ", "aiagmon_john_smith_bot"),
-            ("", "aiagmon_my_bot"),
-            ("___", "aiagmon_my_bot"),
+            ("José García", "engiairplane_jose_garcia_bot"),
+            ("John Smith", "engiairplane_john_smith_bot"),
+            ("\u{5f20}\u{4f1f}", "engiairplane_zhang_wei_bot"),
+            ("  John --- Smith__ ", "engiairplane_john_smith_bot"),
+            ("", "engiairplane_my_bot"),
+            ("___", "engiairplane_my_bot"),
         ] {
             assert_eq!(from_name(name, None), expected, "{name}");
         }
@@ -101,7 +101,7 @@ mod tests {
     fn retry_suffix_and_long_names_stay_within_telegram_limits() {
         assert_eq!(
             from_name("John Smith", Some("7ab4")),
-            "aiagmon_john_smith_7ab4_bot"
+            "engiairplane_john_smith_7ab4_bot"
         );
         for name in [
             "Very long full name with many words".repeat(10),

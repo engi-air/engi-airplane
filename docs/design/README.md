@@ -63,3 +63,17 @@ Preserve explicit anchor IDs and contract IDs when reorganizing prose. A behavio
 ### Session activity schema update — 2026-11-09
 
 The content timeline and connection-capability change is documented in [state models](state-models.md#state-content-timeline) and the separate [implemented activity model](../session-activities.md). Evidence: shared/unit tests, macOS native settings/visual harnesses and an offscreen HTML/WebKit interaction check. GTK consumers were migrated in source; Linux build/runtime verification was unavailable in this environment.
+
+## Display name
+
+The user-facing product name is **Engi Airplane**. Repository, executable, bundle
+identifier, storage directories, protocol names and code symbols retain their
+existing AI Agent Monitor identifiers. Existing session titles and connected bot
+usernames are user/provider data and are not renamed. New Telegram bot suggestions
+use Engi Airplane with an `engiairplane_` username prefix.
+
+The main header wordmark is styled **Engi AIRplane**: only `AIR` uses the
+lavender accent; `Engi ` and `plane` keep the ordinary heading color. Plain-text
+window titles, accessibility names and service messages remain Engi Airplane.
+
+An available update uses the text symbol `♨`, followed by `<version> available`.
