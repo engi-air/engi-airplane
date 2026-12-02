@@ -25,3 +25,9 @@ pub(crate) mod repository_local;
 pub(crate) mod worktree_operations;
 
 pub(crate) mod repository_prs;
+
+pub(crate) mod session_scripts;
+
+pub(crate) mod script_runner;
+
+pub(crate) mod make_launchers;

@@ -34,6 +34,16 @@ pub(super) async fn execute(
         }).await?;
         return Ok(json!({"accepted": true}));
     }
+    if kind == "script" {
+        let request = serde_json::from_value(event["request"].clone()).map_err(|error| error.to_string())?;
+        return handle.script(crate::actors::monitor::HistoryClient::Window, request).await
+            .and_then(|reply| serde_json::to_value(reply).map_err(|error| error.to_string()));
+    }
+    if kind == "scripts" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        return handle.scripts(session).await
+            .and_then(|listing| serde_json::to_value(listing).map_err(|error| error.to_string()));
+    }
     if kind == "sent_messages" {
         let session = event["session"].as_str().ok_or("Missing session")?.to_owned();
         let before = match event.get("before") {

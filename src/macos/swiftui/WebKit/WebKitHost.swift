@@ -28,6 +28,9 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     static let files = [
         "index.html", "monitor.css", "monitor.js", "settings.js", "remote.css", "native.css",
         "native.js",
+        "components/script-options.js", "components/terminal.js", "vendor/xterm.js",
+        "vendor/xterm.css", "vendor/addon-fit.js",
+        "vendor/xterm.LICENSE", "vendor/addon-fit.LICENSE",
         "components/core.js",
         "components/model.js",
         "components/message.js",
@@ -177,19 +180,28 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
             }
             if event["type"] as? String == "clipboard-images" {
                 var images: [String] = []
-                if let objects = NSPasteboard.general.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage] {
+                if let objects = NSPasteboard.general.readObjects(
+                    forClasses: [NSImage.self], options: nil) as? [NSImage]
+                {
                     guard objects.count <= 4 else {
-                        javascript("reply", ["reply": body["id"] ?? "", "error": "Attach up to 4 images."])
+                        javascript(
+                            "reply", ["reply": body["id"] ?? "", "error": "Attach up to 4 images."])
                         return
                     }
                     var totalBytes = 0
                     for image in objects {
                         if let tiff = image.tiffRepresentation,
-                           let bitmap = NSBitmapImageRep(data: tiff),
-                           let png = bitmap.representation(using: .png, properties: [:]) {
+                            let bitmap = NSBitmapImageRep(data: tiff),
+                            let png = bitmap.representation(using: .png, properties: [:])
+                        {
                             totalBytes += png.count
                             guard totalBytes <= 4 * 1024 * 1024 else {
-                                javascript("reply", ["reply": body["id"] ?? "", "error": "Images must total at most 4 MB."])
+                                javascript(
+                                    "reply",
+                                    [
+                                        "reply": body["id"] ?? "",
+                                        "error": "Images must total at most 4 MB.",
+                                    ])
                                 return
                             }
                             images.append("data:image/png;base64," + png.base64EncodedString())

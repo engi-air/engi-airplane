@@ -29,7 +29,7 @@ html,body{background:transparent;}
 #aam-ui-preview.aam-preview-detached .aam-preview-unpin {
   display: grid;
 }
-#aam-ui-preview.aam-preview-detached .aam-settings-header {
+#aam-ui-preview.aam-preview-detached:not(.aam-split-mode) .aam-settings-header {
   padding-left:var(--aam-settings-padding-x,18px);
   padding-top:max(10px,calc(var(--aam-window-controls-center-y,22px) + 14px));
 }

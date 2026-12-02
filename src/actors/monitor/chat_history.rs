@@ -12,6 +12,7 @@ type InputReply = tokio::sync::oneshot::Sender<Result<InputPage, String>>;
 struct Reader {
     source: String,
     boundary: Option<String>,
+    agents_only: bool,
 }
 
 struct Chat {
@@ -104,6 +105,7 @@ impl Chats {
         self.readers.entry(key.clone()).or_insert_with(|| Reader {
             source: source.clone(),
             boundary: None,
+            agents_only: false,
         });
         self.chats.entry(source.clone()).or_insert_with(|| Chat {
             session,
@@ -139,6 +141,7 @@ impl Chats {
             return;
         }
         let source = self.track(state, &key, session);
+        self.readers.get_mut(&key).unwrap().agents_only = agents_only;
         let model = &state.tracked_chats[&source];
         let missing_live_anchor = before.is_none()
             && anchor.as_ref().is_some_and(|anchor| {
@@ -269,6 +272,7 @@ impl Chats {
             chat.checked_at = Instant::now();
             return;
         }
+        let refreshing = chat.refreshing;
         if chat.refreshing {
             chat.head.splice(0..0, page.messages);
             let overlap = chat.head.iter().find_map(|message| {
@@ -294,6 +298,7 @@ impl Chats {
             model.has_older = !page.exhausted;
             chat.initialized = true;
         }
+        let refreshed = refreshing && !chat.refreshing;
         // Bound retained image bytes, keeping the newest attachments readable.
         let mut bytes = 0;
         for message in model.messages.iter_mut().rev() {
@@ -304,6 +309,45 @@ impl Chats {
                 .sum::<usize>();
             if bytes > 40 * 1024 * 1024 {
                 message.images.clear();
+            }
+        }
+        if refreshed {
+            self.publish_refreshed_history(state, source);
+        }
+    }
+
+    fn publish_refreshed_history(&self, state: &mut State, source: &str) {
+        let messages = &state.tracked_chats[source].messages;
+        for (key, reader) in &self.readers {
+            if reader.source != source {
+                continue;
+            }
+            let Some(history) = state
+                .history
+                .get_mut(key)
+                .filter(|history| !history.loading)
+            else {
+                continue;
+            };
+            let Some(oldest) = history.messages.first() else {
+                continue;
+            };
+            let position = oldest.storage_key();
+            let Some(start) = messages
+                .iter()
+                .position(|message| message.storage_key() == position)
+            else {
+                continue;
+            };
+            let refreshed: Vec<_> = messages[start..]
+                .iter()
+                .filter(|message| !reader.agents_only || message.role == MessageRole::Agent)
+                .cloned()
+                .collect();
+            if history.messages != refreshed {
+                let history = Arc::make_mut(history);
+                history.cursor = refreshed.first().map(|message| message.cursor.clone());
+                history.messages = refreshed;
             }
         }
     }
@@ -1002,6 +1046,15 @@ mod tests {
                 .text,
             "Updated streaming message"
         );
+        let history = &f.state.history[&HistoryKey::window("codex:one".into())];
+        assert_eq!(history.messages.first().unwrap().cursor, "495");
+        assert_eq!(history.messages.last().unwrap().cursor, "559");
+        assert_eq!(
+            history.messages.len(),
+            65,
+            "Open history must include every new message, not a stale page plus the live tail"
+        );
+        assert_eq!(history.messages[4].text, "Updated streaming message");
         let reads = f.reads;
         f.chats.chats.get_mut("codex:one").unwrap().checked_at -= HEAD_INTERVAL;
         f.chats.refresh_heads(&mut f.state);

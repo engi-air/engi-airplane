@@ -67,14 +67,6 @@ struct SessionHeader: View {
                     Image(systemName: "exclamationmark.circle.fill").font(.system(size: 16))
                         .foregroundStyle(amber).frame(width: 28, height: 28)
                 }
-                if row.data.status == "finished" {
-                    FocusButton {
-                        store.seen(row)
-                    } label: {
-                        Image(systemName: "checkmark.circle.fill").font(.system(size: 16))
-                            .foregroundStyle(rgb(0x8cd8ff))
-                    }.buttonStyle(IconButtonStyle()).focusable(false)
-                }
                 if chat {
                     FocusButton {
                         store.leaveChat()

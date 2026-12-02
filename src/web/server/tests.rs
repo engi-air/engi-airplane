@@ -2004,3 +2004,23 @@ async fn pasted_images_over_the_old_text_body_limit_reach_the_monitor() {
     assert_eq!(request.await.unwrap().status, 200);
     controller.control(Control::Stop).await.unwrap();
 }
+
+#[tokio::test]
+async fn xterm_assets_are_bundled_and_served_with_explicit_routes() {
+    let (controller, address, _cookie, _token, _commands, _published) = setup().await;
+    for (path, mime) in [
+        ("/vendor/xterm.js", "application/javascript"),
+        ("/vendor/addon-fit.js", "application/javascript"),
+        ("/vendor/xterm.css", "text/css"),
+        ("/vendor/xterm.LICENSE", "text/plain"),
+        ("/vendor/addon-fit.LICENSE", "text/plain"),
+        ("/components/terminal.js", "application/javascript"),
+    ] {
+        let response = http(address, "GET", path, None, None, None, None).await;
+        assert_eq!(response.status, 200, "{path}");
+        assert!(response.headers.contains(mime), "{path}");
+        assert!(!response.body.is_empty());
+    }
+    assert_eq!(http(address, "GET", "/vendor/not-public.js", None, None, None, None).await.status, 404);
+    controller.control(Control::Stop).await.unwrap();
+}

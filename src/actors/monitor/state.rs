@@ -107,6 +107,15 @@ pub struct State {
     pub preferences: crate::domain::preferences::Preferences,
 }
 impl State {
+    pub fn script_directory(&self, key: &str) -> Option<std::path::PathBuf> {
+        if let Some(session) = self.sessions.iter().find(|session| session.key() == key
+            && self.preferences.applications.enabled(session.client)) {
+            return Some(session.working_directory().to_path_buf());
+        }
+        self.repository_candidates().into_iter().find(|entry| entry.id == key)
+            .and_then(|entry| entry.directory).map(std::path::PathBuf::from)
+    }
+
     pub(super) fn reconcile_finished(&mut self, previous: &[Session]) {
         self.unseen_finished.retain(|key, _| {
             self.sessions.iter().any(|session| {
@@ -160,6 +169,21 @@ impl State {
 }
 
 impl State {
+    /// Resolve the main repository from cached roots and linked worktrees.
+    pub fn session_repository(&self, session: &Session) -> Option<&str> {
+        let directory = session.working_directory();
+        self.repository_inventory.iter().flat_map(|inventory| {
+            std::iter::once(inventory.repository.as_str())
+                .chain(inventory.worktrees.iter().map(|tree| tree.path.as_str()))
+                .filter(move |path| directory.starts_with(path))
+                .map(move |path| (path.len(), inventory.repository.as_str()))
+        }).chain(self.repositories.iter()
+            .filter(|repository| directory.starts_with(&repository.path))
+            .map(|repository| (repository.path.len(), repository.path.as_str())))
+            .max_by_key(|(length, _)| *length)
+            .map(|(_, repository)| repository)
+    }
+
     /// Read-only transcript source. Never inserted into the live session list.
     pub fn history_source(&self, key: &str) -> Option<Session> {
         if let Some(session) = self.sessions.iter().find(|session| session.key() == key) {
@@ -448,4 +472,24 @@ mod saved_history_tests {
         assert!(history.messages.is_empty());
         assert_eq!(state.history_source(&id).unwrap().id, "new");
     }
+    #[test]
+    fn repository_filter_identity_follows_worktrees_and_directory_boundaries() {
+        let state = State {
+            repositories: vec![
+                crate::domain::repository::Repository {path:"/demo".into(),name:"Demo".into()},
+                crate::domain::repository::Repository {path:"/demo/nested".into(),name:"Nested".into()},
+            ],
+            repository_inventory: vec![inventory("saved")],
+            ..Default::default()
+        };
+        let id = state.repository_candidates().remove(0).id;
+        let mut session = state.history_source(&id).unwrap();
+        session.cwd = "/demo-feature/src/module".into();
+        assert_eq!(state.session_repository(&session), Some("/demo"));
+        session.cwd = "/demo/nested/src".into();
+        assert_eq!(state.session_repository(&session), Some("/demo/nested"));
+        session.cwd = "/demo-unrelated".into();
+        assert_eq!(state.session_repository(&session), None);
+    }
+
 }

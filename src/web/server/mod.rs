@@ -557,6 +557,7 @@ fn ingress_router(context: Arc<ContextState>, ingress: Ingress) -> Router {
         .route("/monitor.css", get(css))
         .route("/monitor.js", get(js))
         .route("/components/{name}", get(component_js))
+        .route("/vendor/{name}", get(vendor_asset))
         .route("/settings.js", get(settings_js))
         .route("/remote.js", get(remote_js))
         .route("/stream.js", get(stream_js))
@@ -743,13 +744,22 @@ async fn js(State(context): State<Arc<ContextState>>) -> Response {
         "application/javascript; charset=utf-8",
     )
 }
+async fn vendor_asset(State(context): State<Arc<ContextState>>, Path(name): Path<String>) -> Response {
+    let content_type = match name.as_str() {
+        "xterm.js" | "addon-fit.js" => "application/javascript; charset=utf-8",
+        "xterm.css" => "text/css; charset=utf-8",
+        "xterm.LICENSE" | "addon-fit.LICENSE" => "text/plain; charset=utf-8",
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    frontend_asset(&context, &format!("vendor/{name}"), content_type)
+}
 async fn component_js(
     State(context): State<Arc<ContextState>>,
     Path(name): Path<String>,
 ) -> Response {
     match name.as_str() {
         "core.js" | "model.js" | "message.js" | "composer.js" | "session.js" | "usage.js"
-        | "approval.js" | "pull-request.js" | "overview.js" | "repository.js" => frontend_asset(
+        | "approval.js" | "pull-request.js" | "overview.js" | "repository.js" | "terminal.js" | "script-options.js" => frontend_asset(
             &context,
             &format!("components/{name}"),
             "application/javascript; charset=utf-8",
@@ -1057,6 +1067,8 @@ enum Input {
     },
     #[serde(rename = "reset-credits")]
     UsageResets,
+    Scripts { session: String },
+    Script { request: crate::app::script_runner::Request },
     PullRequestDetails { session: String, #[serde(default)] force: bool },
     RefreshPullRequest {
         session: String,
@@ -1140,6 +1152,26 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                 })?;
             }
             Command::ObserveChats { client: HistoryClient::Web(device.id), sessions }
+        }
+        Input::Script { request } => {
+            let reply = context.monitor.script(HistoryClient::Web(device.id), request).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(serde_json::to_value(reply)?);
+        }
+        Input::Scripts { session } => {
+            let listing = context.monitor.scripts(&session).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(serde_json::to_value(listing)?);
         }
         Input::SentMessages { session, before } => {
             let page = context.monitor.sent_messages_for(HistoryClient::Web(device.id), session, before).await.map_err(anyhow::Error::msg)?;

@@ -46,7 +46,29 @@ web.callAsyncJavaScript("""
  data.sessions[0].history={messages:[{id:'older',role:'user',html:'<p>Earlier saved message</p>'}],loading:false,exhausted:true};
  window.aam.setSnapshot(data);await pause(80);
  assert(Math.abs(last.getBoundingClientRect().top-anchorTop)<=1,'Loaded history moved the reader after cancelling initial bottom');
- return 'PASS: initial chat bottom, composer resize, user scrolling, late content and pending history';
+ window.aam.destroy();
+ data.sessions[0].status='working';
+ data.sessions[0].history={messages:[],exhausted:true};
+ data.sessions[0].activities=[
+   {id:'short',type:'message',role:'agent',html:'<p>A short conversation after restart.</p>',startedAt:'2026-12-01T10:00:00Z'},
+   {id:'action',type:'action',current:true,status:'running',text:'Compacting context…',startedAt:'2026-12-01T10:01:00Z'}
+ ];
+ window.aam=window.AAMMonitor.mount(root,()=>true,{preview:true});window.aam.setSnapshot(data);await pause(60);
+ root.querySelector('[data-command="session"]').click();await pause(100);
+ const shortBody=root.querySelector('.aam-session-body'),composer=root.querySelector('.aam-composer');
+ const status=shortBody.querySelector('.aam-work-status');
+ const gap=composer.getBoundingClientRect().top-status.getBoundingClientRect().bottom;
+ assert(gap>=0&&gap<=32,'Short chat leaves a gap above the composer on opening: '+gap);
+ data.sessions[0].history.loading=true;window.aam.setSnapshot(data);await pause(80);
+ const loader=shortBody.querySelector('.aam-history-loading');
+ assert(loader?.querySelector('.aam-send-spinner'),'Loading history has no spinner');
+ const oldest=shortBody.querySelector('.aam-message');
+ assert(loader.parentElement===oldest.parentElement&&loader.getBoundingClientRect().bottom<=oldest.getBoundingClientRect().top,'History spinner is not immediately before the oldest message');
+ assert(oldest.getBoundingClientRect().top-loader.getBoundingClientRect().bottom<=32,'History spinner is detached from the oldest message');
+ assert(composer.getBoundingClientRect().top-status.getBoundingClientRect().bottom<=32,'History spinner pulled short messages away from the composer');
+ data.sessions[0].history.loading=false;window.aam.setSnapshot(data);await pause(80);
+ assert(!shortBody.querySelector('.aam-history-loading'),'History spinner remained after loading');
+ return 'PASS: initial chat bottom, short conversation alignment, history loading, composer resize and stable reading';
  """,arguments:[:],in:nil,in:.page){result in
  switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}
 }

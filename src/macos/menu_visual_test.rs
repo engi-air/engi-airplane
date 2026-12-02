@@ -275,7 +275,6 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             popup.receive_sessions();
             assert_eq!(resident.ivars().revision.get(), revision);
             assert_eq!(resident.ivars().working_count(), 2);
-            assert_eq!(resident.ivars().finished_count(), 1);
             assert_eq!(
                 resident
                     .ivars()
@@ -296,16 +295,6 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
                     .to_string(),
                 "2"
             );
-            assert_eq!(
-                resident
-                    .ivars()
-                    .status_finished_count
-                    .get()
-                    .unwrap()
-                    .stringValue()
-                    .to_string(),
-                "1"
-            );
             assert!(resident.ivars().menu_open.get());
             assert!(resident.ivars().root.get().is_none());
             let mut restored = baseline;
@@ -313,15 +302,6 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             _published.send_replace(std::sync::Arc::new(restored));
             popup.receive_sessions();
             assert_eq!(resident.ivars().working_count(), 1);
-            assert_eq!(resident.ivars().finished_count(), 0);
-            assert!(
-                resident
-                    .ivars()
-                    .status_finished_count
-                    .get()
-                    .unwrap()
-                    .isHidden()
-            );
             let held_row = popup.ivars().layout.borrow()[0].view.clone();
             let held_revision = popup.ivars().revision.get();
             let held_snapshot = (*monitor.snapshot()).clone();

@@ -97,7 +97,7 @@ struct SessionCounts: View {
                 item.element.contains("waiting")
                 ? amber
                 : item.element.contains("working")
-                    ? green : item.element.contains("finished") ? rgb(0x8cd8ff) : dim
+                    ? green : dim
             return result + Text(item.offset == 0 ? "" : " · ").foregroundColor(dim)
                 + Text(item.element).foregroundColor(color)
         }

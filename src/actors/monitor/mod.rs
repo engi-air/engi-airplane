@@ -50,6 +50,7 @@ pub(crate) async fn run(
     state.repository_inventory = inventory.state();
     let mut pulls = pull_requests::Checker::new().await;
     let mut pull_details = pull_request_details::Details::new();
+    let mut script_runner = crate::app::script_runner::Runner::default();
     let mut releases = releases::Checker::new().await;
     state.versions = releases.state();
     state.revision = published.borrow().revision + 1;
@@ -236,6 +237,14 @@ pub(crate) async fn run(
                 if force {
                     state.frontend_reload = state.frontend_reload.saturating_add(1);
                 }
+            }
+            Command::Script { client, request, reply } => {
+                let directory = if matches!(&request, crate::app::script_runner::Request::Start { .. }) {
+                    state.script_directory(request.session())
+                } else { None };
+                let result = script_runner.request(&format!("{client:?}"), request, directory.as_deref());
+                let _ = reply.send(result);
+                continue;
             }
             Command::ReloadFrontend => {
                 state.frontend_reload = state.frontend_reload.saturating_add(1);

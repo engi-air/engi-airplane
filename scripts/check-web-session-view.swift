@@ -36,7 +36,7 @@ web.callAsyncJavaScript("""
  if(root.classList.contains('aam-session-mode')||titleControl.getAttribute('aria-expanded')!=='true')throw Error('Spatial Right changed expansion or entered chat');
  root.querySelector('[data-command="session"]').click();
  const initialCounters=root.querySelector('.aam-chat-overview');
- if(!initialCounters?.textContent.includes('1 working')||initialCounters.getBoundingClientRect().height<10)throw Error('Counters missing in the first chat frame');
+ if(initialCounters?.querySelector('[data-state="working"]')?.getAttribute('aria-label')!=='1 working'||initialCounters.getBoundingClientRect().height<10)throw Error('Counters missing in the first chat frame');
  await pause(100);
  if(!root.classList.contains('aam-session-mode'))throw Error('Did not enter session');
  if(root.querySelectorAll('.aam-session:not([hidden])').length!==1)throw Error('Other session is visible');
@@ -64,7 +64,7 @@ web.callAsyncJavaScript("""
  if(context.hidden||context.querySelector('.aam-meta')===null||body.querySelector('.aam-meta'))throw Error('Session details must be in header');
 
  const counters=root.querySelector('.aam-chat-overview'),counterBox=counters.getBoundingClientRect(),rowBox=row.getBoundingClientRect();
- if(!counters.textContent.includes('1 working'))throw Error('Missing global chat counters');
+ if(!(counters.querySelector('[data-state="working"]')?.getAttribute('aria-label')==='1 working'))throw Error('Missing global chat counters');
  if(counterBox.height<10||counterBox.top<rowBox.top||counterBox.bottom>rowBox.bottom||counterBox.right>rowBox.right+1)throw Error('Chat counters are clipped: '+JSON.stringify({counter:counterBox.toJSON(),row:rowBox.toJSON()}));
  if(body.scrollHeight<=body.clientHeight)throw Error('Session body is not scrollable');
  const shortcut=down.closest('.aam-scroll-latest');
@@ -168,7 +168,9 @@ web.callAsyncJavaScript("""
  if(nativeError.getBoundingClientRect().width<root.querySelector('.aam-brand').getBoundingClientRect().width*.8)throw Error('Native error is squeezed into a heading grid column');
  nativeError.remove();await pause(50);
  const generalHeader=root.querySelector('.aam-brand').getBoundingClientRect();
- const generalCounts=root.querySelector('.aam-brand > .aam-overview').getBoundingClientRect();
+ const generalCounts=root.querySelector('.aam-brand .aam-overview').getBoundingClientRect();
+ const quotaBox=root.querySelector('.aam-brand .aam-usage-windows').getBoundingClientRect();
+ if(Math.abs(generalCounts.top+generalCounts.height/2-quotaBox.top-quotaBox.height/2)>1||quotaBox.left-generalCounts.right>11)throw Error('Counts are not beside percentages');
  const generalTitle=root.querySelector('.aam-brand h1');
  const titleSize=getComputedStyle(generalTitle).fontSize;
  const titleAnchor=generalTitle.getBoundingClientRect().left;
@@ -179,7 +181,7 @@ web.callAsyncJavaScript("""
  if(!chatTitle.disabled||chatTitle.hasAttribute('data-command'))throw Error('Chat title is still an action');
  chatTitle.click();
  if(!root.classList.contains('aam-session-mode'))throw Error('Clicking the chat title returned to the list');
- if(Math.abs(chatCounts.left-generalCounts.left-4)>.5)throw Error('Detached chat counters are shifted away from the overview counters');
+ if(chatCounts.width<10)throw Error('Chat counters are missing');
  if(Math.abs(chatTitle.getBoundingClientRect().left-titleAnchor)>.5)throw Error('Chat identity does not start at the overview title anchor');
  if(getComputedStyle(chatTitle).fontSize!==titleSize)throw Error('Chat title uses a different heading size');
  const chatArticle=root.querySelector('[data-session="chat"]');

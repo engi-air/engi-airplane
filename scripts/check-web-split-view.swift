@@ -13,6 +13,7 @@ web.callAsyncJavaScript("""
  let savedLoads=0,savedAnchor,savedAnchorTop;
  window.aam=window.AAMMonitor.mount(root,event=>{
    commands.push(event);
+   if(event.type==='scripts')return Promise.resolve({directory:'/demo/scripts',files:[]});
    if(event.type==='sent_messages')return Promise.resolve({items:['Unloaded saved prompt'],cursor:null,exhausted:true});
    if(event.type!=='history'||event.session!=='saved'||event.count!==5)return;
    savedLoads++;
@@ -41,6 +42,12 @@ web.callAsyncJavaScript("""
  window.aam.setSnapshot(data);await pause(150);
  if(!root.classList.contains('aam-split-mode'))throw Error('Split mode missing');
  const rail=root.querySelector('.aam-session-rail');
+ const controls=root.querySelector('.aam-session-controls');
+ if(root.querySelector('[data-command="github"]')||root.querySelector('.aam-tools [data-command="settings"],.aam-tools [data-command="quit"]'))throw Error('Old header actions remain');
+ if(!controls.querySelector('[data-command="settings"]')||!controls.querySelector('[data-command="quit"]'))throw Error('Bottom actions missing');
+ const controlsBox=controls.getBoundingClientRect();
+ if(Math.abs(controlsBox.top-rail.getBoundingClientRect().bottom)>1||controlsBox.right>rail.getBoundingClientRect().right+1)throw Error('Actions are not beneath the session list');
+
  const visibleChat=()=>root.querySelector('.aam-list .aam-session:not([hidden])');
  if(rail.children.length!==16||rail.querySelector('textarea,.aam-message,.aam-composer'))throw Error('Rail is not a summary list');
  if(!visibleChat()||visibleChat().dataset.session!=='session-0')throw Error('First chat not selected');
@@ -65,7 +72,7 @@ web.callAsyncJavaScript("""
  if(!navigation.contains(fixedHeading.querySelector('.aam-pr-panel-refresh')))throw Error('Refresh is separate from navigation');
  const tablist=fixedHeading.querySelector('[role="tablist"]');
  const prTab=tablist?.querySelector('[role="tab"][aria-selected="true"]');
- if(!prTab||prTab.textContent.trim()!=='#3110'||!prTab.querySelector('svg')||tablist.children.length!==1)throw Error('Missing PR tab icon/number or unexpected chat tab');
+ if(!prTab||prTab.textContent.trim()!=='#3110'||!prTab.querySelector('svg')||tablist.children.length!==2||!tablist.querySelector('[data-panel-tab="scripts"]'))throw Error('Missing PR or Scripts tab');
  if(prTab.getAttribute('aria-controls')!==panel.querySelector('[role="tabpanel"]').id)throw Error('PR tab is not connected to its content');
  const numberBounds=prTab.getBoundingClientRect();
  const draft=fixedHeading.querySelector('.aam-pr-panel-details [data-command="ready-pr"]');
@@ -88,9 +95,9 @@ web.callAsyncJavaScript("""
  if(Math.abs(fixedHeading.getBoundingClientRect().top-titleTop)>1)throw Error('PR controls scroll with content');
  const commentPosition=panel.querySelector('[data-pr-comment-position]');
  panel.querySelector('[data-pr-next-comment]').click();await pause(50);
- if(commentPosition.textContent!=='2 из 3')throw Error('Next-comment navigation did not advance');
+ if(commentPosition.textContent!=='2 of 3')throw Error('Next-comment navigation did not advance');
  panel.querySelector('[data-pr-previous-comment]').click();await pause(50);
- if(commentPosition.textContent!=='1 из 3')throw Error('Previous-comment navigation did not return');
+ if(commentPosition.textContent!=='1 of 3')throw Error('Previous-comment navigation did not return');
  panel.querySelector('[data-pr-top]').click();await pause(50);
  if(prScroller.scrollTop>1||!topShortcut.hidden)throw Error('Top button did not return to beginning and hide');
  const refresh=panel.querySelector('.aam-pr-panel-refresh');refresh.click();
@@ -169,7 +176,7 @@ web.callAsyncJavaScript("""
  rail.querySelector('[data-session="session-1"] .aam-open').click();await pause(50);
  if(visibleChat()?.dataset.session!=='session-1')throw Error('Title did not select the chat');
  if(panel.querySelector('.aam-pull-request-card')||!panel.textContent.includes('No pull request for this session'))throw Error('Switching session left an unrelated PR visible');
- if(panel.querySelector('[role="tab"]')||!panel.querySelector('[role="tablist"]').hidden)throw Error('PR tab remains without a PR');
+ if(panel.querySelector('[data-panel-tab="pull-request"]')||!panel.querySelector('[data-panel-tab="scripts"][aria-selected="true"]'))throw Error('Session without a PR did not select Scripts');
  if(rail.querySelector('[aria-current="true"]').closest('[data-session]').dataset.session!=='session-1')throw Error('Selection marker did not move');
  firstTitle.click();await pause(50);
  if(visibleChat().querySelector('textarea').value!=='Keep draft')throw Error('Switch lost draft');
@@ -203,7 +210,26 @@ web.callAsyncJavaScript("""
 
  firstTitle.click();await pause(50);
  root.querySelector('[data-command="settings"]').click();await pause(50);
- if(rail.getClientRects().length||root.querySelector('.aam-brand').getClientRects().length||!root.querySelector('.aam-settings-screen').getClientRects().length)throw Error('Settings overlap split panes');
+ const nativeStyles=document.createElement('link');nativeStyles.rel='stylesheet';nativeStyles.href='native.css';
+ await new Promise(resolve=>{nativeStyles.onload=resolve;document.head.append(nativeStyles);});
+ root.classList.add('aam-preview-detached');
+ const settingsScreen=root.querySelector('.aam-settings-screen');
+ if(!rail.getClientRects().length||!root.querySelector('.aam-brand').getClientRects().length||!settingsScreen.getClientRects().length)throw Error('Settings replaced split panes');
+ const modalBox=settingsScreen.getBoundingClientRect();
+ if(settingsScreen.getAttribute('aria-modal')!=='true'||!rail.inert||modalBox.width>641||modalBox.top<20||modalBox.bottom>880)throw Error('Settings modal geometry or isolation is wrong');
+ const closeSettings=settingsScreen.querySelector('.aam-settings-close');
+ if(!closeSettings.getClientRects().length)throw Error('Settings has no close button');
+ if(settingsScreen.querySelector('.aam-settings-header').getBoundingClientRect().height>42)throw Error('Native traffic-light padding leaked into modal header');
+ const settingsTitle=settingsScreen.querySelector('.aam-settings-header > span').getBoundingClientRect();
+ if(closeSettings.getBoundingClientRect().right>settingsTitle.left)throw Error('Close is not left of Settings');
+ const settingsTabs=settingsScreen.querySelector('.aam-settings-tabs'),settingsBody=settingsScreen.querySelector('.aam-settings-body');
+ if(settingsTabs.getBoundingClientRect().right>settingsBody.getBoundingClientRect().left+1||settingsTabs.getAttribute('aria-orientation')!=='vertical')throw Error('Sections are not a left sidebar');
+ if(settingsBody.getBoundingClientRect().top-settingsScreen.querySelector('.aam-settings-header').getBoundingClientRect().bottom>1)throw Error('Large top gap remains');
+
+ closeSettings.click();await pause(30);
+ root.classList.remove('aam-preview-detached');nativeStyles.remove();
+ if(!settingsScreen.hidden||rail.inert)throw Error('Close did not restore split interaction');
+ root.querySelector('[data-command="settings"]').click();await pause(30);
  window.aam.configure({settings:false});await pause(50);
  const style=document.createElement('style');style.textContent=nativeCSS;document.head.append(style);
  window.aam.configure({detached:true,windowControlsInset:78,windowControlsCenterY:22});await pause(50);

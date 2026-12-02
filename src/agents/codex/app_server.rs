@@ -177,7 +177,9 @@ impl Runtime {
             if let Some(view) = views.get(&session.id) {
                 session.connection = crate::domain::session::ConnectionState::live(true);
                 session.activity = view.activity;
-                for activity in super::message_identity::align(session, view.activities.iter().cloned()) {
+                for activity in
+                    super::message_identity::align(session, view.activities.iter().cloned())
+                {
                     session.upsert_activity(activity);
                 }
                 if !view.pending.is_empty() {
@@ -2043,17 +2045,44 @@ mod tests {
             connection.views["terminal"].progress.as_deref(),
             Some("Running cargo test")
         );
+        connection.event(json!({"method":"item/started","params":{"threadId":"terminal","turnId":"turn","item":{"id":"compact","type":"contextCompaction"}}}));
+        assert_eq!(
+            connection.views["terminal"].progress.as_deref(),
+            Some("Compacting context…")
+        );
+        let compact = connection.views["terminal"]
+            .activities
+            .iter()
+            .find_map(|activity| match activity {
+                crate::domain::session_activity::SessionActivity::Action(action)
+                    if action.text == "Compacting context…" =>
+                {
+                    Some(action)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(compact.current);
+        assert_eq!(
+            compact.status,
+            crate::domain::session_activity::ActionStatus::Running
+        );
+        connection.event(json!({"method":"item/completed","params":{"threadId":"terminal","turnId":"turn","item":{"id":"compact","type":"contextCompaction"}}}));
+        assert_eq!(
+            connection.views["terminal"].progress.as_deref(),
+            Some("Compacting context…")
+        );
         connection.event(json!({"method":"item/started","params":{"threadId":"terminal","item":{"id":"thought","type":"reasoning"}}}));
         connection.event(json!({"method":"item/reasoning/textDelta","params":{"threadId":"terminal","itemId":"thought","delta":"RAW REASONING"}}));
         assert_eq!(
             connection.views["terminal"].progress.as_deref(),
-            Some("Running cargo test"),
+            Some("Compacting context…"),
             "empty reasoning and raw text must not replace the last public caption"
         );
         connection.event(json!({"method":"item/reasoning/summaryTextDelta","params":{"threadId":"terminal","itemId":"thought","delta":"   "}}));
         assert_eq!(
             connection.views["terminal"].progress.as_deref(),
-            Some("Running cargo test")
+            Some("Compacting context…")
         );
         connection.event(json!({"method":"item/reasoning/summaryTextDelta","params":{"threadId":"terminal","itemId":"thought","delta":"Checking "}}));
         connection.event(json!({"method":"item/reasoning/summaryTextDelta","params":{"threadId":"terminal","itemId":"thought","delta":"tests"}}));

@@ -772,6 +772,13 @@ pub(crate) fn write_web_resources(resources: &std::path::Path) -> std::io::Resul
             include_bytes!("../web/monitor.css").as_slice(),
         ),
         ("monitor.js", include_bytes!("../web/monitor.js").as_slice()),
+        ("components/terminal.js", include_bytes!("../web/components/terminal.js").as_slice()),
+        ("components/script-options.js", include_bytes!("../web/components/script-options.js").as_slice()),
+        ("vendor/xterm.js", include_bytes!("../web/vendor/xterm.js").as_slice()),
+        ("vendor/xterm.css", include_bytes!("../web/vendor/xterm.css").as_slice()),
+        ("vendor/addon-fit.js", include_bytes!("../web/vendor/addon-fit.js").as_slice()),
+        ("vendor/xterm.LICENSE", include_bytes!("../web/vendor/xterm.LICENSE").as_slice()),
+        ("vendor/addon-fit.LICENSE", include_bytes!("../web/vendor/addon-fit.LICENSE").as_slice()),
         (
             "components/core.js",
             include_bytes!("../web/components/core.js").as_slice(),

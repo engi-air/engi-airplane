@@ -1,5 +1,10 @@
 use super::*;
 pub enum Command {
+    Script {
+        client: HistoryClient,
+        request: crate::app::script_runner::Request,
+        reply: tokio::sync::oneshot::Sender<Result<crate::app::script_runner::Reply, String>>,
+    },
     ReloadFrontend,
     FrontendAssetsChanged {
         version: String,

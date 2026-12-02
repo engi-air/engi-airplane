@@ -27,6 +27,19 @@ impl Handle {
             .map_err(|_| "Sent-message history timed out. Try again.".to_owned())?
             .map_err(|_| "Monitor stopped while reading sent messages".to_owned())?
     }
+    pub async fn scripts(&self, session: &str) -> Result<crate::app::session_scripts::Listing, String> {
+        let state = self.snapshot();
+        let directory = state.script_directory(session).ok_or("Session directory is unavailable")?;
+        tokio::task::spawn_blocking(move || crate::app::session_scripts::read(&directory)).await
+            .map_err(|error| format!("Script discovery failed: {error}"))?
+    }
+    pub async fn script(&self, client: HistoryClient, request: crate::app::script_runner::Request) -> Result<crate::app::script_runner::Reply, String> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.enqueue(Command::Script { client, request, reply }).await?;
+        tokio::time::timeout(std::time::Duration::from_secs(15), result).await
+            .map_err(|_| "Script command timed out".to_owned())?
+            .map_err(|_| "Monitor stopped".to_owned())?
+    }
     pub fn snapshot(&self) -> Arc<State> {
         self.state.borrow().clone()
     }

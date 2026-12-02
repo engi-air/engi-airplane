@@ -279,14 +279,12 @@ pub struct State {
     status_badge: OnceCell<Retained<NSBox>>,
     status_count: OnceCell<Retained<NSTextField>>,
     status_working_count: OnceCell<Retained<NSTextField>>,
-    status_finished_count: OnceCell<Retained<NSTextField>>,
-    status_finished_badge: OnceCell<Retained<NSBox>>,
     status_icon: OnceCell<Retained<NSImageView>>,
     status_base_images: OnceCell<[Retained<NSImage>; 2]>,
     status_eyes: OnceCell<[Retained<NSImageView>; 2]>,
     status_eye_animation: RefCell<motion::WorkingEyes>,
     status_painted_eyes: Cell<Option<(bool, [f64; 2])>>,
-    status_badge_snapshot: Cell<Option<(usize, usize, usize, bool)>>,
+    status_badge_snapshot: Cell<Option<(usize, usize, bool)>>,
     status_timer: RefCell<Option<Retained<NSTimer>>>,
     settings_shell: OnceCell<super::inline_settings::Shell>,
     settings_tabs: OnceCell<Retained<NSTabViewController>>,
@@ -426,22 +424,6 @@ impl State {
                 session.activity == Activity::Working && applications.enabled(session.client)
             })
             .count()
-    }
-    fn finished_count(&self) -> usize {
-        let snapshot = self.monitor.get().map(|monitor| monitor.snapshot());
-        let applications = self.applications.borrow();
-        snapshot
-            .map(|snapshot| {
-                snapshot
-                    .sessions
-                    .iter()
-                    .filter(|session| {
-                        applications.enabled(session.client)
-                            && snapshot.unseen_finished.contains_key(&session.key())
-                    })
-                    .count()
-            })
-            .unwrap_or(0)
     }
     fn filtered_sessions(&self) -> Vec<Session> {
         let query = self.filter_query.borrow();
@@ -1666,9 +1648,9 @@ fn request_scope_y(frames: &[NSRect], contexts: &[Option<f64>], index: usize) ->
             .sum::<f64>()
 }
 
-/// Left-to-right status-item order: pending requests, unseen completions, working.
-fn status_counter_positions(widths: [Option<f64>; 3]) -> ([f64; 3], f64) {
-    let mut positions = [26.0; 3];
+/// Left-to-right status-item order: pending requests, working.
+fn status_counter_positions(widths: [Option<f64>; 2]) -> ([f64; 2], f64) {
+    let mut positions = [26.0; 2];
     let mut end = 26.0;
     let mut first = true;
     for (index, width) in widths.into_iter().enumerate() {
@@ -2699,19 +2681,41 @@ impl MenuController {
         self.trace_menu_startup("deferred_open");
         let existing = self.ivars().popup.borrow().clone();
         if let Some(popup) = existing.as_ref() {
-            if popup.ivars().application_preview.get() { popup.dismiss_menu(); return; }
-            if popup.is_unpinned() { popup.focus_detached(); return; }
+            if popup.ivars().application_preview.get() {
+                popup.dismiss_menu();
+                return;
+            }
+            if popup.is_unpinned() {
+                popup.focus_detached();
+                return;
+            }
         }
-        let Some(menu) = self.ivars().menu.get() else { return; };
+        let Some(menu) = self.ivars().menu.get() else {
+            return;
+        };
         self.trace_menu_startup("popup_create_start");
         let popup = existing.unwrap_or_else(|| self.create_popup(menu));
         self.trace_menu_startup("popup_create_end");
         *self.ivars().popup.borrow_mut() = Some(popup.clone());
-        let Some(root) = popup.ivars().root.get() else { return; };
-        let Some(button) = self.ivars().status.get().and_then(|item|item.button(self.mtm())) else {return;};
-        let Some(status_window) = button.window() else {return;};
-        let Some(screen) = status_window.screen() else {return;};
-        let anchor = status_window.convertRectToScreen(button.convertRect_toView(button.bounds(),None));
+        let Some(root) = popup.ivars().root.get() else {
+            return;
+        };
+        let Some(button) = self
+            .ivars()
+            .status
+            .get()
+            .and_then(|item| item.button(self.mtm()))
+        else {
+            return;
+        };
+        let Some(status_window) = button.window() else {
+            return;
+        };
+        let Some(screen) = status_window.screen() else {
+            return;
+        };
+        let anchor =
+            status_window.convertRectToScreen(button.convertRect_toView(button.bounds(), None));
         let visible = screen.visibleFrame();
         let mut frame = rect(
             anchor.origin.x,
@@ -2719,7 +2723,7 @@ impl MenuController {
             popup.menu_width(),
             root.frame().size.height,
         );
-        frame.origin = menu_work_area_origin(frame,visible);
+        frame.origin = menu_work_area_origin(frame, visible);
         popup.ivars().application_preview_frame.set(Some(frame));
         popup.trace_menu_startup("before_activation");
         popup.acquire_menu_cursor_owner();
@@ -2732,10 +2736,15 @@ impl MenuController {
 
     fn host_application_preview(&self) {
         let activation = self.ivars().preview_activation.borrow_mut().take();
-        if let Some(activation) = activation { self.host_transient_panel(Some(activation)); }
+        if let Some(activation) = activation {
+            self.host_transient_panel(Some(activation));
+        }
     }
 
-    fn host_transient_panel(&self, activation: Option<(crate::domain::session::Client, Option<String>)>) {
+    fn host_transient_panel(
+        &self,
+        activation: Option<(crate::domain::session::Client, Option<String>)>,
+    ) {
         let state = self.ivars();
         let Some(root) = state.root.get() else {
             return;
@@ -2802,7 +2811,7 @@ impl MenuController {
         if let Some(button) = state.status.get().and_then(|s| s.button(self.mtm())) {
             button.highlight(true);
         }
-        if let Some((client,target)) = activation {
+        if let Some((client, target)) = activation {
             self.activate_application_target(client, target.as_deref());
         } else {
             if super::swiftui::using_webkit()
@@ -2940,7 +2949,9 @@ impl MenuController {
         self.set_detached_application_policy(false);
         state.menu_open.set(false);
         self.close_panel();
-        if state.application_preview.get() {self.restore_menu_application();}
+        if state.application_preview.get() {
+            self.restore_menu_application();
+        }
         if let Some(owner) = state.popup_owner.get().and_then(|o| o.load()) {
             owner.save_popup_data(self);
             *owner.ivars().telegram_auto_open.borrow_mut() =
@@ -3989,37 +4000,6 @@ impl MenuController {
             .status_working_count
             .set(working_count)
             .expect("working count initialized once");
-        let finished_badge =
-            NSBox::initWithFrame(NSBox::alloc(self.mtm()), rect(28.0, 0.0, 14.0, 14.0));
-        finished_badge.setBoxType(NSBoxType::Custom);
-        finished_badge.setTitlePosition(NSTitlePosition::NoTitle);
-        finished_badge.setBorderWidth(0.0);
-        finished_badge.setCornerRadius(7.0);
-        finished_badge.setFillColor(&appearance_color(
-            [62.0, 109.0, 185.0],
-            [114.75, 198.9, 255.0],
-            1.0,
-        ));
-        finished_badge.setHidden(true);
-        content.addSubview(&finished_badge);
-        self.ivars()
-            .status_finished_badge
-            .set(finished_badge)
-            .expect("finished badge initialized once");
-        let finished_count =
-            self.label(&content, "", rect(28.0, 0.0, 14.0, 14.0), 10.0, 0.4, false);
-        finished_count.setTextColor(Some(&appearance_color(
-            [255.0; 3],
-            [17.85, 38.25, 53.55],
-            1.0,
-        )));
-        finished_count.setFont(Some(&NSFont::systemFontOfSize(10.0)));
-        finished_count.setAlignment(NSTextAlignment::Center);
-        finished_count.setHidden(true);
-        self.ivars()
-            .status_finished_count
-            .set(finished_count)
-            .expect("finished count initialized once");
         let presentation: Retained<StatusSnapshotView> = unsafe {
             msg_send![super(StatusSnapshotView::alloc(self.mtm()).set_ivars(StatusContentState::default())), initWithFrame: rect(-3.0, 0.0, 26.0, height)]
         };
@@ -4139,14 +4119,13 @@ impl MenuController {
         }
         let working_count = state.working_count();
         let working = count == 0 && working_count > 0;
-        let finished_count = state.finished_count();
         let animate = working
             && self.monitor().snapshot().preferences.animation
             && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
         // Agent progress can change many times per second. It must not relayout
         // the status item or invalidate AppKit's replicant snapshot unless its
         // visible counters or animation mode actually change.
-        let badge_snapshot = (count, working_count, finished_count, animate);
+        let badge_snapshot = (count, working_count, animate);
         if state.status_badge_snapshot.get() == Some(badge_snapshot) {
             return;
         }
@@ -4169,21 +4148,6 @@ impl MenuController {
         } else {
             0.0
         };
-        let finished_number_width = if finished_count > 99 {
-            26.0
-        } else if finished_count > 9 {
-            20.0
-        } else {
-            14.0
-        };
-        if let Some(label) = state.status_finished_count.get() {
-            label.setHidden(finished_count == 0);
-            label.setStringValue(&NSString::from_str(&if finished_count > 99 {
-                "99+".into()
-            } else {
-                finished_count.to_string()
-            }));
-        }
         let badge_width = if count > 99 {
             26.0
         } else if count > 9 {
@@ -4193,7 +4157,6 @@ impl MenuController {
         };
         let (counter_x, extra_width) = status_counter_positions([
             (count > 0).then_some(badge_width),
-            (finished_count > 0).then_some(finished_number_width),
             (working_count > 0).then_some(number_width),
         ]);
         let canvas_width = 26.0 + extra_width;
@@ -4233,21 +4196,7 @@ impl MenuController {
             artwork.setFrameSize(NSSize::new(canvas_width, height));
         }
         if let Some(label) = state.status_working_count.get() {
-            label.setFrame(rect(counter_x[2], 0.0, number_width, 18.0));
-            center_label(label, height / 2.0);
-        }
-        let finished_frame = rect(
-            counter_x[1],
-            height / 2.0 - 7.0,
-            finished_number_width,
-            14.0,
-        );
-        if let Some(badge) = state.status_finished_badge.get() {
-            badge.setHidden(finished_count == 0);
-            badge.setFrame(finished_frame);
-        }
-        if let Some(label) = state.status_finished_count.get() {
-            label.setFrame(finished_frame);
+            label.setFrame(rect(counter_x[1], 0.0, number_width, 18.0));
             center_label(label, height / 2.0);
         }
         let badge_x = counter_x[0];
@@ -4295,9 +4244,6 @@ impl MenuController {
         let mut tooltip = "Agent Sessions".to_owned();
         if count > 0 {
             tooltip.push_str(&format!(" · Pending requests: {count}"));
-        }
-        if finished_count > 0 {
-            tooltip.push_str(&format!(" · Unseen finished: {finished_count}"));
         }
         if working_count > 0 {
             tooltip.push_str(&format!(" · Working: {working_count}"));
@@ -4814,7 +4760,11 @@ impl MenuController {
             .and_then(|url| url.path())
             .map(|path| path.to_string())
             .or_else(|| match client {
-                Client::Monitor => crate::app::core::bundle_executable().parent().and_then(|p| p.parent()).and_then(|p| p.parent()).map(|p| p.to_string_lossy().into_owned()),
+                Client::Monitor => crate::app::core::bundle_executable()
+                    .parent()
+                    .and_then(|p| p.parent())
+                    .and_then(|p| p.parent())
+                    .map(|p| p.to_string_lossy().into_owned()),
                 Client::Desktop { app_path, .. } => Some(app_path.to_owned()),
                 Client::VSCode => Some("/Applications/Visual Studio Code.app".to_owned()),
                 Client::Terminal => Some("/System/Applications/Utilities/Terminal.app".to_owned()),
@@ -4844,19 +4794,10 @@ impl MenuController {
         view
     }
 
-    fn status_icon(&self, view: &NSView, activity: Activity, finished: bool, y: f64) {
-        if activity == Activity::Confirmation || (finished && activity == Activity::Idle) {
-            let is_finished = activity == Activity::Idle;
-            let color = if is_finished {
-                appearance_color([62.0, 109.0, 185.0], [140.0, 216.0, 255.0], 1.0)
-            } else {
-                request_color()
-            };
-            let ink = if is_finished {
-                appearance_color([255.0; 3], [21.0, 49.0, 73.0], 1.0)
-            } else {
-                visual::request_ink_color()
-            };
+    fn status_icon(&self, view: &NSView, activity: Activity, y: f64) {
+        if activity == Activity::Confirmation {
+            let color = request_color();
+            let ink = visual::request_ink_color();
             // Match the preview's 18-point symbol viewport and 15-point disc.
             let disc: Retained<StatusContentView> = unsafe {
                 msg_send![StatusContentView::alloc(self.mtm()), initWithFrame: rect(self.list_width() - 61.0, y - 1.0, 18.0, 18.0)]
@@ -4869,16 +4810,8 @@ impl MenuController {
             circle.setFillColor(&color);
             disc.addSubview(&circle);
             if let Some(image) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                if is_finished {
-                    ns_string!("checkmark")
-                } else {
-                    ns_string!("exclamationmark")
-                },
-                Some(if is_finished {
-                    ns_string!("Finished (unseen)")
-                } else {
-                    ns_string!("Needs response")
-                }),
+                ns_string!("exclamationmark"),
+                Some(ns_string!("Needs response")),
             ) {
                 let configuration =
                     NSImageSymbolConfiguration::configurationWithPointSize_weight(10.0, 0.4);
@@ -4892,11 +4825,7 @@ impl MenuController {
                 icon.setContentTintColor(Some(&ink));
                 disc.addSubview(&icon);
             }
-            disc.setToolTip(Some(if is_finished {
-                ns_string!("Finished (unseen)")
-            } else {
-                ns_string!("Needs response")
-            }));
+            disc.setToolTip(Some(ns_string!("Needs response")));
             view.addSubview(&disc);
             return;
         }
@@ -7025,17 +6954,11 @@ impl MenuController {
             }
             // Reserve the status and disclosure controls independently of the
             // title's shared hover, keyboard highlight and click target.
-            let finished = self
-                .monitor()
-                .snapshot()
-                .unseen_finished
-                .contains_key(&session.key());
-            let title_right =
-                if matches!(session.activity, Activity::Idle | Activity::Working) && !finished {
-                    self.list_width() - 36.0
-                } else {
-                    self.list_width() - 68.0
-                };
+            let title_right = if matches!(session.activity, Activity::Idle | Activity::Working) {
+                self.list_width() - 36.0
+            } else {
+                self.list_width() - 68.0
+            };
             let text_width = title_right - SESSION_TEXT_LEFT - 12.0 - 42.0;
             let robot_button = self.action_button(
                 &row,
@@ -7107,26 +7030,9 @@ impl MenuController {
                 .set(title)
                 .expect("title initialized once");
             row.paint_title(false);
-            if finished && session.activity == Activity::Idle {
-                let button = self.action_button(
-                    &row,
-                    "",
-                    sel!(markFinishedSeen:),
-                    &session.key(),
-                    rect(
-                        self.list_width() - 63.0,
-                        height - SESSION_HEADER_HEIGHT / 2.0 - 12.0,
-                        22.0,
-                        24.0,
-                    ),
-                    false,
-                );
-                button.setToolTip(Some(ns_string!("Mark as seen")));
-            }
             self.status_icon(
                 &row,
                 session.activity,
-                finished,
                 height - SESSION_HEADER_HEIGHT / 2.0 - 8.0,
             );
             let open = self.action_button(
@@ -7739,10 +7645,12 @@ impl MenuController {
                         window.convertRectToScreen(button.convertRect_toView(button.bounds(), None))
                     })
                 })
-                .map(|frame| serde_json::json!({
-                    "x": frame.origin.x, "y": frame.origin.y,
-                    "width": frame.size.width, "height": frame.size.height,
-                }));
+                .map(|frame| {
+                    serde_json::json!({
+                        "x": frame.origin.x, "y": frame.origin.y,
+                        "width": frame.size.width, "height": frame.size.height,
+                    })
+                });
             frontend.configure_window(&serde_json::json!({
                 "transient": state.application_preview.get(),
                 "detached": self.is_unpinned(),
@@ -8819,7 +8727,7 @@ impl MenuController {
             let segments: Vec<_> = ["waiting for you", "working", "finished", "idle"]
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| counts[*index] > 0)
+                .filter(|(index, _)| *index != 2 && counts[*index] > 0)
                 .map(|(index, label)| (index, format!("{} {label}", counts[index])))
                 .collect();
             let summary = segments
@@ -9233,37 +9141,6 @@ mod close_tests {
     }
 
     #[test]
-    fn finished_count_follows_application_visibility_but_not_title_filter() {
-        let state = State::default();
-        let editor = session("editor", None);
-        let mut terminal = session("terminal", None);
-        terminal.client = Client::Terminal;
-        let snapshot = crate::actors::monitor::State {
-            sessions: vec![editor.clone(), terminal.clone()],
-            unseen_finished: HashMap::from([(editor.key(), 1), (terminal.key(), 2)]),
-            ..Default::default()
-        };
-        let handle = crate::actors::monitor::Handle {
-            updates: None,
-            tx: tokio::sync::mpsc::channel(1).0,
-            state: tokio::sync::watch::channel(std::sync::Arc::new(snapshot)).1,
-        };
-        assert!(state.monitor.set(handle).is_ok());
-        state
-            .applications
-            .borrow_mut()
-            .observe([Client::VSCode, Client::Terminal]);
-        assert_eq!(state.finished_count(), 2);
-        state
-            .applications
-            .borrow_mut()
-            .set_enabled(&Client::Terminal.application_id(), false);
-        assert_eq!(state.finished_count(), 1);
-        *state.filter_query.borrow_mut() = "no match".into();
-        assert_eq!(state.finished_count(), 1);
-    }
-
-    #[test]
     fn session_actions_acknowledge_only_the_current_finished_generation() {
         let state = State::default();
         let idle = session("finished", None);
@@ -9355,11 +9232,11 @@ mod close_tests {
 
     #[test]
     fn status_counters_follow_priority_without_gaps_for_hidden_counters() {
-        for mask in 0..8 {
+        for mask in 0..4 {
             let widths = std::array::from_fn(|index| (mask & (1 << index) != 0).then_some(14.0));
             let (positions, extra) = status_counter_positions(widths);
             let mut end = 26.0;
-            for index in 0..3 {
+            for index in 0..2 {
                 if widths[index].is_some() {
                     assert_eq!(positions[index], end + if end == 26.0 { 2.0 } else { 5.0 });
                     end = positions[index] + 14.0;
@@ -9367,9 +9244,9 @@ mod close_tests {
             }
             assert_eq!(extra, end - 26.0);
         }
-        let (positions, extra) = status_counter_positions([Some(26.0), Some(20.0), Some(9.0)]);
-        assert_eq!(positions, [28.0, 59.0, 84.0]);
-        assert_eq!(extra, 67.0);
+        let (positions, extra) = status_counter_positions([Some(26.0), Some(9.0)]);
+        assert_eq!(positions, [28.0, 59.0]);
+        assert_eq!(extra, 42.0);
     }
 
     #[test]

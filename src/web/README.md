@@ -261,3 +261,60 @@ no temporary file is written. Confirmed user image messages enter the bounded
 activity timeline, retain their attachments across provider echoes, and remain
 readable from saved conversation history. Image-only history anchors include
 image identities so Previous does not repeat the current message.
+
+The right panel also has a Run tab for the selected session. It lazily lists
+`.sh` and `.py` files beneath that session's `scripts` directory, including
+subdirectories. The monitor resolves the session directory and discovers files
+on a background worker; browser clients never supply a filesystem path. The
+frontend caches each session's listing and the panel refresh button rereads it.
+
+Script listings include a short description from a Python module docstring or
+leading comments, plus a heuristic Script / Library / Unknown classification.
+Analysis reads at most 64 KiB per file, never imports or executes the source, and
+ignores quoted examples when looking for entry points. The type tooltip explains
+the detected evidence; files without clear structural clues remain Unknown.
+
+Each script row has Run and Stop controls and an inline PTY terminal below its
+description. The monitor owns the process and its terminal, so changing tabs or
+reloading the frontend preserves the process. Terminal input supports text,
+paste, Enter, editing/navigation keys, and Ctrl+C. Processes run from the selected
+session directory with Python 3 or Bash; scripts are never started by discovery.
+Output is retained up to 128 KiB per process and fetched as cursor deltas while
+the Run panel is visible. Runs are scoped to the native window or paired web
+device; monitor shutdown stops their process groups. No more than eight scripts
+run concurrently.
+
+The embedded xterm.js 6.0.0 screen supports alternate-screen TUI applications,
+ANSI colors/attributes, cursor operations, mouse reporting and terminal keys.
+FitAddon 0.11.0 follows panel width and the terminal's resizable height; dimensions
+are sent to the monitor's PTY with TIOCSWINSZ, delivering SIGWINCH to the process.
+Input (including legacy binary mouse reports) travels through the same ordered
+monitor command path. Terminal instances, observers and subscriptions are
+released when their rows leave the DOM or the frontend is destroyed. Runtime
+assets and MIT licenses are bundled locally; no CDN is used.
+
+Script discovery also extracts launch parameters. The isolated Python standard-
+library helper parses Python AST declarations (`argparse`) and common Shell
+`getopts`/`case`/argument checks. It does not import or execute the target. The
+launch panel supports subcommands, flags, required/positional arguments, choices,
+defaults, numeric values and exclusive groups. Dynamic/custom parsers can use the
+extra-arguments field when argument usage is detected. Values are passed as an
+argv array directly to the interpreter; the displayed command is a preview.
+
+Documented invocation examples in the project or scripts README can supply
+additional wrapper flags (for example `./scripts/run-macos.sh --release` when the
+wrapper forwards `"$@"` to Flutter). Only examples naming that exact script are
+considered; source declarations keep priority. Documentation is read as text.
+
+Run groups launchers by source: the project Makefile first, then `scripts/`.
+Literal Make targets are read without evaluating the Makefile; comments and
+`make help` echo descriptions supply their summaries. Pattern rules, variables,
+and special targets are excluded. Starting a target revalidates it and runs
+`make -f <makefile> -- <target>` in the same project PTY as scripts.
+
+The session heading includes a repository filter beside the counters and quotas.
+Clicking a repository name applies an exclusive selection immediately; checkboxes
+edit a draft until Apply. Reset shows all repositories. Selection survives frontend
+reloads. Active sessions carry the main repository path resolved from the monitor's
+cached worktree inventory, including linked worktrees outside the repository folder.
+Filtering the session index preserves the chat currently open on the right.

@@ -111,6 +111,7 @@ pub(super) fn caption(item: &Value) -> Option<String> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "tool".into())
         ),
+        "contextCompaction" => "Compacting context…".into(),
         "fileChange" if described => "Editing files…".into(),
         "webSearch" if described => "Searching the web…".into(),
         _ => return None,
@@ -251,6 +252,25 @@ pub(super) fn current_event(
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn context_compaction_is_a_public_activity_without_a_status_field() {
+        let mut state = json!({"turns":[{"turnId":"turn","turnStartedAtMs":1000,"items":[
+            {"id":"answer","type":"agentMessage"},
+            {"id":"compact","type":"contextCompaction"}
+        ]}]});
+        assert_eq!(current(&state).as_deref(), Some("Compacting context…"));
+        let action = current_event(&state).unwrap();
+        assert!(action.current);
+        assert!(action.id.ends_with(":compact"));
+        assert_eq!(recent_events(&state).len(), 1);
+        state["turns"][0]["items"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"next","type":"agentMessage"}));
+        assert!(current(&state).is_none());
+        assert!(current_event(&state).is_none());
+    }
+
     #[test]
     fn shell_envelopes_are_unwrapped_only_for_display() {
         for command in [

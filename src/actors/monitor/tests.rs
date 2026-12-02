@@ -1712,3 +1712,21 @@ async fn next_chat_read(h: &mut Harness) -> (String, u64) {
     let Some(AgentCommand::ChatPage { source, token, .. }) = command else { panic!("expected a shared chat read") };
     (source, token)
 }
+
+#[tokio::test]
+async fn scripts_are_resolved_from_the_selected_session_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::create_dir(directory.path().join("scripts")).unwrap();
+    std::fs::write(directory.path().join("scripts/check.py"), "print('ok')").unwrap();
+    let mut source = session("scripts", "approval");
+    source.cwd = directory.path().into();
+    let key = source.key();
+    let state = State { sessions: vec![source], ..Default::default() };
+    let (_, receiver) = tokio::sync::watch::channel(Arc::new(state));
+    let handle = Handle { tx: tokio::sync::mpsc::channel(8).0, updates: None, state: receiver };
+    let listing = handle.scripts(&key).await.unwrap();
+    assert_eq!(listing.files.len(), 1);
+    assert_eq!(listing.files[0].path, "check.py");
+    assert!(handle.scripts("codex:missing").await.is_err());
+    assert!(handle.scripts(directory.path().to_str().unwrap()).await.is_err());
+}

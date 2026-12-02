@@ -126,8 +126,6 @@ fn project_session(state: &State, session: &Session) -> Value {
         "waiting"
     } else if session.activity == Activity::Working {
         "working"
-    } else if state.unseen_finished.contains_key(&key) {
-        "finished"
     } else {
         "idle"
     };

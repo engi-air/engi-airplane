@@ -12,10 +12,17 @@ use std::{
 use tokio::sync::{Notify, watch};
 
 pub(super) const BOOTSTRAP: &str = "<script>\n(() =>";
-const FILES: [(&str, &str); 19] = [
+const FILES: [(&str, &str); 26] = [
     ("index.html", include_str!("../index.html")),
     ("monitor.css", include_str!("../monitor.css")),
     ("monitor.js", include_str!("../monitor.js")),
+    ("components/terminal.js", include_str!("../components/terminal.js")),
+    ("components/script-options.js", include_str!("../components/script-options.js")),
+    ("vendor/xterm.js", include_str!("../vendor/xterm.js")),
+    ("vendor/xterm.css", include_str!("../vendor/xterm.css")),
+    ("vendor/addon-fit.js", include_str!("../vendor/addon-fit.js")),
+    ("vendor/xterm.LICENSE", include_str!("../vendor/xterm.LICENSE")),
+    ("vendor/addon-fit.LICENSE", include_str!("../vendor/addon-fit.LICENSE")),
     ("components/core.js", include_str!("../components/core.js")),
     (
         "components/model.js",

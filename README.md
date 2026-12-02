@@ -117,7 +117,7 @@ Click the robot icon in the macOS menu bar or GNOME top panel to see your sessio
 
 On macOS, the pin in the popup's upper-left corner detaches the monitor into a regular window with a Dock and Cmd+Tab entry. Pin it back from the native title bar. Popup width and detached window position and size are saved independently.
 
-The counters use three colors: **green** for working sessions, **orange** for pending requests, and **blue** for unseen completions. Sessions with unseen completions have a blue checkmark.
+The counters use **green** for working sessions and **orange** for pending requests. Completed sessions return to idle without a separate completion badge or counter.
 
 Completion indicators clear when you interact with that session. See the [completion rules](docs/design/state-models.md#state-activity) for details.
 

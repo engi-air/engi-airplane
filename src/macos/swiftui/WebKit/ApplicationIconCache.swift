@@ -64,8 +64,9 @@ final class ApplicationIconCache {
         let side = CGFloat(Self.pixelSize)
         let scale = min(side / image.size.width, side / image.size.height)
         let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-        let bounds = NSRect(x: (side - size.width) / 2, y: (side - size.height) / 2,
-                            width: size.width, height: size.height)
+        let bounds = NSRect(
+            x: (side - size.width) / 2, y: (side - size.height) / 2,
+            width: size.width, height: size.height)
 
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }

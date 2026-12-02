@@ -2,6 +2,9 @@
 (() => {
   'use strict';
   const paths = {
+    play:'<path d="m8 4 12 8-12 8Z" fill="currentColor" stroke="none"/>',
+    'play-options':'<path d="m3 4 10 8-10 8Z" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="16" cy="19" r="1"/><circle cx="19" cy="19" r="1"/><circle cx="22" cy="19" r="1"/></g>',
+    stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
     edit:'<path d="m15 4 5 5M4 20l5-1L21 7a2 2 0 0 0-5-5L4 14Z"/>',
     trash:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
     commit:'<circle cx="12" cy="12" r="4"/><path d="M2 12h6m8 0h6"/>',
@@ -36,9 +39,11 @@
     check:'<path d="m20 6-11 11-5-5"/>', x:'<path d="m6 6 12 12M6 18 18 6"/>',
     robot:'<rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 3v3M1 10v5m22-5v5"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/>',
     'robot-sleeping':'<rect x="4" y="6" width="16" height="13" rx="4"/><path d="M1 10v5m22-5v5M8 12h2m4 0h2" stroke-linecap="round"/>',
+    code:'<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/>',
     folder:'<path d="M20 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 3h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2Z"/>',
     branch:'<path d="M6 3v12m12-6a9 9 0 0 1-9 9"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>',
     cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3"/>',
+    python:'<path fill="#3776ab" stroke="none" d="M12 2H8a3 3 0 0 0-3 3v3h7v1H4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h2v-4a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3Z"/><path fill="#ffd343" stroke="none" d="M12 22h4a3 3 0 0 0 3-3v-3h-7v-1h8a3 3 0 0 0 3-3V9a3 3 0 0 0-3-3h-1v4a3 3 0 0 1-3 3H9a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3Z"/><circle cx="8.5" cy="5" r="1" fill="white" stroke="none"/><circle cx="15.5" cy="19" r="1" fill="white" stroke="none"/>',
     terminal:'<path d="m4 6 4 4-4 4m8 4h8"/>', copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
     person:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
     chat:'<path d="M14 14H6l-4 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2Z"/><path d="M8 17v1a2 2 0 0 0 2 2h8l4 3V10a2 2 0 0 0-2-2h-1"/>',
@@ -273,8 +278,10 @@
     root.classList.add('aam-preview-stacked-header');
     {
       const brand=product.querySelector('.aam-brand');
-      brand.append(brand.querySelector('.aam-overview'));
-      brand.append(product.querySelector('.aam-usage-windows'));
+      const statusRow = document.createElement('div');
+      statusRow.className = 'aam-brand-status';
+      statusRow.append(brand.querySelector('.aam-overview'), product.querySelector('.aam-usage-windows'));
+      brand.append(statusRow);
       const menu=brand.closest('.aam-menu'),backdrop=menu.querySelector('.aam-backdrop');
       const wave=brand.querySelector('.aam-wave');
       if(wave){wave.classList.add('aam-scrolling-header-wave');backdrop.append(wave);}
@@ -283,10 +290,14 @@
     if(options.native||(options.live!==true&&new URLSearchParams(location.search).get('pin')==='true')){
       const pin=document.createElement('button');pin.type='button';pin.className='aam-icon-button aam-preview-unpin';pin.dataset.command='preview-pin';pin.setAttribute('aria-label','Detach window from menu bar');pin.title='Detach window from menu bar';pin.innerHTML=icon('pin');product.querySelector('.aam-tools').append(pin);
     }
-    product.querySelector('[data-command="github"]').innerHTML = icon('github');
     product.querySelector('[data-command="settings"]').innerHTML = icon('settings');
     product.querySelector('[data-command="quit"]').innerHTML = icon('power');
     const list = product.querySelector('.aam-list'), groups = product.querySelector('.aam-session-groups');
+    const sessionControls = document.createElement('footer');
+    sessionControls.className = 'aam-session-controls';
+    sessionControls.setAttribute('aria-label', 'Monitor controls');
+    sessionControls.append(product.querySelector('[data-command="quit"]'), product.querySelector('[data-command="settings"]'));
+    list.after(sessionControls);
     const sessionRail = document.createElement('nav');
     sessionRail.className = 'aam-session-rail';
     sessionRail.setAttribute('aria-label', 'Sessions');
@@ -321,10 +332,223 @@
     const pullRequestPanel = document.createElement('aside');
     splitMenu.append(pullRequestPanel);
     const detailFailures = new Map();
-    const updatePullRequestPanel = window.AAMViews.createPullRequestPanel({icon, safeHTML,
-      refresh: () => requestPullRequestDetails(true),
+    let rightPanelTab = 'pull-request';
+    const scriptListings = new Map();
+    function scriptSource() {
+      const session = snapshot.sessions.find(session => session.id === selectedSession);
+      const entry = snapshot.repositoryEntries?.find(entry => entry.id === selectedSession);
+      return session?.fullDirectory || session?.directory || entry?.directory || '';
+    }
+    function requestScripts(force = false) {
+      const id = selectedSession, source = scriptSource();
+      if (!id || destroyed) return;
+      const cached = scriptListings.get(id);
+      if (cached?.source === source && (cached.loading || !force)) return;
+      const pending = {...(cached?.source === source ? cached : {}), source,
+        files: cached?.source === source ? cached.files : [], loading: true, error: null};
+      scriptListings.set(id, pending);
+      renderRepositoryEntries();
+      Promise.resolve().then(() => emit({type: 'scripts', session: id})).then(listing => {
+        if (!listing || !Array.isArray(listing.files)) throw Error('Could not load scripts');
+        if (destroyed || scriptListings.get(id) !== pending) return;
+        scriptListings.set(id, {...listing, source, loading: false});
+        if (selectedSession === id) renderRepositoryEntries();
+      }).catch(error => {
+        if (destroyed || scriptListings.get(id) !== pending) return;
+        scriptListings.set(id, {...pending, loading: false, error: error.message || String(error)});
+        if (selectedSession === id) renderRepositoryEntries();
+      });
+    }
+
+    const scriptRuns = new Map(), scriptInputQueues = new Map();
+    let scriptPollTimer = null, scriptPollPending = false, scriptPollEpoch = 0;
+    function runsForSession(id) {
+      if (!scriptRuns.has(id)) scriptRuns.set(id, new Map());
+      return scriptRuns.get(id);
+    }
+    function applyScriptRuns(id, reply, complete = false) {
+      if (!reply || !Array.isArray(reply.runs)) throw Error('Could not read the script terminal');
+      const runs = runsForSession(id), received = new Set();
+      for (const update of reply.runs) {
+        received.add(update.id);
+        const previous = runs.get(update.path);
+        const raw = ((update.reset || previous?.id !== update.id ? '' : previous.raw || '') + update.output).slice(-131072);
+        const outputStart = update.cursor - new TextEncoder().encode(update.output).length;
+        runs.set(update.path, {...update, raw, outputStart});
+      }
+      if (complete) for (const [path, run] of runs) {
+        if (run.phase === 'running' && !received.has(run.id)) {
+          runs.set(path, {...run, phase: 'exited', error: 'The script process is no longer available'});
+        }
+      }
+    }
+    function scriptsPanelVisible() {
+      return !destroyed && (!document.hidden || options.preview) && (splitMode || compactPullRequest) &&
+        pullRequestPanelModel?.tabs?.some(tab => tab._key === 'scripts' && tab.selected);
+    }
+    function ensureScriptPolling(delay = 0) {
+      if (!scriptsPanelVisible() || scriptPollPending || scriptPollTimer !== null) return;
+      scriptPollTimer = setTimeout(pollScriptRuns, delay);
+    }
+    function pollScriptRuns() {
+      scriptPollTimer = null;
+      if (!scriptsPanelVisible() || !selectedSession) return;
+      const id = selectedSession, epoch = scriptPollEpoch;
+      const cursors = Object.fromEntries([...runsForSession(id).values()].filter(run => run.id).map(run => [run.id, run.cursor]));
+      scriptPollPending = true;
+      Promise.resolve().then(() => emit({type: 'script', request: {action: 'poll', session: id, cursors}})).then(reply => {
+        if (destroyed || epoch !== scriptPollEpoch) return;
+        applyScriptRuns(id, reply, true);
+        if (selectedSession === id) renderRepositoryEntries();
+      }).catch(error => {
+        if (destroyed) return;
+        for (const [path, run] of runsForSession(id)) {
+          if (run.phase === 'running') runsForSession(id).set(path, {...run, error: error.message || String(error)});
+        }
+        if (selectedSession === id) renderRepositoryEntries();
+      }).finally(() => {
+        scriptPollPending = false;
+        if (selectedSession !== id || [...runsForSession(id).values()].some(run => run.phase === 'running')) ensureScriptPolling(250);
+      });
+    }
+    function scriptAction(action, path, args = []) {
+      const id = selectedSession, runs = runsForSession(id), previous = runs.get(path);
+      const request = {action, session: id};
+      if (action === 'remove') {
+        if (previous?.phase !== 'exited') return Promise.resolve();
+        scriptPollEpoch++;
+        if (!previous.id) {
+          runs.delete(path);
+          renderRepositoryEntries();
+          return Promise.resolve();
+        }
+      }
+      if (action === 'start') {
+        scriptPollEpoch++;
+        request.path = path;
+        request.args = args;
+        runs.set(path, {path, phase: 'starting', text: '', raw: ''});
+        renderRepositoryEntries();
+      } else {
+        if (!previous?.id) return Promise.resolve();
+        request.run = previous.id;
+      }
+      return Promise.resolve().then(() => emit({type: 'script', request})).then(reply => {
+        if (destroyed) return;
+        applyScriptRuns(id, reply);
+        if (action === 'remove' && runs.get(path)?.id === previous.id) {
+          runs.delete(path);
+          scriptSizes.delete(previous.id);
+        }
+        if (selectedSession === id) renderRepositoryEntries();
+        ensureScriptPolling(0);
+      }).catch(error => {
+        if (destroyed) return;
+        const run = runs.get(path) || {};
+        runs.set(path, {...run, phase: action === 'start' ? 'exited' : run.phase, error: error.message || String(error)});
+        if (selectedSession === id) renderRepositoryEntries();
+      });
+    }
+    function sendScriptInput(path, data, binary = false, id = selectedSession) {
+      const run = runsForSession(id).get(path);
+      if (!run?.id || run.phase !== 'running' || !data) return;
+      // Preserve keystroke order even when HTTP responses arrive out of order.
+      let queued = scriptInputQueues.get(run.id) || Promise.resolve();
+      let chunk = binary ? [] : '';
+      const send = value => {
+        queued = queued.then(() => {
+          return emit({type: 'script', request: {action: binary ? 'input_bytes' : 'input', session: id, run: run.id, data: value}});
+        }).catch(error => {
+          const current = runsForSession(id).get(path);
+          if (!destroyed && current?.id === run.id) {
+            runsForSession(id).set(path, {...current, error: error.message || String(error)});
+            if (selectedSession === id) renderRepositoryEntries();
+          }
+        });
+      };
+      for (const character of data) {
+        if (binary) chunk.push(character); else chunk += character;
+        if (chunk.length >= 1024) { send(chunk); chunk = binary ? [] : ''; }
+      }
+      if (chunk.length) send(chunk);
+      scriptInputQueues.set(run.id, queued);
+      queued.finally(() => { if (scriptInputQueues.get(run.id) === queued) scriptInputQueues.delete(run.id); });
+    }
+    function scriptVisibilityChanged() { ensureScriptPolling(); }
+    document.addEventListener('visibilitychange', scriptVisibilityChanged);
+
+    const scriptLaunchStates = new Map();
+    const launchKey = path => `${selectedSession}\0${path}`;
+    function launchScript(path) {
+      if (scriptLaunchStates.get(launchKey(path))?.open) {
+        confirmScriptLaunch(path);
+        return;
+      }
+      const script = scriptListings.get(selectedSession)?.files.find(script => script.path === path);
+      if (!script?.launch?.hasArguments && !script?.launch?.options?.length && !script?.launch?.commands?.length) return scriptAction('start', path);
+      scriptLaunchStates.set(launchKey(path), {...scriptLaunchStates.get(launchKey(path)), open: true});
+      renderRepositoryEntries();
+    }
+    function editScriptLaunch(path, change) {
+      const key = launchKey(path), state = scriptLaunchStates.get(key) || {};
+      const next = {...state, ...change, enabled: {...state.enabled}, values: {...state.values}};
+      if (change.option != null) {
+        if (change.enabled != null) {
+          next.enabled[change.option] = change.enabled;
+          const script = scriptListings.get(selectedSession)?.files.find(script => script.path === path);
+          const option = script?.launch?.options.find(option => option.id === change.option);
+          if (change.enabled && option?.exclusive) for (const other of script.launch.options) {
+            if (other.id !== option.id && other.exclusive === option.exclusive) next.enabled[other.id] = false;
+          }
+        }
+        if (change.value != null) next.values[change.option] = change.value;
+      }
+      scriptLaunchStates.set(key, next);
+      renderRepositoryEntries();
+    }
+    function confirmScriptLaunch(path) {
+      const script = scriptListings.get(selectedSession)?.files.find(script => script.path === path);
+      if (!script) return;
+      const state = scriptLaunchStates.get(launchKey(path)) || {};
+      const form = window.AAMViews.scriptLaunchModel(script, state);
+      if (form.error) return;
+      scriptLaunchStates.set(launchKey(path), {...state, open: false});
+      scriptAction('start', path, form.argv);
+    }
+    const scriptSizes = new Map();
+    function resizeScript(id, path, columns, rows) {
+      const run = runsForSession(id).get(path);
+      if (!run?.id || run.phase !== 'running') return;
+      columns = Math.max(2, Math.min(500, columns)); rows = Math.max(2, Math.min(200, rows));
+      const key = `${run.id}:${columns}:${rows}`;
+      if (scriptSizes.get(run.id) === key) return;
+      scriptSizes.set(run.id, key);
+      Promise.resolve(emit({type: 'script', request: {action: 'resize', session: id, run: run.id, columns, rows}})).catch(error => {
+        scriptSizes.delete(run.id);
+        if (!destroyed && runsForSession(id).get(path)?.id === run.id) {
+          runsForSession(id).set(path, {...runsForSession(id).get(path), error: error.message || String(error)});
+        }
+      });
+    }
+    const scriptTerminals = window.AAMViews.createScriptTerminals({
+      input: (id, path, data, binary) => sendScriptInput(path, data, binary, id), resize: resizeScript,
+    });
+    const updatePullRequestPanel = window.AAMViews.createPullRequestPanel({icon, safeHTML, terminals: scriptTerminals,
+      refresh: () => pullRequestPanelModel?.tabs?.find(tab => tab.selected)?._key === 'scripts'
+        ? requestScripts(true) : requestPullRequestDetails(true),
+      runScript: launchScript,
+      editScriptLaunch, confirmScriptLaunch,
+      cancelScriptLaunch: path => editScriptLaunch(path, {open:false}),
+      stopScript: path => scriptAction('stop', path),
+      removeTerminal: path => scriptAction('remove', path),
+      scriptInput: sendScriptInput,
+      selectTab: tab => {
+        rightPanelTab = tab;
+        renderRepositoryEntries();
+      },
     });
     function openPullRequest() {
+      rightPanelTab = 'pull-request';
       if (!selectedSession || !window.AAMViews.pullRequestPanelModel(snapshot, selectedSession).items.length) return;
       if (!splitMode) {
         chatPositions.set(selectedSession, readingPosition(sessionNode(selectedSession)));
@@ -713,12 +937,121 @@
     const mutedHistoryScroll = new WeakSet();
     const chatScrollPositions = new WeakMap();
     const chatClips = new WeakMap();
+    const chatFillAttempts = new WeakMap();
     const composerHistory = new WeakMap();
     const inputHistoryErrors = new Map();
     const historySignatures = new Map(), drafts = new Map(), composerSizes = new WeakMap(), threadMasks = new WeakMap();
     let snapshot = {sessions:[],usage:[],version:'',loading:true}, query = '', counter = 0, composing = false, resetsExpanded = false, resetsPendingGeneration = null;
     let layoutPending = false, destroyed = false, selectedSession = null, listQuery = '', listScroll = 0, listReading = null;
     const emit = message => send(message);
+    let repositorySelection = null, repositoryDraft = null, repositoryOptionsKey = '';
+    if (options.live && !options.preview) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('aam-repository-filter'));
+        if (Array.isArray(saved)) repositorySelection = new Set(saved.filter(path => typeof path === 'string'));
+      } catch {}
+    }
+    const repositoryFilter = document.createElement('div');
+    repositoryFilter.className = 'aam-repository-filter';
+    repositoryFilter.innerHTML = `<button type="button" class="aam-repository-filter-trigger" aria-haspopup="dialog" aria-expanded="false">${icon('folder')}<span data-repository-filter-label>All</span>${icon('chevron-down')}</button>
+      <div class="aam-repository-filter-popup" role="dialog" aria-label="Filter repositories" hidden>
+        <div class="aam-repository-filter-header"><div class="aam-repository-filter-actions"><button type="button" class="aam-action" data-repository-reset>Reset</button><button type="button" class="aam-action" data-repository-apply>Apply</button></div></div>
+        <div class="aam-repository-filter-options"></div>
+      </div>`;
+    product.querySelector('.aam-brand-status').prepend(repositoryFilter);
+    const repositoryTrigger = repositoryFilter.querySelector('.aam-repository-filter-trigger');
+    const repositoryPopup = repositoryFilter.querySelector('.aam-repository-filter-popup');
+    function repositoryKey(source) {
+      if (source.repositoryPath || typeof source.repository === 'string') return source.repositoryPath || source.repository;
+      const directory = source.fullDirectory || source.directory || '';
+      const known = (snapshot.settings?.repositories || []).filter(repository =>
+        directory === repository.path || directory.startsWith(repository.path + '/'));
+      return known.sort((left, right) => right.path.length - left.path.length)[0]?.path || '__other__';
+    }
+    function repositoryOptions() {
+      const repositories = new Map((snapshot.settings?.repositories || []).map(repository => [repository.path, {key:repository.path, name:repository.name}]));
+      for (const source of [...snapshot.sessions, ...(snapshot.repositoryEntries || [])]) {
+        const key = repositoryKey(source);
+        if (!repositories.has(key)) repositories.set(key, {key, name:key === '__other__' ? 'Other sessions' : source.repositoryName || key.split('/').filter(Boolean).at(-1)});
+      }
+      return [...repositories.values()].sort((left, right) => left.name.localeCompare(right.name));
+    }
+    function repositoryMatches(source) {
+      return repositorySelection === null || repositorySelection.has(repositoryKey(source));
+    }
+    function closeRepositoryFilter(focus = false) {
+      const hadDraft = repositoryDraft !== null;
+      repositoryDraft = null;
+      if (repositoryTrigger.parentElement !== repositoryFilter) repositoryFilter.prepend(repositoryTrigger);
+      repositoryFilter.classList.remove('is-open');
+      repositoryPopup.hidden = true;
+      repositoryTrigger.setAttribute('aria-expanded', 'false');
+      if (hadDraft) renderRepositoryFilter();
+      if (focus) repositoryTrigger.focus({preventScroll:true});
+    }
+    function applyRepositoryFilter(selection) {
+      const repositories = repositoryOptions();
+      repositorySelection = selection !== null && repositories.every(repository => selection.has(repository.key)) ? null : selection;
+      if (options.live && !options.preview) {
+        try { localStorage.setItem('aam-repository-filter', JSON.stringify(repositorySelection === null ? null : [...repositorySelection])); } catch {}
+      }
+      closeRepositoryFilter(true);
+      applyFilter(false);
+      reportObservedChats();
+    }
+    function renderRepositoryFilter() {
+      const repositories = repositoryOptions();
+      const signature = JSON.stringify(repositories);
+      if (signature !== repositoryOptionsKey) {
+        repositoryOptionsKey = signature;
+        repositoryFilter.querySelector('.aam-repository-filter-options').replaceChildren(...repositories.map(repository => {
+          const row = document.createElement('div');row.className = 'aam-repository-filter-option';
+          const checkbox = document.createElement('input');checkbox.type = 'checkbox';checkbox.dataset.repositoryCheck = repository.key;
+          checkbox.setAttribute('aria-label', repository.name);
+          const name = document.createElement('button');name.type = 'button';name.dataset.repositoryChoose = repository.key;name.textContent = repository.name;
+          if (repository.key !== '__other__') name.title = repository.key;
+          row.append(checkbox, name);return row;
+        }));
+      }
+      const selected = repositoryDraft || repositorySelection;
+      for (const checkbox of repositoryFilter.querySelectorAll('[data-repository-check]')) checkbox.checked = selected === null || selected.has(checkbox.dataset.repositoryCheck);
+      const names = repositories.filter(repository => selected?.has(repository.key)).map(repository => repository.name);
+      const all = selected === null || names.length === repositories.length;
+      repositoryFilter.querySelector('[data-repository-filter-label]').textContent = all ? 'All' : names.length === 1 ? names[0] : `${names.length} of ${repositories.length}`;
+      repositoryTrigger.title = all ? 'All repositories' : names.join(', ') || 'No repositories selected';
+      repositoryTrigger.classList.toggle('has-filter', !all);
+      repositoryFilter.style.cssText = quotaStyle(snapshot.usage?.[0]?.remaining ?? null);
+    }
+    repositoryFilter.addEventListener('click', event => {
+      event.stopPropagation();
+      if (event.target.closest('.aam-repository-filter-trigger')) {
+        if (!repositoryPopup.hidden) {closeRepositoryFilter(true);return;}
+        repositoryDraft = new Set(repositorySelection ?? repositoryOptions().map(repository => repository.key));
+        renderRepositoryFilter();
+        repositoryPopup.querySelector('.aam-repository-filter-header').prepend(repositoryTrigger);
+        repositoryFilter.classList.add('is-open');repositoryPopup.hidden = false;repositoryTrigger.setAttribute('aria-expanded', 'true');
+        repositoryPopup.querySelector('[data-repository-check]')?.focus({preventScroll:true});return;
+      }
+      const choose = event.target.closest('[data-repository-choose]');
+      if (choose) applyRepositoryFilter(new Set([choose.dataset.repositoryChoose]));
+      else if (event.target.closest('[data-repository-reset]')) applyRepositoryFilter(null);
+      else if (event.target.closest('[data-repository-apply]')) applyRepositoryFilter(new Set(repositoryDraft));
+    });
+    repositoryFilter.addEventListener('change', event => {
+      const checkbox = event.target.closest('[data-repository-check]');
+      if (!checkbox || !repositoryDraft) return;
+      if (checkbox.checked) repositoryDraft.add(checkbox.dataset.repositoryCheck);
+      else repositoryDraft.delete(checkbox.dataset.repositoryCheck);
+      renderRepositoryFilter();
+    });
+    repositoryFilter.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !repositoryPopup.hidden) {event.preventDefault();event.stopPropagation();closeRepositoryFilter(true);}
+    });
+    function dismissRepositoryFilter(event) {
+      if (!repositoryFilter.contains(event.target)) closeRepositoryFilter();
+    }
+    document.addEventListener('pointerdown', dismissRepositoryFilter);
+
     function closeSessionMenus(restoreFocus = false) {
       for (const menu of product.querySelectorAll('.aam-session-actions-popover:popover-open')) {
         menu.hidePopover();
@@ -761,7 +1094,7 @@
       trigger.setAttribute('aria-expanded', 'true');
       if (keyboard) menu.querySelector('.aam-session-menu-item:enabled')?.focus({preventScroll: true});
     }
-    const dismissMenusForResize = () => closeSessionMenus();
+    const dismissMenusForResize = () => {closeSessionMenus();closeRepositoryFilter();};
     let menuPointerIntent = null;
     product.addEventListener('pointerdown', event => {
       const button = event.target.closest('[data-session-menu-toggle], [data-session-menu-close]');
@@ -843,16 +1176,12 @@
     });
     const sessionFor = node => snapshot.sessions.find(session => session.id === node.closest('.aam-session')?.dataset.session);
     const words = () => query.toLowerCase().split(/\s+/u).filter(Boolean);
-    const matches = session => words().every(word => session.title.toLowerCase().includes(word));
+    const matches = session => repositoryMatches(session) && words().every(word => session.title.toLowerCase().includes(word));
+    const matchesRepositoryEntry = entry => repositoryMatches(entry) && words().every(word => [entry.title,entry.repositoryName,entry.directory,entry.branch,...(entry.pullRequests||[]).flatMap(pr=>[String(pr.number),pr.title,pr.base])].filter(Boolean).join(' ').toLowerCase().includes(word));
     function status(session) {
-      if (session.status === 'idle' || session.status === 'working') return '';
+      if (['idle', 'working', 'finished'].includes(session.status)) return '';
       const label = {working:'Working',finished:'Finished (unseen)',request:'Needs response',unknown:'Unknown status'}[session.status] || 'Unknown status';
       let art = '<circle cx="12" cy="12" r="10"/><path class="aam-cutout" d="M11 5h2v9h-2Zm0 11h2v3h-2Z"/>';
-      if (session.status === 'finished') art = '<circle cx="12" cy="12" r="10"/><path class="aam-cutout" d="m6 12 2-2 3 3 6-6 2 2-8 8Z"/>';
-      if (session.status === 'finished') {
-        return `<button type="button" class="aam-state" data-status="finished" data-command="seen"
-          aria-label="Mark as seen" title="Mark as seen"><span class="aam-icon"><svg viewBox="0 0 24 24" aria-hidden="true">${art}</svg></span></button>`;
-      }
       return `<span class="aam-state" data-status="${esc(session.status)}" aria-label="${label}" title="${label}"><span class="aam-icon"><svg viewBox="0 0 24 24">${art}</svg></span></span>`;
     }
     function commandBlock(text, key, caption) {
@@ -1097,6 +1426,23 @@
       renderRepositoryEntries();
       scheduleLayout();
     }
+    function fillChatViewport(body) {
+      if (compactPullRequest || !selectedSession || body.clientHeight <= 0 ||
+          body.scrollHeight > body.clientHeight + 1 || historyLoads.has(selectedSession)) return;
+      const session = snapshot.sessions.find(session => session.id === selectedSession);
+      const source = session || (snapshot.repositoryEntries || []).find(entry => entry.id === selectedSession);
+      if (!source || source.history?.loading) return;
+      // A short page may not produce a scroll event. Request the next page once
+      // per visible boundary; unchanged responses must not create a request loop.
+      const boundary = JSON.stringify([selectedSession, historyPage(source), body.clientHeight,
+        [...body.querySelectorAll('.aam-message')].map(message => message.dataset.renderKey)]);
+      if (chatFillAttempts.get(body) === boundary) return;
+      chatFillAttempts.set(body, boundary);
+      const id = selectedSession;
+      queueMicrotask(() => {
+        if (!destroyed && selectedSession === id && body.isConnected) loadAtTop(body);
+      });
+    }
     function openSession(id) {
       if (selectedSession === id) return;
       if (compactPullRequest) { compactPullRequest = false; root.classList.remove('aam-pr-mode'); }
@@ -1226,7 +1572,7 @@
         } else {
           retainedMessages.delete(session.id);
         }
-        const status = session.status === 'finished' && acknowledgedCompletions.has(session.id) && acknowledgedCompletions.get(session.id) === session.completion
+        const status = session.status === 'finished'
           ? 'idle' : session.status;
         return {...session, status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
       };
@@ -1390,7 +1736,7 @@
           local_changes:local?.dirty===true,local_diff:local?{ahead:local.ahead,added:local.added,removed:local.removed}:null}},authoritative:false};
     }
     function renderRepositoryEntries() {
-      const entries=(snapshot.repositoryEntries||[]).filter(entry=>!words().length||words().every(word=>[entry.title,entry.repositoryName,entry.directory,entry.branch,...(entry.pullRequests||[]).flatMap(pr=>[String(pr.number),pr.title,pr.base])].filter(Boolean).join(' ').toLowerCase().includes(word)));
+      const entries=(snapshot.repositoryEntries||[]).filter(entry => entry.id === selectedSession || matchesRepositoryEntry(entry));
       repositoryRows.hidden = !entries.length || Boolean(selectedSession &&
         !entries.some(entry => entry.id === selectedSession));
       for(const entry of entries) {
@@ -1430,7 +1776,20 @@
       }
       renderSessionRail();
       if (splitMode || compactPullRequest) {
-        const model = window.AAMViews.pullRequestPanelModel(snapshot, selectedSession);
+        const cachedScripts = scriptListings.get(selectedSession);
+        const model = window.AAMViews.pullRequestPanelModel(snapshot, selectedSession, {
+          tab: rightPanelTab,
+          scripts: cachedScripts?.source === scriptSource() ? cachedScripts : undefined,
+        });
+        model.scripts = {...model.scripts, files: model.scripts.files.map(file => ({
+          ...file, session: selectedSession, run: runsForSession(selectedSession).get(file.path) || null,
+          launchForm: scriptLaunchStates.get(launchKey(file.path))?.open
+            ? window.AAMViews.scriptLaunchModel(file, scriptLaunchStates.get(launchKey(file.path))) : null,
+        }))};
+        if (model.tabs.some(tab => tab._key === 'scripts' && tab.selected)) queueMicrotask(() => {
+          requestScripts();
+          ensureScriptPolling();
+        });
         for (const item of model.items) {
           const failure = detailFailures.get(item.pullRequest.pullRequest.pull_request.url);
           if (failure) { item.detailsError = failure; item.detailsLoading = false; }
@@ -1453,7 +1812,7 @@
       } else {
         detailsSelection = null;
       }
-      return entries.length;
+      return entries.filter(matchesRepositoryEntry).length;
     }
     function renderSessionRail() {
       sessionRail.hidden = !splitMode;
@@ -1471,7 +1830,8 @@
       sessionRail.querySelectorAll('.aam-question-form').forEach(updateFormValidity);
       for (const article of sessionRail.children) {
         const session = snapshot.sessions.find(session => session.id === article.dataset.session);
-        article.hidden = Boolean(session && !matches(session));
+        const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === article.dataset.session);
+        article.hidden = session ? !matches(session) : Boolean(entry && !matchesRepositoryEntry(entry));
         const current = article.dataset.session === selectedSession;
         article.classList.toggle('is-current', current);
         const title = article.querySelector('.aam-open');
@@ -1576,6 +1936,7 @@
       if(!repositoryDialog.open){repositoryDialog.showModal();repositoryDialog.querySelector('[data-repository-cancel]')?.focus();}
     }
     function applyFilter(moveFocus=true) {
+      renderRepositoryFilter();
       let count=0;const counts={waiting:0,working:0,finished:0,idle:0,unknown:0};
       for(const article of groups.querySelectorAll('.aam-session')) {
         const session=snapshot.sessions.find(session=>session.id===article.dataset.session);
@@ -1584,17 +1945,17 @@
         highlight(article.querySelector('.aam-open-title'),session.title);
         if (!article.hidden) count++;
         article.classList.toggle('aam-session-first', !article.hidden && count === 1);
-        if(selectedSession||!article.hidden){const state=session.request||session.status==='request'?'waiting':session.status;counts[Object.hasOwn(counts,state)?state:'unknown']++;}
+        if(repositoryMatches(session)&&(selectedSession||!article.hidden)){const state=session.request||session.status==='request'?'waiting':session.status;counts[Object.hasOwn(counts,state)?state:'unknown']++;}
       }
       const status=product.querySelector('.aam-filter-status');text(status,query?`Filter: ${query}`:'');status.hidden=!query;
       const candidateCount=renderRepositoryEntries();
-      const empty=product.querySelector('.aam-filter-empty');empty.hidden=!!count||(!selectedSession&&candidateCount>0);text(empty,snapshot.loading?'Loading sessions…':query.trim()?'No matching sessions':'No open sessions');
+      const empty=product.querySelector('.aam-filter-empty');empty.hidden=!!count||(!selectedSession&&candidateCount>0);text(empty,snapshot.loading?'Loading sessions…':query.trim()||repositorySelection!==null?'No matching sessions':'No open sessions');
       const overview=product.querySelector('.aam-overview');
       window.AAMViews.updateOverview(overview, counts, overviewCounts);
       const chatOverview=product.querySelector('.aam-chat-overview [data-chat-counts]');
       if (chatOverview) window.AAMViews.updateOverview(chatOverview, counts, overviewCounts);
       overviewCounts = counts;
-      overview.title=overview.textContent+(counts.unknown?`\nStatus unavailable: ${counts.unknown}`:'');
+      overview.title=[...overview.children].map(node=>node.title).join(' · ')+(counts.unknown?`\nStatus unavailable: ${counts.unknown}`:'');
       if(document.activeElement.closest('.aam-session[hidden]'))document.activeElement.blur();
       if(moveFocus && (!product.contains(document.activeElement)||document.activeElement===product))keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')||product);
       scheduleLayout();
@@ -1788,6 +2149,7 @@
       for (const write of writes) write();
       const natural=Math.min(1200,Math.ceil(height));
       emit({type:'size',height:natural,ready:snapshot.loading!==true});
+      if (chatBody) fillChatViewport(chatBody);
     }
     function resizeComposer(input) {
       const width=input.getBoundingClientRect().width;
@@ -1803,7 +2165,11 @@
           const reserve = Number(getComputedStyle(form).getPropertyValue('--aam-compose-inline-reserve')) || 58;
           form.append(text);inline=text.getBoundingClientRect().width<=width-reserve;text.remove();
         }
-        form.classList.toggle('is-inline',inline);style=getComputedStyle(input);key=sizeKey();
+        // Reserve a send row only after measuring the text. A new draft is
+        // otherwise briefly styled as multiline before this layout pass.
+        form.classList.toggle('is-inline', inline);
+        form.classList.toggle('is-multiline', Boolean(input.value.trim()) && !inline);
+        style=getComputedStyle(input);key=sizeKey();
       }
       // Measure off-flow: collapsing the live field even momentarily can move the
       // scroll anchor or clamp scrollTop during the disclosure's ResizeObserver ticks.
@@ -1953,7 +2319,6 @@
           emit({type:'latest',session:session.id});
         }
       }
-      else if(command==='github')emit({type:'link',url:'https://github.com/melsomino/ai-agent-monitor'});
       else if(command)emit({type:command});
       if(button.dataset.response)emit({type:'submit',session:session.id,context:session.request.context,action:button.dataset.response,control:`action:${button.dataset.response}`});
       if(button.dataset.preset!==undefined)emit({type:'submit',session:session.id,context:session.request.context,answers:{[button.dataset.question]:[button.dataset.preset]},control:`choice:${button.dataset.question}:${button.dataset.preset}`});
@@ -2242,7 +2607,7 @@
       navigateFocus(event,product);
 
     });
-    function visibility(visible,focusSession){observerVisible=visible;reportObservedChats();product.classList.toggle('is-inactive',!visible);if(!visible){closeSessionMenus();settings.close();document.activeElement.blur();query='';applyFilter(false);}else{if(focusSession)reveal(focusSession,true);else requestAnimationFrame(()=>keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')));}}
+    function visibility(visible,focusSession){observerVisible=visible;reportObservedChats();product.classList.toggle('is-inactive',!visible);if(!visible){closeSessionMenus();closeRepositoryFilter();settings.close();document.activeElement.blur();query='';applyFilter(false);}else{if(focusSession)reveal(focusSession,true);else requestAnimationFrame(()=>keyboardFocus(product.querySelector('.aam-session:not([hidden]) .aam-open')));}}
     prepareBackdrop(product,scheduleLayout);
     applyFilter(false);
     function messageResult(id, text, sent, images = []) {
@@ -2263,12 +2628,13 @@
     }
     function showHistory(id){if(options.preview){histories.add(id);setSnapshot(snapshot);}}
     function presentation(){
-      return {chatReadStates:[...chatReadStates].slice(-512),imageDrafts:[...imageDrafts].map(([id, images]) => [id, images.map(image => image.url)]),accumulating:[...accumulating],repositoryMessageStarts:[...repositoryMessageStarts],expanded:[...expanded],histories:[...histories],contexts:[...contexts],drafts:[...drafts],recentStarts:[...recentStarts],selectedSession,query,listScroll:list.scrollTop,repositoryExpanded:[...expandedRepositoryEntries],repositoryHistory:[...repositoryHistoryMode],repositoryStarting:[...repositoryStarting],repositoryDrafts:[...repositoryDrafts],settings:settings.active(),settingsPane:product.querySelector('[data-live-pane][aria-selected="true"]')?.dataset.livePane,
+      return {repositoryFilter:repositorySelection === null ? null : [...repositorySelection],chatReadStates:[...chatReadStates].slice(-512),imageDrafts:[...imageDrafts].map(([id, images]) => [id, images.map(image => image.url)]),accumulating:[...accumulating],repositoryMessageStarts:[...repositoryMessageStarts],expanded:[...expanded],histories:[...histories],contexts:[...contexts],drafts:[...drafts],recentStarts:[...recentStarts],selectedSession,query,listScroll:list.scrollTop,repositoryExpanded:[...expandedRepositoryEntries],repositoryHistory:[...repositoryHistoryMode],repositoryStarting:[...repositoryStarting],repositoryDrafts:[...repositoryDrafts],settings:settings.active(),settingsPane:product.querySelector('[data-live-pane][aria-selected="true"]')?.dataset.livePane,
         forms:[...groups.children].map(node=>{const value=preserve(node);if(value){value.focus=null;value.inputs=value.inputs.filter(item=>!node.querySelector(`[data-focus="${CSS.escape(item.key||'')}"]`)?.matches('[type="password"]'));}return [node.dataset.session,value];})};
     }
     function restorePresentation(value){
       if(!value||!Array.isArray(value.expanded))return;
       root.classList.add('aam-initial-render');
+      if (Object.hasOwn(value, 'repositoryFilter')) repositorySelection = Array.isArray(value.repositoryFilter) ? new Set(value.repositoryFilter) : null;
       restoreChatReadStates(value.chatReadStates, true);
       for(const [set,items] of [[accumulating,value.accumulating],[expanded,value.expanded],[histories,value.histories],[contexts,value.contexts],[expandedRepositoryEntries,value.repositoryExpanded],[repositoryHistoryMode,value.repositoryHistory]]){set.clear();for(const item of items||[])set.add(item);}
       for (const images of imageDrafts.values()) for (const image of images) URL.revokeObjectURL(image.preview);
@@ -2328,6 +2694,10 @@
       window.removeEventListener('resize', dismissMenusForResize);
       window.visualViewport?.removeEventListener('resize', dismissMenusForResize);
       destroyed = true;
+      document.removeEventListener('pointerdown', dismissRepositoryFilter);
+      clearTimeout(scriptPollTimer);
+      scriptTerminals.dispose();
+      document.removeEventListener('visibilitychange', scriptVisibilityChanged);
       if (initialRenderFrame !== null) cancelAnimationFrame(initialRenderFrame);
       clearTimeout(initialRenderTimer);
       splitResizeObserver.disconnect();

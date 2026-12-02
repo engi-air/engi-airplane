@@ -2,6 +2,40 @@
 (() => {
   'use strict';
 
+  function messageIdentity(message) {
+    const id = message.id || '';
+    if (id.startsWith('codex-db:')) {
+      try { return 'rollout-message:' + JSON.parse(id.slice(9)).item; } catch {}
+    }
+    return id;
+  }
+
+  function mergeMessages(saved, recent) {
+    const used = new Set();
+    const exact = new Map(recent.map((message, index) => [messageIdentity(message), index]));
+    const matches = saved.map(message => exact.get(messageIdentity(message)));
+    for (const index of matches) if (index !== undefined) used.add(index);
+    // Transcript positions have no provider ID. Codex also mirrors a user
+    // input under a UUID and a msg_ ID. Pair these one-to-one, preserving repeats.
+    for (let at = saved.length - 1; at >= 0; at--) {
+      if (matches[at] !== undefined) continue;
+      const message = saved[at], identity = messageIdentity(message);
+      for (let index = recent.length - 1; index >= 0; index--) {
+        if (used.has(index)) continue;
+        const candidate = recent[index], other = messageIdentity(candidate);
+        const transcript = /^\d+:\d+:\d+:\d+:\d+$/.test(message.id || '');
+        const alias = message.role === 'user' &&
+          ((/^rollout-message:msg_/.test(identity) && /^rollout-message:[0-9a-f-]{36}$/.test(other)) ||
+           (/^rollout-message:msg_/.test(other) && /^rollout-message:[0-9a-f-]{36}$/.test(identity)));
+        if ((transcript || alias) && message.role === candidate.role && message.html === candidate.html) {
+          matches[at] = index; used.add(index); break;
+        }
+      }
+    }
+    return saved.map((message, index) => matches[index] === undefined ? message :
+      {...recent[matches[index]], id: message.id}).concat(recent.filter((_, index) => !used.has(index)));
+  }
+
   window.AAMViews.sessionModel = function sessionModel(session, presentation) {
     const {
       selected, expanded, history, historyVisible, conversationStart, draft, filter, composerFocused,
@@ -12,7 +46,7 @@
       ? session.branch + (targetBranch ? ` → ${targetBranch}` : '') : null;
     const recent = (session.conversation || []).slice(conversationStart);
     const fileHistoryVisible = presentation.fileHistoryVisible ?? historyVisible;
-    const displayed = [...(fileHistoryVisible ? history.messages || [] : []), ...recent];
+    const displayed = mergeMessages(fileHistoryVisible ? history.messages || [] : [], recent);
     if (displayed.length === 0) displayed.push({role: 'agent', html: session.html});
 
     const messages = displayed.map((message, index) => ({
@@ -60,7 +94,6 @@
       actions.push(command('open-terminal', 'Resume in Terminal'));
     }
     if (session.canRename) actions.push(command('rename', 'Rename…', {separator: true}));
-    if (session.status === 'finished') actions.push(command('seen', 'Mark as seen'));
     if (session.appId === 'engi') actions.push(command('leave-session', 'Leave session', {separator: true}));
 
 

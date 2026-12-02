@@ -170,7 +170,7 @@ import SwiftUI
     }
 
     func refreshSummary() {
-        let text = ["waiting", "working", "finished", "idle"].compactMap { status -> String? in
+        let text = ["waiting", "working"].compactMap { status -> String? in
             let count = visibleRows.filter { $0.data.status == status }.count
             return count == 0 ? nil : "\(count) \(status == "waiting" ? "waiting for you":status)"
         }.joined(separator: " · ")

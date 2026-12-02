@@ -193,6 +193,7 @@
   try{
    if(['ready','size','expansion'].includes(event.type))return;
    if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
+   if(mode!=='live'&&event.type==='script'&&event.request?.action!=='poll')throw Error('Switch Diagnostics to Live to run or control scripts.');
    if(event.type==='observe_chats')return await api('/api/command',event);
    if(event.type==='repository-action')return await api('/api/command',event);
    if(event.type==='settings')return await api('/api/command',event);
@@ -226,10 +227,10 @@
     const {control,...command}=event;
     try{await api('/api/command',command);}catch(error){submissions.delete(event.context);if(snapshot)render(snapshot);throw error;}return;
    }
-   if(event.type==='sent_messages')return await api('/api/command',event);
+   if(['sent_messages','scripts','script'].includes(event.type))return await api('/api/command',event);
    if(event.type==='history'){await requestHistory(event.session,event.count,event.anchor);return true;}
    if(['pull_request_details','refresh_pull_request','remove_auto_allow','latest','seen','open','activate-application','interrupt'].includes(event.type))await api('/api/command',event);
-  }catch(error){if(event.type==='sent_messages')throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
+  }catch(error){if(['sent_messages','scripts','script'].includes(event.type))throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
  }
  window.aam=window.AAMMonitor.mount(document.getElementById('aam-ui-preview'),send,{live:true,observeChats:true});
  const quit=document.querySelector('[data-command="quit"]');quit.setAttribute('aria-label','Disconnect this browser');quit.title='Disconnect this browser';

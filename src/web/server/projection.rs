@@ -143,7 +143,6 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         Activity::Working => "working",
         Activity::Confirmation => "request",
         Activity::Unknown => "unknown",
-        Activity::Idle if state.unseen_finished.contains_key(&key) => "finished",
         Activity::Idle => "idle",
     };
     let directory = s.cwd.to_string_lossy();
@@ -165,7 +164,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         && s.authoritative()
         && s.activity == Activity::Working
         && s.approval().is_none();
-    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
+    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"repositoryPath":state.session_repository(s),"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
 }
 fn pull_request_details(state: &monitor::State, client: HistoryClient) -> Value {
     let selected = state.pull_request_selection.get(&client);

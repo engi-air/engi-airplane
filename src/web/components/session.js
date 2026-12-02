@@ -169,7 +169,16 @@
         ? 'aam-status-note aam-history-loading'
         : 'aam-status-note';
       root.setAttribute('role', 'status');
-      root.replaceChildren(document.createTextNode(model.loading ? 'Loading previous messages…' : model.error));
+      if (model.loading) {
+        root.setAttribute('aria-label', 'Loading previous messages');
+        const spinner = document.createElement('span');
+        spinner.className = 'aam-send-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        root.replaceChildren(spinner);
+      } else {
+        root.removeAttribute('aria-label');
+        root.replaceChildren(document.createTextNode(model.error));
+      }
       if (!model.loading && model.retry) {
         const retry = document.createElement('button');
         retry.type = 'button';

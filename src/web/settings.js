@@ -12,10 +12,49 @@
     web:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6h14M5 18h14"/>',
     copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
     regenerate:'<path d="M20 7a8 8 0 1 0 1 7M20 3v5h-5"/>',
+    close:'<path d="m6 6 12 12M6 18 18 6"/>',
     back:'<path d="m14 6-6 6 6 6"/>',
   };
   const tokenDashboardIcon = '<span class="aam-icon aam-token-key" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="5"/><path d="m11.5 11.5 9 9M16 16l3-3M19 19l3-3"/></svg></span><span class="aam-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></svg></span>';
   const icon = name => `<span class="aam-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${art[name]}</svg></span>`;
+  function settingsModal(product, screen) {
+    const viewport = window.matchMedia('(min-width: 1100px)');
+    const previousInert = new Map();
+    function sync() {
+      for (const [node, inert] of previousInert) node.inert = inert;
+      previousInert.clear();
+      const modal = !screen.hidden && viewport.matches;
+      screen.querySelector('[role="tablist"]')?.setAttribute('aria-orientation', viewport.matches ? 'vertical' : 'horizontal');
+      screen.setAttribute('role', modal ? 'dialog' : 'region');
+      if (modal) {
+        screen.setAttribute('aria-modal', 'true');
+        for (const node of screen.parentElement.children) {
+          if (node === screen) continue;
+          previousInert.set(node, node.inert);
+          node.inert = true;
+        }
+      } else screen.removeAttribute('aria-modal');
+    }
+    function trapTab(event) {
+      if (event.key !== 'Tab' || screen.getAttribute('aria-modal') !== 'true') return;
+      const controls = [...screen.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
+        .filter(node => !node.disabled && node.tabIndex >= 0 && node.getClientRects().length);
+      const first = controls[0], last = controls.at(-1);
+      if (!first) { event.preventDefault(); screen.focus(); return; }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === screen)) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || document.activeElement === screen)) {
+        event.preventDefault(); first.focus();
+      }
+    }
+    viewport.addEventListener('change', sync);
+    screen.addEventListener('keydown', trapTab);
+    return {sync, destroy() {
+      viewport.removeEventListener('change', sync);
+      screen.removeEventListener('keydown', trapTab);
+      for (const [node, inert] of previousInert) node.inert = inert;
+    }};
+  }
   function repositoryMarkup(entries, error, live, draft='', busy=false) {
     const prefix=live?'data-live-action':'data-setting-action';
     return `<h2 class="aam-integration-heading">${icon('repositories')}Repositories</h2><p class="aam-settings-help">Keep a list of local Git repositories on the host computer.</p><div class="aam-repositories">${entries.map(entry=>`<div class="aam-repository" data-render-key="repo:${esc(entry.path)}">${icon('repositories')}<span><strong>${esc(entry.name)}</strong><small>${esc(entry.path)}</small>${entry.lastScannedAt!=null?`<small>${entry.lastScannedAt===0?'Discovering worktrees…':`${entry.worktreesCount||0} worktrees · ${entry.pullRequestsCount!=null?entry.pullRequestsCount+' PRs':'Checking GitHub…'}`}</small>`:''}${entry.inventoryError?`<small>${esc(entry.inventoryError)}</small>`:''}</span><button type="button" class="aam-toggle" ${prefix}="remove-repository" data-path="${esc(entry.path)}" title="Remove from the list" aria-label="Remove ${esc(entry.name)} from the list" ${busy?'disabled':''}>×</button></div>`).join('')||'<p class="aam-settings-help">No repositories added yet.</p>'}</div><form class="aam-repository-form" ${live?'data-live-form="repository"':''}><input data-repository-path data-render-key="repository-path" aria-label="Repository folder path on the host computer" placeholder="Repository folder path" value="${esc(draft)}" maxlength="4096" ${busy?'disabled':''}><button type="submit" class="aam-action" ${busy||!draft.trim()?'disabled':''}>Add</button></form>${error?`<p class="aam-settings-help" role="status">${esc(error)}</p>`:''}`;
@@ -31,6 +70,7 @@
       const menu=product.querySelector('.aam-menu'),screen=document.createElement('section');
       screen.className='aam-settings-screen';screen.hidden=true;screen.id='aam-settings-screen';screen.tabIndex=-1;
       screen.setAttribute('aria-label','Settings');menu.append(screen);
+      const modal=settingsModal(product,screen);
       const gear=product.querySelector('[data-command="settings"]');gear.setAttribute('aria-controls',screen.id);gear.setAttribute('aria-expanded','false');
       const tabs=[['general','General'],['repositories','Repositories'],['integrations','Integrations'],['web','Web']];
       const apps=new Map(),preferences={login:false,animate:true,shortcut:'',applications:{}};
@@ -101,7 +141,7 @@
       }
       function render(focusTab=false) {
         if(destroyed)return;
-        screen.innerHTML=`<header class="aam-settings-header">${button(icon('back')+'Sessions','back','aria-label="Back to sessions"')}<span>Settings</span><small class="aam-settings-version">${versionStatus()}</small></header><nav class="aam-settings-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id,title])=>`<button type="button" role="tab" id="aam-settings-tab-${id}" data-pane="${id}" aria-controls="aam-settings-content" aria-selected="${pane===id}" tabindex="${pane===id?0:-1}">${icon(id)}<span>${title}</span></button>`).join('')}</nav><div class="aam-settings-body" id="aam-settings-content" role="tabpanel" aria-labelledby="aam-settings-tab-${pane}">${({general,repositories,integrations,web:webPane})[pane]()}<p class="aam-settings-feedback" role="status" aria-live="polite"></p></div>`;
+        screen.innerHTML=`<header class="aam-settings-header">${button(icon('back')+'Sessions','back','aria-label="Back to sessions"')}<button type="button" class="aam-icon-button aam-settings-close" data-setting-action="back" aria-label="Close settings">${icon('close')}</button><span>Settings</span><small class="aam-settings-version">${versionStatus()}</small></header><nav class="aam-settings-tabs" role="tablist" aria-orientation="${window.matchMedia('(min-width: 1100px)').matches?'vertical':'horizontal'}" aria-label="Settings sections">${tabs.map(([id,title])=>`<button type="button" role="tab" id="aam-settings-tab-${id}" data-pane="${id}" aria-controls="aam-settings-content" aria-selected="${pane===id}" tabindex="${pane===id?0:-1}">${icon(id)}<span>${title}</span></button>`).join('')}</nav><div class="aam-settings-body" id="aam-settings-content" role="tabpanel" aria-labelledby="aam-settings-tab-${pane}">${({general,repositories,integrations,web:webPane})[pane]()}<p class="aam-settings-feedback" role="status" aria-live="polite"></p></div>`;
         if(focusTab)screen.querySelector(`[data-pane="${pane}"]`).focus({preventScroll:true});
         updateCountdown();layout();
       }
@@ -118,7 +158,7 @@
       }
       const clock=setInterval(updateCountdown,250);
       function close() {
-        if(screen.hidden)return;screen.hidden=true;product.classList.remove('is-settings');gear.setAttribute('aria-expanded','false');
+        if(screen.hidden)return;screen.hidden=true;modal.sync();product.classList.remove('is-settings');gear.setAttribute('aria-expanded','false');
         product.querySelector('.aam-list').inert=false;product.querySelector('.aam-list').scrollTop=scroll;layout();origin?.focus({preventScroll:true});
       }
       function finishBot() {bot=username||'engiairplane_demo_bot';replacing=false;botStage='idle';tokenDraft='';botNote='';if(pane==='integrations')render();}
@@ -214,11 +254,11 @@
         event.stopPropagation();
       });
       return {
-        open(){if(!screen.hidden)return;origin=gear;scroll=product.querySelector('.aam-list').scrollTop;product.classList.add('is-settings');product.querySelector('.aam-list').inert=true;screen.hidden=false;screen.scrollTop=0;gear.setAttribute('aria-expanded','true');render();screen.focus({preventScroll:true});},
+        open(){if(!screen.hidden)return;origin=gear;scroll=product.querySelector('.aam-list').scrollTop;product.classList.add('is-settings');product.querySelector('.aam-list').inert=true;screen.hidden=false;modal.sync();screen.scrollTop=0;gear.setAttribute('aria-expanded','true');render();screen.focus({preventScroll:true});},
         close,
         update(value){snapshot=value;if(value.preferences)Object.assign(preferences,structuredClone(value.preferences));apps.clear();for(const app of value.applications||value.sessions.map(s=>({id:s.appId,name:s.app,icon:s.icon})))apps.set(app.id,app);},
         active:()=>!screen.hidden,
-        destroy(){destroyed=true;clearTimeout(timer);clearTimeout(agentTimer);clearTimeout(remoteTimer);clearTimeout(ngrokTimer);clearTimeout(tunaTimer);clearInterval(clock);screen.remove();},
+        destroy(){destroyed=true;clearTimeout(timer);clearTimeout(agentTimer);clearTimeout(remoteTimer);clearTimeout(ngrokTimer);clearTimeout(tunaTimer);clearInterval(clock);modal.destroy();screen.remove();},
       };
     },
   };
@@ -230,6 +270,7 @@
       const screen=document.createElement('section'),gear=product.querySelector('[data-command="settings"]');
       screen.className='aam-settings-screen';screen.hidden=true;screen.tabIndex=-1;screen.setAttribute('aria-label','Settings');
       product.querySelector('.aam-menu').append(screen);
+      const modal=settingsModal(product,screen);
       const tabs=[['general','General'],['repositories','Repositories'],['integrations','Integrations'],['web','Web']];
       let snapshot={},pane='general',signature='',busy=false,note='',report=null,selected='',deadline=0,timer=null,destroyed=false,listScroll=0;
       let providerOpen=new Set(),providerEditing=new Set();
@@ -291,7 +332,7 @@
       function render() {
         if(screen.hidden||destroyed)return;
         const next=document.createElement('div');
-        next.innerHTML=`<header class="aam-settings-header" data-render-key="live-header">${button(icon('back')+' Sessions','back')}<span>Settings</span><small>${esc(snapshot.version||'')}</small></header><nav class="aam-settings-tabs" data-render-key="live-tabs" role="tablist" aria-label="Settings sections">${tabs.map(([id,title])=>`<button type="button" data-live-pane="${id}" data-render-key="live-tab:${id}" id="aam-live-tab-${id}" role="tab" aria-selected="${id===pane}" aria-controls="aam-live-panel">${icon(id)}<span>${title}</span></button>`).join('')}</nav><div class="aam-settings-body" id="aam-live-panel" data-render-key="live-pane:${pane}" role="tabpanel" aria-labelledby="aam-live-tab-${pane}">${settings()?({general,repositories,integrations,web:webPane})[pane]():'<p class="aam-settings-help">Settings are unavailable. Update and restart the monitor on the host computer.</p>'}<p class="aam-settings-feedback" role="status">${esc(note||settings()?.error||'')}</p></div>`;
+        next.innerHTML=`<header class="aam-settings-header" data-render-key="live-header">${button(icon('back')+' Sessions','back')}<button type="button" class="aam-icon-button aam-settings-close" data-live-action="back" data-render-key="live:close" aria-label="Close settings">${icon('close')}</button><span>Settings</span><small>${esc(snapshot.version||'')}</small></header><nav class="aam-settings-tabs" data-render-key="live-tabs" role="tablist" aria-orientation="${window.matchMedia('(min-width: 1100px)').matches?'vertical':'horizontal'}" aria-label="Settings sections">${tabs.map(([id,title])=>`<button type="button" data-live-pane="${id}" data-render-key="live-tab:${id}" id="aam-live-tab-${id}" role="tab" aria-selected="${id===pane}" aria-controls="aam-live-panel">${icon(id)}<span>${title}</span></button>`).join('')}</nav><div class="aam-settings-body" id="aam-live-panel" data-render-key="live-pane:${pane}" role="tabpanel" aria-labelledby="aam-live-tab-${pane}">${settings()?({general,repositories,integrations,web:webPane})[pane]():'<p class="aam-settings-help">Settings are unavailable. Update and restart the monitor on the host computer.</p>'}<p class="aam-settings-feedback" role="status">${esc(note||settings()?.error||'')}</p></div>`;
         if(reconcile)reconcile(screen,next);else screen.replaceChildren(...next.childNodes);
         for(const input of screen.querySelectorAll('[data-live-secret]'))if(input!==document.activeElement)input.value=drafts[input.dataset.liveSecret];
         updateCountdown();layout();
@@ -330,7 +371,7 @@
         if(!report.urls?.includes(selected))selected=report.urls?.find(url=>url===location.origin+'/')||report.urls?.[0]||'';
         deadline=performance.now()+1000*(report.pairingExpiresIn||0);render();
       }
-      function close() {clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;repositoryPaths=[];screen.hidden=true;product.classList.remove('is-settings');product.querySelector('.aam-list').inert=false;product.querySelector('.aam-list').scrollTop=listScroll;gear.setAttribute('aria-expanded','false');drafts.bot=drafts.ngrok=drafts.tuna='';for(const field of screen.querySelectorAll('[data-live-secret]')){field.value='';field.removeAttribute('value');}gear.focus({preventScroll:true});layout();}
+      function close() {clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;repositoryPaths=[];screen.hidden=true;modal.sync();product.classList.remove('is-settings');product.querySelector('.aam-list').inert=false;product.querySelector('.aam-list').scrollTop=listScroll;gear.setAttribute('aria-expanded','false');drafts.bot=drafts.ngrok=drafts.tuna='';for(const field of screen.querySelectorAll('[data-live-secret]')){field.value='';field.removeAttribute('value');}gear.focus({preventScroll:true});layout();}
       screen.addEventListener('click',async event=>{
         const tab=event.target.closest('[data-live-pane]');if(tab){pane=tab.dataset.livePane;screen.scrollTop=0;note='';render();if(pane==='web')await webCommand('pair');return;}
         const disclosure=event.target.closest('[data-live-provider]');if(disclosure){const name=disclosure.dataset.liveProvider;providerOpen.has(name)?providerOpen.delete(name):providerOpen.add(name);render();return;}
@@ -378,10 +419,10 @@
       },1000);
       return {
         active:()=>!screen.hidden,
-        open(){listScroll=product.querySelector('.aam-list').scrollTop;product.classList.add('is-settings');product.querySelector('.aam-list').inert=true;screen.hidden=false;gear.setAttribute('aria-expanded','true');render();screen.focus({preventScroll:true});if(pane==='web')webCommand('pair');},
+        open(){listScroll=product.querySelector('.aam-list').scrollTop;product.classList.add('is-settings');product.querySelector('.aam-list').inert=true;screen.hidden=false;modal.sync();gear.setAttribute('aria-expanded','true');render();screen.focus({preventScroll:true});if(pane==='web')webCommand('pair');},
         close,
         update(value){snapshot=value;const next=JSON.stringify(value.settings);if(next!==signature){signature=next;if(!textEditing()){render();syncToggles();}}},
-        destroy(){destroyed=true;clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;clearInterval(timer);drafts.bot=drafts.ngrok=drafts.tuna='';screen.remove();},
+        destroy(){destroyed=true;clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;clearInterval(timer);drafts.bot=drafts.ngrok=drafts.tuna='';modal.destroy();screen.remove();},
       };
     },
   };
