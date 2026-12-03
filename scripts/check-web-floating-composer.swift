@@ -9,11 +9,11 @@ func webView(_ web:WKWebView,didFinish navigation:WKNavigation!){
 web.callAsyncJavaScript("""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
  const data={animate:false,sessions:[{id:'chat',title:'Chat',app:'Test',status:'idle',authoritative:true,directory:'/demo',history:{messages:[],exhausted:true},activities:[{id:'reply',type:'message',role:'agent',html:Array.from({length:100},(_,i)=>'<p>Message line '+i+' with content near the floating composer.</p>').join(''),startedAt:'2026-12-01T10:00:00Z'}]}],usage:[]};
- window.aam=window.AAMMonitor.mount(root,()=>true,{preview:true});window.aam.setSnapshot(data);await pause(60);root.querySelector('[data-command="session"]').click();await pause(100);
- const body=root.querySelector('.aam-session-body'),form=root.querySelector('.aam-composer'),input=form.querySelector('textarea');
- const footer=root.querySelector('.aam-session-footer'),shortcut=footer.querySelector('.aam-scroll-latest');
+ window.engi=window.EngiMonitor.mount(root,()=>true,{preview:true});window.engi.setSnapshot(data);await pause(60);root.querySelector('[data-command="session"]').click();await pause(100);
+ const body=root.querySelector('.engi-session-body'),form=root.querySelector('.engi-composer'),input=form.querySelector('textarea');
+ const footer=root.querySelector('.engi-session-footer'),shortcut=footer.querySelector('.engi-scroll-latest');
  function checkContour() {
    const viewport=body.getBoundingClientRect(),panel=form.getBoundingClientRect();
    assert(viewport.bottom>panel.top+20,'Messages do not extend behind the floating composer');
@@ -23,7 +23,7 @@ web.callAsyncJavaScript("""
    assert(hit(panel.left+1,panel.top+1),'Messages are rectangularly cut above the rounded panel: '+JSON.stringify({clip:getComputedStyle(body).clipPath,viewport:viewport.toJSON(),panel:panel.toJSON(),hit:document.elementFromPoint(panel.left+1,panel.top+1)?.outerHTML.slice(0,200)}));
    assert(!hit(panel.left+1,panel.bottom-1),'Messages leak through the lower rounded corner');
    assert(!hit(panel.left+panel.width/2,panel.bottom+2),'Messages leak below the panel');
-   assert(body.querySelector('.aam-message').getBoundingClientRect().bottom<=panel.top,'Latest message is hidden behind the composer at the bottom');
+   assert(body.querySelector('.engi-message').getBoundingClientRect().bottom<=panel.top,'Latest message is hidden behind the composer at the bottom');
  }
  assert(body.scrollHeight-body.clientHeight-body.scrollTop<=1,'Opening floating chat did not reach the bottom');
  checkContour();
@@ -51,8 +51,8 @@ web.callAsyncJavaScript("""
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));await pause(100);checkContour();
  data.sessions[0].status='working';
  data.sessions[0].activities.push({id:'compact',type:'action',current:true,status:'running',text:'Compacting context…',startedAt:'2026-12-01T10:01:00Z'});
- window.aam.setSnapshot(data);await pause(100);
- const progress=body.querySelector('.aam-work-status');
+ window.engi.setSnapshot(data);await pause(100);
+ const progress=body.querySelector('.engi-work-status');
  assert(progress?.textContent==='Compacting context…','Compaction status is missing from the chat');
  assert(progress.getBoundingClientRect().top>=body.getBoundingClientRect().top&&progress.getBoundingClientRect().bottom<=form.getBoundingClientRect().top,'Compaction status is hidden behind the composer');
  root.querySelector('[data-command="session-back"]').click();await pause(60);

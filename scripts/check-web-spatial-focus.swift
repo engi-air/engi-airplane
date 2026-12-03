@@ -7,11 +7,11 @@ let window=NSWindow(contentRect:web.frame,styleMask:.borderless,backing:.buffere
 final class Check:NSObject,WKNavigationDelegate {
 func webView(_ web:WKWebView,didFinish navigation:WKNavigation!) {
 web.callAsyncJavaScript("""
-const root=document.getElementById('aam-ui-preview');window.aam.destroy();
-const commands=[];window.aam=window.AAMMonitor.mount(root,event=>commands.push(event),{preview:true});
-window.aam.setSnapshot({animate:false,sessions:[],usage:[]});
-const group=document.createElement('div');root.querySelector('.aam-product').append(group);
-const make=(name,x,y)=>{const button=document.createElement('button');button.type='button';button.className='aam-action';button.textContent=name;Object.assign(button.style,{position:'fixed',left:x+'px',top:y+'px',width:'80px',height:'40px',margin:'0'});group.append(button);return button;};
+const root=document.getElementById('engi-ui-preview');window.engi.destroy();
+const commands=[];window.engi=window.EngiMonitor.mount(root,event=>commands.push(event),{preview:true});
+window.engi.setSnapshot({animate:false,sessions:[],usage:[]});
+const group=document.createElement('div');root.querySelector('.engi-product').append(group);
+const make=(name,x,y)=>{const button=document.createElement('button');button.type='button';button.className='engi-action';button.textContent=name;Object.assign(button.style,{position:'fixed',left:x+'px',top:y+'px',width:'80px',height:'40px',margin:'0'});group.append(button);return button;};
 const a=make('Start',20,200),far=make('Far',20,500),right=make('Right',140,200),near=make('Near',20,280);
 const press=(node,key)=>{node.focus({preventScroll:true});const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true});node.dispatchEvent(event);return event;};
 press(a,'ArrowDown');if(document.activeElement!==near)throw Error('Down used source order rather than the nearest row');
@@ -22,7 +22,7 @@ press(a,'ArrowLeft');if(document.activeElement!==a)throw Error('Focus wrapped at
 near.disabled=true;press(a,'ArrowDown');if(document.activeElement!==far)throw Error('Disabled control not skipped');
 near.disabled=false;near.style.left='250px';near.style.top='500px';right.style.left='20px';right.style.top='280px';
 press(a,'ArrowDown');if(document.activeElement!==right)throw Error('Changed layout was not remeasured');
-const editor=document.createElement('textarea');editor.className='aam-compose-input';editor.value='first\\nsecond';group.append(editor);
+const editor=document.createElement('textarea');editor.className='engi-compose-input';editor.value='first\\nsecond';group.append(editor);
 Object.assign(editor.style,{position:'fixed',left:'20px',top:'600px',width:'80px',height:'40px'});
 editor.setSelectionRange(2,2);const arrow=press(editor,'ArrowUp');if(arrow.defaultPrevented||document.activeElement!==editor)throw Error('Arrow stole the text editor caret');
 const send=make('Send',20,550);send.dataset.focus='compose-send';send.tabIndex=-1;
@@ -65,7 +65,7 @@ for (const direction of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
   const usageSource = place('Usage fallback source', sourceForward, 200);
   const regular = place('Regular candidate', anchorForward, 260);
   const usage = document.createElement('div');
-  usage.className = 'aam-usage-windows';
+  usage.className = 'engi-usage-windows';
   group.append(usage);
   const usageButton = place('Usage candidate', nearForward, 200);
   usage.append(usageButton);
@@ -85,22 +85,22 @@ for (const direction of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
 }
 for (const button of backgroundButtons) button.disabled = false;
 group.remove();
-window.aam.setSnapshot({animate:false,sessions:[{id:'session',title:'Session',app:'Test',status:'idle',directory:'/demo',expanded:false,activities:[]}],usage:[]});
-const header=root.querySelector('.aam-open');press(header,'ArrowRight');
+window.engi.setSnapshot({animate:false,sessions:[{id:'session',title:'Session',app:'Test',status:'idle',directory:'/demo',expanded:false,activities:[]}],usage:[]});
+const header=root.querySelector('.engi-open');press(header,'ArrowRight');
 if(header.getAttribute('aria-expanded')!=='false'||commands.some(event=>event.type==='expansion'))throw Error('Right expanded the header instead of navigating');
-const dots=root.querySelector('.aam-session-menu-toggle');
+const dots=root.querySelector('.engi-session-menu-toggle');
 press(dots,'ArrowLeft');if(document.activeElement!==header)throw Error('Left from session dots did not select the title');
-press(header,'ArrowUp');if(!document.activeElement.matches('.aam-tools button'))throw Error('Toolbar buttons are not arrow-focusable');
+press(header,'ArrowUp');if(!document.activeElement.matches('.engi-tools button'))throw Error('Toolbar buttons are not arrow-focusable');
 // Fixed toolbar is unavailable until the main list reaches its top.
-const list=root.querySelector('.aam-list');
+const list=root.querySelector('.engi-list');
 const spacer=document.createElement('div');spacer.style.height='1800px';list.append(spacer);
 list.scrollTop=10;
 if(list.scrollTop<2)throw Error('List scroll fixture failed');
 press(header,'ArrowUp');
-if(document.activeElement.closest('.aam-brand'))throw Error('Jumped to the fixed toolbar before scrolling to the top');
+if(document.activeElement.closest('.engi-brand'))throw Error('Jumped to the fixed toolbar before scrolling to the top');
 if(list.scrollTop>1)throw Error('Up at the first content control did not reach the top');
 press(header,'ArrowUp');
-if(!document.activeElement.matches('.aam-tools button'))throw Error('Toolbar unavailable after scrolling to the top');
+if(!document.activeElement.matches('.engi-tools button'))throw Error('Toolbar unavailable after scrolling to the top');
 return 'PASS: fixed header scroll gate, same-row horizontal priority, four directions, row/column groups, usage fallback and exit, forward row/column priority, perpendicular selection, disabled controls, live layout, editor keys and header navigation';
 """,arguments:[:],in:nil,in:.page) { result in
 switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}

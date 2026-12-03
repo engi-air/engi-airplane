@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const context={window:{}};
 vm.runInNewContext(fs.readFileSync('src/web/stream.js','utf8'),context);
-const Stream=context.window.AAMStream;
+const Stream=context.window.EngiStream;
 const plain=value=>JSON.parse(JSON.stringify(value));
 const initial=()=>({type:'snapshot',protocol:1,revision:1,state:{sessionOrder:['codex:a/b'],sessions:{'codex:a/b':{id:'codex:a/b',title:'Original',activityOrder:['old','request'],activities:{old:{id:'old',type:'message',html:'Keep this'},request:{id:'request',type:'request',request:{phase:'ready',error:null}}}}},usage:[],error:null}});
 const patch=(changes,revision=2,baseRevision=1)=>({type:'patch',protocol:1,baseRevision,revision,changes});
@@ -77,7 +77,7 @@ test('remote host resyncs safely and sends history through WebSocket without HTT
   send(text){this.sent.push(JSON.parse(text));}
   close(){this.readyState=3;this.onclose?.();}
  };
- browser.window.AAMMonitor={mount:(_root,send)=>{dispatch=send;return {setSnapshot:value=>renders.push(plain(value)),messageResult(){}};}};
+ browser.window.EngiMonitor={mount:(_root,send)=>{dispatch=send;return {setSnapshot:value=>renders.push(plain(value)),messageResult(){}};}};
  vm.runInNewContext(fs.readFileSync('src/web/stream.js','utf8'),browser);
  vm.runInNewContext(fs.readFileSync('src/web/remote.js','utf8'),browser);
  await new Promise(setImmediate);
@@ -124,12 +124,12 @@ async function diagnosticBrowser() {
   fetch:async path=>{httpCalls.push(path);return {ok:true,status:200,json:async()=>new Stream().receive(initial())};},
   setTimeout:()=>++serial,clearTimeout(){},setInterval:(fn,ms)=>{assert.equal(ms,250);intervals.set(++serial,fn);return serial;},clearInterval:id=>intervals.delete(id)};
  browser.WebSocket=class{static OPEN=1;constructor(){this.readyState=1;this.sent=[];sockets.push(this);}send(s){this.sent.push(JSON.parse(s));}close(){this.readyState=3;this.onclose?.();}};
- browser.window.AAMMonitor={mount:(_root,send)=>{dispatch=send;return {setSnapshot:value=>renders.push(plain(value)),messageResult(){}};}};
+ browser.window.EngiMonitor={mount:(_root,send)=>{dispatch=send;return {setSnapshot:value=>renders.push(plain(value)),messageResult(){}};}};
  vm.runInNewContext(fs.readFileSync('src/web/stream.js','utf8'),browser);
  vm.runInNewContext(fs.readFileSync('src/web/remote.js','utf8'),browser);
  await new Promise(setImmediate);
  const socket=sockets[0],emit=packet=>socket.onmessage({data:JSON.stringify(packet)});
- const mode=ids.get('aam-diagnostics-mode');
+ const mode=ids.get('engi-diagnostics-mode');
  return {ids,renders,socket,httpCalls,intervals,dispatch,browser,emit,mode:value=>{mode.value=value;mode.onchange();}};
 }
 
@@ -149,7 +149,7 @@ test('diagnostics freeze and repeat retain one snapshot while stream advances; L
  b.emit(patch([{op:'set',path:['sessions','codex:a/b','title'],value:'Latest live state'}],3,2));
  [...b.intervals.values()][0]();assert.equal(b.renders.at(-1).sessions[0].title,'Original');
  b.mode('live');assert.equal(b.intervals.size,0);assert.equal(b.renders.at(-1).sessions[0].title,'Latest live state');
- assert.match(b.ids.get('aam-diagnostics-stats').textContent,/packets 3/);
+ assert.match(b.ids.get('engi-diagnostics-stats').textContent,/packets 3/);
  b.mode('repeat');b.browser.document.hidden=true;const hidden=b.renders.length;
  [...b.intervals.values()][0]();assert.equal(b.renders.length,hidden);
 });
@@ -157,16 +157,16 @@ test('diagnostics freeze and repeat retain one snapshot while stream advances; L
 test('diagnostics count stream failures, renderer failures and closed connections separately',async()=>{
  const b=await diagnosticBrowser();b.emit(initial());
  b.emit(patch([],9,8));
- assert.match(b.ids.get('aam-diagnostics-stats').textContent,/sync errors 1 · render errors 0/);
- assert.ok(b.ids.get('aam-diagnostics-error').textContent);
+ assert.match(b.ids.get('engi-diagnostics-stats').textContent,/sync errors 1 · render errors 0/);
+ assert.ok(b.ids.get('engi-diagnostics-error').textContent);
  const reset=initial();reset.revision=10;b.emit(reset);
- const render=b.browser.window.aam.setSnapshot;let once=true;
- b.browser.window.aam.setSnapshot=value=>{if(once){once=false;throw Error('Synthetic render failure');}render(value);};
+ const render=b.browser.window.engi.setSnapshot;let once=true;
+ b.browser.window.engi.setSnapshot=value=>{if(once){once=false;throw Error('Synthetic render failure');}render(value);};
  b.emit(patch([],11,10));
- assert.match(b.ids.get('aam-diagnostics-stats').textContent,/sync errors 1 · render errors 1/);
- assert.equal(b.ids.get('aam-diagnostics-error').textContent,'Synthetic render failure');
- b.socket.close();assert.match(b.ids.get('aam-diagnostics-stats').textContent,/closes 1/);
- b.ids.get('aam-diagnostics-reset').onclick();
- assert.match(b.ids.get('aam-diagnostics-stats').textContent,/sync errors 0 · render errors 0/);
- assert.equal(b.ids.get('aam-diagnostics-error').hidden,true);
+ assert.match(b.ids.get('engi-diagnostics-stats').textContent,/sync errors 1 · render errors 1/);
+ assert.equal(b.ids.get('engi-diagnostics-error').textContent,'Synthetic render failure');
+ b.socket.close();assert.match(b.ids.get('engi-diagnostics-stats').textContent,/closes 1/);
+ b.ids.get('engi-diagnostics-reset').onclick();
+ assert.match(b.ids.get('engi-diagnostics-stats').textContent,/sync errors 0 · render errors 0/);
+ assert.equal(b.ids.get('engi-diagnostics-error').hidden,true);
 });

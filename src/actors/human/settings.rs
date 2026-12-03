@@ -29,6 +29,7 @@ pub(crate) fn project(state: &crate::actors::monitor::State) -> Value {
                 "inventoryError":inventory.and_then(|i|i.local_error.as_deref().or(i.remote_error.as_deref()).or(i.sessions_error.as_deref()).or(i.cache_error.as_deref()))})
         }).collect::<Vec<_>>(),
         "repositoriesError": state.repositories_error,
+        "github": state.github,
         "applications": preferences.applications.list(),
         "login": format!("{:?}", preferences.login),
         "animation": preferences.animation,

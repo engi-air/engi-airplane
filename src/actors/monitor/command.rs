@@ -1,11 +1,20 @@
 use super::*;
 pub enum Command {
+    NewConversation {
+        directory: String,
+        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+    },
     Script {
         client: HistoryClient,
         request: crate::app::script_runner::Request,
         reply: tokio::sync::oneshot::Sender<Result<crate::app::script_runner::Reply, String>>,
     },
     ReloadFrontend,
+    GitHub {
+        operation: String,
+        token: Option<String>,
+        reply: tokio::sync::oneshot::Sender<Result<crate::app::github_auth::Status, String>>,
+    },
     FrontendAssetsChanged {
         version: String,
         force: bool,

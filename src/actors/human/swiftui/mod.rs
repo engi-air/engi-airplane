@@ -206,7 +206,7 @@ pub(crate) async fn run(
                         Some(WindowAction::Resize(*height))
                     }
                     Ok(Input::Project) => Some(WindowAction::OpenLink(
-                        "https://github.com/melsomino/ai-agent-monitor".into(),
+                        "https://github.com/melsomino/engi-airplane".into(),
                     )),
                     Ok(Input::Release) => handle.snapshot().versions.available.as_ref()
                         .map(|release| WindowAction::OpenLink(release.url.clone())),

@@ -1,22 +1,29 @@
-//! Bounded, noninteractive gh reads and explicitly confirmed PR readiness changes.
+//! Bounded direct GitHub API reads and explicitly confirmed readiness changes.
 use anyhow::{Context, Result};
+use http_body_util::BodyExt;
 use serde_json::Value;
-use std::{
-    io::{Read, Write},
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 const LIMIT: usize = 2 * 1024 * 1024;
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 pub(crate) struct Api {
     deadline: Instant,
+    client: Option<std::sync::Arc<crate::app::github_auth::Client>>,
+    runtime: Option<tokio::runtime::Handle>,
     #[cfg(test)]
     graphql_test: Option<Box<dyn Fn(&str) -> Result<Value> + Send + Sync>>,
 }
 impl Api {
-    pub fn new(deadline: Instant) -> Self {
+    pub fn new(github: Option<&crate::app::github_auth::GitHub>, deadline: Instant) -> Self {
         Self {
             deadline,
+            client: github.and_then(|github| github.client()),
+            runtime: github.map(|github| github.runtime()),
             #[cfg(test)]
             graphql_test: None,
         }
@@ -27,6 +34,8 @@ impl Api {
     ) -> Self {
         Self {
             deadline: Instant::now() + Duration::from_secs(30),
+            client: None,
+            runtime: None,
             graphql_test: Some(Box::new(handler)),
         }
     }
@@ -55,76 +64,14 @@ impl Api {
         self.request(endpoint, None)
     }
     fn request(&self, endpoint: &str, payload: Option<&Value>) -> Result<Value> {
-        anyhow::ensure!(
-            self.deadline > Instant::now(),
-            "Pull request refresh timed out"
-        );
-        let mut command = Command::new(executable());
-        command.args([
-            "api",
-            "--hostname",
-            "github.com",
-            "--method",
-            if payload.is_some() { "POST" } else { "GET" },
-            "--header",
-            "Accept: application/vnd.github+json",
-            endpoint,
-        ]);
-        if payload.is_some() {
-            command.args(["--input", "-"]);
-        }
-        let mut child = command
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GH_PAGER", "cat")
-            .stdin(if payload.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("GitHub CLI unavailable. Install gh and sign in with gh auth login.")?;
-        if let Some(payload) = payload {
-            let mut input = child
-                .stdin
-                .take()
-                .context("GitHub request input unavailable")?;
-            input.write_all(&serde_json::to_vec(payload)?)?;
-        }
-        let mut pipe = child.stdout.take().unwrap();
-        let reader = thread::spawn(move || {
-            let mut bytes = Vec::new();
-            pipe.by_ref()
-                .take((LIMIT + 1) as u64)
-                .read_to_end(&mut bytes)
-                .map(|_| bytes)
-        });
-        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(12));
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-            }
-        };
-        let bytes = reader
-            .join()
-            .map_err(|_| anyhow::anyhow!("Pull request reader stopped"))??;
-        anyhow::ensure!(
-            bytes.len() <= LIMIT,
-            "GitHub response exceeds the refresh limit"
-        );
-        anyhow::ensure!(status.is_some(), "Pull request refresh timed out");
-        anyhow::ensure!(
-            status.unwrap().success(),
-            "GitHub request failed. Check gh authentication, repository access and network."
-        );
-        Ok(serde_json::from_slice(&bytes)?)
+        let client = self
+            .client
+            .as_ref()
+            .context("Connect GitHub in Settings → Integrations")?;
+        self.runtime
+            .as_ref()
+            .context("GitHub runtime unavailable")?
+            .block_on(request(client, endpoint, payload, self.deadline))
     }
     pub fn array(&mut self, endpoint: &str, paginate: bool) -> Result<Vec<Value>> {
         let mut items = Vec::new();
@@ -147,28 +94,104 @@ impl Api {
     }
 }
 
-// GUI launches may not inherit Homebrew's PATH. Reuse installed gh without
-// invoking a login shell or storing a second copy of its credentials.
-fn executable() -> std::path::PathBuf {
-    let paths = std::env::var_os("PATH")
-        .map(|path| {
-            std::env::split_paths(&path)
-                .map(|dir| dir.join("gh"))
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    paths
-        .into_iter()
-        .chain(
-            ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
-                .map(std::path::PathBuf::from),
-        )
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| "gh".into())
+/// Bounded REST/GraphQL transport shared by verification and background reads.
+/// No automatic retries: the monitor owns retry admission and cached snapshots.
+pub(crate) async fn request(
+    client: &crate::app::github_auth::Client,
+    endpoint: &str,
+    payload: Option<&Value>,
+    deadline: Instant,
+) -> Result<Value> {
+    anyhow::ensure!(
+        !endpoint.starts_with('/') && !endpoint.contains("://") && !endpoint.contains('#'),
+        "Invalid GitHub endpoint"
+    );
+    anyhow::ensure!(
+        now() >= client.retry_at.load(std::sync::atomic::Ordering::Relaxed),
+        "GitHub rate limit reached; cached data is retained"
+    );
+    let uri = format!("https://api.github.com/{endpoint}");
+    send(client, &uri, payload, deadline).await
+}
+async fn send(
+    client: &crate::app::github_auth::Client,
+    uri: &str,
+    payload: Option<&Value>,
+    deadline: Instant,
+) -> Result<Value> {
+    let timeout = deadline
+        .saturating_duration_since(Instant::now())
+        .min(Duration::from_secs(12));
+    anyhow::ensure!(!timeout.is_zero(), "GitHub refresh timed out");
+    tokio::time::timeout(timeout, async {
+        let response = if let Some(payload) = payload {
+            client.api._post(uri, Some(payload)).await
+        } else {
+            client.api._get(uri).await
+        }
+        .map_err(|_| anyhow::anyhow!("GitHub request failed; check the network"))?;
+        let code = response.status().as_u16();
+        let headers = response.headers();
+        let exhausted = headers
+            .get("x-ratelimit-remaining")
+            .is_some_and(|h| h == "0");
+        let retry = headers
+            .get("retry-after")
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok());
+        let rate_limited = code == 429 || (code == 403 && (exhausted || retry.is_some()));
+        if exhausted || rate_limited {
+            let reset = headers
+                .get("x-ratelimit-reset")
+                .and_then(|h| h.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok());
+            let retry_at = reset
+                .unwrap_or(0)
+                .max(now().saturating_add(retry.unwrap_or(60)));
+            client
+                .retry_at
+                .fetch_max(retry_at, std::sync::atomic::Ordering::Relaxed);
+        }
+        if code == 401 {
+            client
+                .unauthorized
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        anyhow::ensure!(
+            !rate_limited,
+            "GitHub rate limit reached; cached data is retained"
+        );
+        anyhow::ensure!(
+            code != 401,
+            "GitHub token expired or was revoked. Reconnect in Settings → Integrations"
+        );
+        anyhow::ensure!(
+            (200..300).contains(&code),
+            "GitHub request failed (HTTP {code}); check token permissions and repository access"
+        );
+        let mut bytes = Vec::new();
+        let mut body = response.into_body();
+        while let Some(frame) = body.frame().await {
+            let frame = frame.map_err(|_| anyhow::anyhow!("GitHub response was interrupted"))?;
+            if let Some(data) = frame.data_ref() {
+                anyhow::ensure!(
+                    bytes.len() + data.len() <= LIMIT,
+                    "GitHub response exceeds the refresh limit"
+                );
+                bytes.extend_from_slice(data);
+            }
+        }
+        Ok(serde_json::from_slice(&bytes).context("Invalid GitHub response")?)
+    })
+    .await
+    .context("GitHub refresh timed out")?
 }
 
 /// Called only after the user confirms a cached pull request in the monitor.
-pub(crate) fn mark_ready(url: &str) -> Result<()> {
+pub(crate) fn mark_ready(
+    github: Option<&crate::app::github_auth::GitHub>,
+    url: &str,
+) -> Result<()> {
     let parsed = url::Url::parse(url)?;
     let parts: Vec<_> = parsed.path().trim_matches('/').split('/').collect();
     anyhow::ensure!(
@@ -176,21 +199,193 @@ pub(crate) fn mark_ready(url: &str) -> Result<()> {
             && parsed.host_str() == Some("github.com")
             && parts.len() == 4
             && parts[2] == "pull"
-            && parts[3].parse::<u64>().is_ok_and(|number| number > 0),
+            && parts[3].parse::<u64>().is_ok_and(|n| n > 0),
         "Invalid pull request URL"
     );
-    let mut command = Command::new(executable());
-    command
-        .args(["pr", "ready", url])
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_PAGER", "cat")
-        .stdin(Stdio::null());
-    let (code, _, error) =
-        crate::app::process::output_with_timeout(&mut command, Duration::from_secs(30))?;
+    let api = Api::new(github, Instant::now() + Duration::from_secs(30));
+    // Resolve the node ID with the same validated repository query path.
+    let query = format!(
+        "query {{ repository(owner:{},name:{}) {{ pullRequest(number:{}) {{ id }} }} }}",
+        serde_json::to_string(parts[0])?,
+        serde_json::to_string(parts[1])?,
+        parts[3]
+    );
+    let data = api.graphql(&query)?;
+    let id = data["repository"]["pullRequest"]["id"]
+        .as_str()
+        .context("Pull request unavailable")?;
+    let query = format!(
+        "mutation {{ markPullRequestReadyForReview(input:{{pullRequestId:{}}}) {{ pullRequest {{ isDraft }} }} }}",
+        serde_json::to_string(id)?
+    );
+    let data = api.graphql(&query)?;
     anyhow::ensure!(
-        code == Some(0),
-        "Could not mark pull request ready: {}",
-        error.trim()
+        data["markPullRequestReadyForReview"]["pullRequest"]["isDraft"] == false,
+        "Could not mark pull request ready"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+    };
+
+    fn serve(
+        code: &str,
+        headers: &str,
+        body: Vec<u8>,
+    ) -> (String, std::thread::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/graphql", listener.local_addr().unwrap());
+        let code = code.to_owned();
+        let headers = headers.to_owned();
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut input = Vec::new();
+            let mut buffer = [0; 4096];
+            while let Ok(count) = stream.read(&mut buffer) {
+                if count == 0 {
+                    break;
+                }
+                input.extend_from_slice(&buffer[..count]);
+                if let Some(end) = input.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let length = String::from_utf8_lossy(&input[..end])
+                        .lines()
+                        .find_map(|line| {
+                            line.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .and_then(|s| s.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if input.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{headers}\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(&body);
+            String::from_utf8(input).unwrap()
+        });
+        (address, worker)
+    }
+    fn fetch(code: &str, headers: &str, body: Vec<u8>) -> (Result<Value>, String) {
+        let (url, worker) = serve(code, headers, body);
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let client = octocrab::Octocrab::builder()
+                .personal_token("test-credential".to_owned())
+                .build()
+                .unwrap();
+            let client = crate::app::github_auth::Client::new(client);
+            send(
+                &client,
+                &url,
+                Some(&serde_json::json!({"query":"query { viewer { login } }"})),
+                Instant::now() + Duration::from_secs(3),
+            )
+            .await
+        });
+        (result, worker.join().unwrap())
+    }
+    #[test]
+    fn direct_http_preserves_graphql_payload_and_does_not_send_credentials_to_other_hosts() {
+        let (result, request) = fetch(
+            "200 OK",
+            "",
+            br#"{"data":{"viewer":{"login":"tester"}}}"#.to_vec(),
+        );
+        assert_eq!(result.unwrap()["data"]["viewer"]["login"], "tester");
+        assert!(request.starts_with("POST /graphql HTTP/1.1"));
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
+        assert!(request.contains("query { viewer { login } }"));
+    }
+    #[test]
+    fn unauthorized_redirects_and_oversized_responses_are_rejected_without_credentials_in_errors() {
+        for (code, headers, body, expected) in [
+            ("401 Unauthorized", "", b"{}".to_vec(), "Reconnect"),
+            (
+                "302 Found",
+                "Location: https://example.invalid/\r\n",
+                b"{}".to_vec(),
+                "HTTP 302",
+            ),
+            ("200 OK", "", vec![b' '; LIMIT + 1], "exceeds"),
+            (
+                "200 OK",
+                "",
+                b"invalid-json".to_vec(),
+                "Invalid GitHub response",
+            ),
+        ] {
+            let error = fetch(code, headers, body).0.unwrap_err().to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("test-credential"));
+        }
+    }
+    #[test]
+    fn server_rate_limit_stops_followup_requests_without_sleeping_workers() {
+        let (url, worker) = serve(
+            "429 Too Many Requests",
+            "Retry-After: 120\r\n",
+            b"{}".to_vec(),
+        );
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let client = crate::app::github_auth::Client::new(
+                octocrab::Octocrab::builder().build().unwrap(),
+            );
+            assert!(
+                send(&client, &url, None, Instant::now() + Duration::from_secs(2))
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("rate limit")
+            );
+            assert!(client.retry_at.load(std::sync::atomic::Ordering::Relaxed) >= now() + 119);
+            assert!(
+                request(
+                    &client,
+                    "graphql",
+                    None,
+                    Instant::now() + Duration::from_secs(2)
+                )
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("rate limit")
+            );
+        });
+        worker.join().unwrap();
+    }
+    #[test]
+    fn total_deadline_includes_slow_headers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            let (_stream, _) = listener.accept().unwrap();
+            std::thread::sleep(Duration::from_millis(150));
+        });
+        let result = tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let client = octocrab::Octocrab::builder().build().unwrap();
+            let client = crate::app::github_auth::Client::new(client);
+            send(
+                &client,
+                &url,
+                None,
+                Instant::now() + Duration::from_millis(30),
+            )
+            .await
+        });
+        assert!(result.unwrap_err().to_string().contains("timed out"));
+        worker.join().unwrap();
+    }
 }

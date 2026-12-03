@@ -57,7 +57,7 @@ Sources: [terminal](../../../src/macos/terminal.rs) `target`, `retain_live_codex
 
 Settings is an inline scrollable screen within the existing NSMenu host, with retained native panes, Sessions/Escape return and no separate settings window. See [settings shell](../components/settings.md#settings-shell) for geometry, focus and lifecycle. General uses native checkboxes; Applications native switches. Shortcut uses Carbon registration while menu closed, native menu key equivalent while open. Launch at login uses SMAppService, can require separate approval in macOS settings.
 
-Notifications use UserNotifications with dynamic request categories; OS policy controls actual banner action density. Notification permission asked after onboarding setup; denial note in Agents. New bundle identity `com.melsomino.ai-agent-monitor` and legacy preference migration exist, but icon cache invalidation is OS-owned and cannot be guaranteed by these source paths.
+Notifications use UserNotifications with dynamic request categories; OS policy controls actual banner action density. Notification permission asked after onboarding setup; denial note in Agents. New bundle identity `com.melsomino.engi-airplane` and legacy preference migration exist, but icon cache invalidation is OS-owned and cannot be guaranteed by these source paths.
 
 Accessibility source evidence: SF Symbol accessibility descriptions, button tooltips/labels, title captions, explicit application switch/shortcut-clear labels, system text controls; decorative hitTest None. There is no complete custom NSAccessibility outline/list/expanded-state implementation in these custom rows. Robot/chevron tooltips update; a generic Session details symbol description is not proof of VoiceOver announcement parity. Tab order, VoiceOver navigation, increased contrast, reduced transparency, full keyboard access, IME composition and high zoom require manual verification. Native system colors do not by themselves prove contrast compliance.
 
@@ -73,7 +73,7 @@ Application headings are click-through 26-point document views with an unboxed i
 
 [Glass surfaces](../components/glass-surfaces.md#glass-scene) owns current geometry and appearance. The retained AppKit fallback uses these rendering rules; the default SwiftUI frontend is described below. `src/macos/visual.rs` draws surfaces, wave, glyphs, progress and thread gradients. `assets/monitor-mesh.png` contains transparent decorative art only, generated from the prototype SVG by `swift scripts/render-monitor-mesh.swift`. WebKit is a development-only asset generator, not a production dependency. Regenerate after changing the prototype mesh geometry/blur.
 
-Run `AAM_VISUAL_PREVIEW_DIR=/tmp/aam-native-visual cargo test --offline --test visual_frontend` to export actual native view-tree PNGs in both appearances. The fixture exercises collapsed/expanded commands, questions, native field editing, working threads, quota, scrolling and all five inline settings tabs, including Web pairing QR, Telegram pane replacement, token editing and keyboard return. It does not start monitor actors or modify preferences. OS window outline, native menu tracking, VoiceOver, IME and increased contrast still require runtime checks.
+Run `ENGI_AIRPLANE_VISUAL_PREVIEW_DIR=/tmp/engi-native-visual cargo test --offline --test visual_frontend` to export actual native view-tree PNGs in both appearances. The fixture exercises collapsed/expanded commands, questions, native field editing, working threads, quota, scrolling and all five inline settings tabs, including Web pairing QR, Telegram pane replacement, token editing and keyboard return. It does not start monitor actors or modify preferences. OS window outline, native menu tracking, VoiceOver, IME and increased contrast still require runtime checks.
 
 ### Approval split segments
 
@@ -87,7 +87,7 @@ inside the existing AppKit NSMenu/detachable-window shell. AppKit still owns OS
 presentation. SwiftUI now renders all settings panes, Markdown, tables and images;
 the Rust Markdown callback transfers domain data rather than native views. `menu.rs::render_rows` describes the retained AppKit fallback,
 not the default session rendering path. Select it explicitly with
-`AAM_MACOS_FRONTEND=appkit` for diagnosis.
+`ENGI_AIRPLANE_MACOS_FRONTEND=appkit` for diagnosis.
 
 The SwiftUI human actor subscribes to the same monitor and forwards the same typed
 commands. Its C ABI sends an initial state followed by sparse field changes with

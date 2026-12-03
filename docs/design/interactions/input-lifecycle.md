@@ -13,7 +13,7 @@ M positioning belongs to native NSMenu tracking, corrected before draw/resize to
 
 G undecorated Utility window408, root inset8 horizontal/4top/12bottom, clipped18radius. Max height same80%−20/workarea−24, minimum max120; content+footer+error+16 clamped footer+52..max. Shell compositor positions center under indicator, clamps x to workarea+4..right−width−4 and y to max(workarea.y,min(anchor.bottom,workarea.bottom−height−4)); rounded logical coordinates. It positions on map/toggle, not a custom per-frame reposition during every GTK size change. Wayland placement without extension is unavailable; GTK cannot impose absolute compositor coordinates. Do not promise macOS-style neighboring menu traversal on G.
 
-Sources: [M menu](../../../src/macos/menu.rs) `show`, `will_open`, `resize_content`, `constrain_menu_to_work_area`, `sync_header_extension`; [G ui](../../../src/linux/ui.rs) `show`, `resize_to_content`; [Shell geometry](../../../src/linux/gnome-extension/geometry.js) `popupPosition`; [H](../../../design/previews/monitor-ui.html) `.aam-list`, `.aam-menu`.
+Sources: [M menu](../../../src/macos/menu.rs) `show`, `will_open`, `resize_content`, `constrain_menu_to_work_area`, `sync_header_extension`; [G ui](../../../src/linux/ui.rs) `show`, `resize_to_content`; [Shell geometry](../../../src/linux/gnome-extension/geometry.js) `popupPosition`; [H](../../../design/previews/monitor-ui.html) `.engi-list`, `.engi-menu`.
 
 <a id="life-close"></a>
 ## Closing and lifecycle cleanup
@@ -68,7 +68,7 @@ Previous-message pointer visibility is separately specified in [sessions](../com
 
 M filtering ANDs whitespace-separated case-insensitive title substrings; highlights all matching spans with UTF-16-safe ranges, merged overlaps. G same matching rule, markup underline per matching character; overlapping-match enumeration differs (G `match_indices` is nonoverlapping). Query visible in footer, not search input. M typing a query can establish first matching title focus; G clears focus on text commit. Input editing takes precedence over query. M cmd+A/X/C/V explicitly routed to field editor; G/browser standard edit handling.
 
-M `keyboard_targets` excludes ContextToggle/robot/chevron/history/footer; includes disabled inline Send target for focus continuity but not activation. G `targets` sensitive titles/card widgets only, while GTK Tab may reach other focusable controls. H filter tests DOM visibility and disabled flags and uses `.aam-answer input`, including custom radio and text. These are differences, not one universal key map.
+M `keyboard_targets` excludes ContextToggle/robot/chevron/history/footer; includes disabled inline Send target for focus continuity but not activation. G `targets` sensitive titles/card widgets only, while GTK Tab may reach other focusable controls. H filter tests DOM visibility and disabled flags and uses `.engi-answer input`, including custom radio and text. These are differences, not one universal key map.
 
 <a id="input-scroll"></a>
 ## Scrolling, reveal and motion

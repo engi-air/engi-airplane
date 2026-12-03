@@ -15,7 +15,7 @@ pub fn load_named(name: &str) -> Result<Option<String>> {
         .args([
             "lookup",
             "application",
-            "ai-agent-monitor",
+            "engi-airplane",
             "credential",
             name,
         ])
@@ -38,9 +38,9 @@ pub fn save_named(name: &str, token: &str) -> Result<()> {
     let mut child = command()
         .args([
             "store",
-            "--label=Engi Airplane credential",
+            "--label=Engi AIR plane credential",
             "application",
-            "ai-agent-monitor",
+            "engi-airplane",
             "credential",
             name,
         ])
@@ -68,7 +68,7 @@ pub fn delete_named(name: &str) -> Result<()> {
         .args([
             "clear",
             "application",
-            "ai-agent-monitor",
+            "engi-airplane",
             "credential",
             name,
         ])

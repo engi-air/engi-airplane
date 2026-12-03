@@ -6,7 +6,7 @@ use std::{
 #[test]
 fn removed_codex_hook_commands_are_rejected() {
     for args in [vec!["hook"], vec!["install"], vec!["check-hooks"]] {
-        let output = Command::new(env!("CARGO_BIN_EXE_AIAgentMonitor"))
+        let output = Command::new(env!("CARGO_BIN_EXE_engi-airplane"))
             .args(args)
             .output()
             .unwrap();
@@ -18,7 +18,7 @@ fn removed_codex_hook_commands_are_rejected() {
 #[test]
 fn cli_help_and_errors_do_not_initialize_native_ui() {
     for args in [vec!["--help"], vec!["test", "--help"], vec!["--version"]] {
-        let result = Command::new(env!("CARGO_BIN_EXE_AIAgentMonitor"))
+        let result = Command::new(env!("CARGO_BIN_EXE_engi-airplane"))
             .args(args)
             .output()
             .unwrap();
@@ -26,7 +26,7 @@ fn cli_help_and_errors_do_not_initialize_native_ui() {
         assert!(!result.stdout.is_empty());
         assert!(result.stderr.is_empty());
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_AIAgentMonitor"))
+    let result = Command::new(env!("CARGO_BIN_EXE_engi-airplane"))
         .args(["test", "--session-id"])
         .output()
         .unwrap();
@@ -38,7 +38,7 @@ fn cli_help_and_errors_do_not_initialize_native_ui() {
 #[test]
 fn malformed_new_agent_hooks_never_grant_permissions_or_cancel_cline() {
     for agent in ["claude", "cline"] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_AIAgentMonitor"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_engi-airplane"))
             .args(["agent-hook", agent])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -75,7 +75,7 @@ fn claude_hook_is_only_an_ipc_client_and_prints_the_monitors_reply() {
         .unwrap();
     let directory = home
         .path()
-        .join("Library/Application Support/AI Agent Monitor");
+        .join("Library/Application Support/Engi AIR plane");
     fs::create_dir_all(&directory).unwrap();
     let socket = directory.join("monitor.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -98,9 +98,9 @@ fn claude_hook_is_only_an_ipc_client_and_prints_the_monitors_reply() {
             .unwrap();
         stream.write_all(&reply).unwrap();
     });
-    let mut hook = Command::new(env!("CARGO_BIN_EXE_AIAgentMonitor"))
+    let mut hook = Command::new(env!("CARGO_BIN_EXE_engi-airplane"))
         .args(["agent-hook", "claude"])
-        .env("AI_AGENT_MONITOR_SOCKET", &socket)
+        .env("ENGI_AIRPLANE_SOCKET", &socket)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

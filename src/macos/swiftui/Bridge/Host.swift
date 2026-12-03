@@ -20,7 +20,7 @@ import SwiftUI
         store.imageLoader = image
         store.embedded = embedded
         store.fixture =
-            stopOnClose || ProcessInfo.processInfo.environment["AAM_SWIFTUI_TEST"] == "1"
+            stopOnClose || ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_TEST"] == "1"
         store.projectIcon = NSImage(contentsOfFile: assets + "/github.svg")
         // Initial rows, messages, requests and focus must exist before mounting.
         store.apply(initial)
@@ -38,7 +38,7 @@ import SwiftUI
         super.init()
         view.frame = NSRect(x: 0, y: 0, width: 560, height: 800)
         if let window {
-            window.title = "Engi Airplane"
+            window.title = "Engi AIR plane"
             window.isReleasedWhenClosed = false
             window.contentView = view
             window.minSize = NSSize(width: 460, height: 200)

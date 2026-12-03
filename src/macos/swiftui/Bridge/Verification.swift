@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-@_cdecl("aam_swiftui_verify")
+@_cdecl("engi_swiftui_verify")
 @MainActor public func verify(_ pointer: UnsafeMutableRawPointer?) -> Bool {
     precondition(Thread.isMainThread)
     guard let pointer else { return false }
@@ -24,7 +24,7 @@ import SwiftUI
         })
     else { return false }
     if host.verification == nil {
-        if let path = ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"] {
+        if let path = ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"] {
             captureRobotPreview(path)
             captureHeaderPreview(path, store: store)
         }
@@ -187,7 +187,7 @@ import SwiftUI
         else { return false }
         row.draft = "Draft survives updates"
         row.expanded = false
-        if ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"] != nil,
+        if ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"] != nil,
             let working = store.rows.first(where: { $0.data.status == "working" })
         {
             working.showHistory = true
@@ -211,7 +211,7 @@ import SwiftUI
         return false
     }
     let view = host.view
-    if let path = ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"],
+    if let path = ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"],
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
     {
         view.cacheDisplay(in: view.bounds, to: bitmap)

@@ -118,7 +118,7 @@ fn run(command: Option<Command>) -> Result<()> {
             let result = app::ipc::request(&app::ipc::Request::Setup)?;
             anyhow::ensure!(
                 result["allowed"] == true,
-                "Notifications are disabled for Engi Airplane"
+                "Notifications are disabled for Engi AIR plane"
             );
             println!("Notifications are ready");
         }
@@ -173,7 +173,7 @@ fn main() {
     );
     let is_hook = matches!(cli.command, Some(Command::AgentHook { .. }));
     if let Err(error) = run(cli.command) {
-        eprintln!("ai-agent-monitor: {error:#}");
+        eprintln!("engi-airplane: {error:#}");
         if is_cline_hook {
             println!("{{\"cancel\":false}}");
         }

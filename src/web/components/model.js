@@ -10,7 +10,41 @@
     return id;
   }
 
+  function imageSources(message) {
+    return [...(message.html || '').matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(match => match[1]);
+  }
+
+  function sameUserMessageContent(left, right, {allowMissingImages = false} = {}) {
+    if (left.role !== 'user' || right.role !== 'user') return false;
+    if (left.html === right.html) return true;
+    if (typeof left.text !== 'string' || typeof right.text !== 'string' ||
+        left.text.trimEnd() !== right.text.trimEnd()) return false;
+    const leftImages = imageSources(left), rightImages = imageSources(right);
+    if (leftImages.length !== rightImages.length) {
+      return allowMissingImages && (!leftImages.length || !rightImages.length);
+    }
+    return leftImages.every((image, index) => image === rightImages[index]);
+  }
+
+  function mergeMessageContent(previous, incoming) {
+    const merged = {...previous, ...incoming};
+    if (sameUserMessageContent(previous, incoming, {allowMissingImages:true}) && imageSources(previous).length && !imageSources(incoming).length) {
+      merged.html = previous.html;
+    }
+    return merged;
+  }
+
+  window.EngiViews.sameUserMessageContent = sameUserMessageContent;
+  window.EngiViews.mergeMessageContent = mergeMessageContent;
+
+  function isConversationMessage(message) {
+    return !(message.id || '').startsWith('monitor-auto-allow:');
+  }
+  window.EngiViews.isConversationMessage = isConversationMessage;
+
   function mergeMessages(saved, recent) {
+    saved = saved.filter(isConversationMessage);
+    recent = recent.filter(isConversationMessage);
     const used = new Set();
     const exact = new Map(recent.map((message, index) => [messageIdentity(message), index]));
     const matches = saved.map(message => exact.get(messageIdentity(message)));
@@ -27,16 +61,18 @@
         const alias = message.role === 'user' &&
           ((/^rollout-message:msg_/.test(identity) && /^rollout-message:[0-9a-f-]{36}$/.test(other)) ||
            (/^rollout-message:msg_/.test(other) && /^rollout-message:[0-9a-f-]{36}$/.test(identity)));
-        if ((transcript || alias) && message.role === candidate.role && message.html === candidate.html) {
+        const timedEcho = Math.abs(Date.parse(message.startedAt) - Date.parse(candidate.startedAt)) <= 1000;
+        if ((transcript || alias) && message.role === candidate.role &&
+            (message.html === candidate.html || sameUserMessageContent(message, candidate, {allowMissingImages:timedEcho}))) {
           matches[at] = index; used.add(index); break;
         }
       }
     }
     return saved.map((message, index) => matches[index] === undefined ? message :
-      {...recent[matches[index]], id: message.id}).concat(recent.filter((_, index) => !used.has(index)));
+      {...mergeMessageContent(message, recent[matches[index]]), id: message.id}).concat(recent.filter((_, index) => !used.has(index)));
   }
 
-  window.AAMViews.sessionModel = function sessionModel(session, presentation) {
+  window.EngiViews.sessionModel = function sessionModel(session, presentation) {
     const {
       selected, expanded, history, historyVisible, conversationStart, draft, filter, composerFocused,
       historyError, counts, contexts, preview,
@@ -49,13 +85,14 @@
     const displayed = mergeMessages(fileHistoryVisible ? history.messages || [] : [], recent);
     if (displayed.length === 0) displayed.push({role: 'agent', html: session.html});
 
-    const messages = displayed.map((message, index) => ({
+    const visibleMessages = selected ? displayed : displayed.slice(-1);
+    const messages = visibleMessages.map((message, index) => ({
       _key: historyVisible ? `message:${message.id || 'empty'}` : 'latest',
       id: message.id || null,
       role: message.role,
       html: message.html || '',
       questionReplies: message.questionReplies || [],
-      latest: index === displayed.length - 1,
+      latest: index === visibleMessages.length - 1,
       history: historyVisible,
     }));
 
@@ -111,8 +148,8 @@
       rules: null,
       messages: {
         items: messages,
-        previous: {disabled: Boolean(history.loading || (fileHistoryVisible && history.exhausted && conversationStart === 0))},
-        latest: {checked: !historyVisible},
+        previous: null,
+        latest: null,
         selected,
         note: showNote ? {
           loading: Boolean(history.loading),
@@ -133,7 +170,8 @@
         {_key: 'cpu', text: session.model, title: session.model},
       ].filter(item => item.text),
       pullRequest: session.pullRequest && (
-        session.pullRequest.pull_request || session.pullRequest.loading || session.pullRequest.error
+        session.pullRequest.pull_request || session.pullRequest.loading || session.pullRequest.error ||
+        session.pullRequest.local_changes === true || session.pullRequest.local_error
       ) ? {pullRequest: session.pullRequest} : null,
       composer: {
         value: draft,

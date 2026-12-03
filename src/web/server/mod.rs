@@ -591,7 +591,7 @@ fn cookie(headers: &HeaderMap) -> Option<&str> {
         .ok()?
         .split(';')
         .map(str::trim)
-        .find_map(|p| p.strip_prefix("aam_session="))
+        .find_map(|p| p.strip_prefix("engi_session="))
 }
 fn device(context: &ContextState, headers: &HeaderMap, ingress: Ingress) -> Option<Device> {
     context.authorized_device(cookie(headers)?, ingress)
@@ -667,7 +667,9 @@ async fn guard(State(guard): State<Guard>, request: Request, next: Next) -> Resp
     );
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -721,76 +723,152 @@ async fn index(
         .replace(
             "<title>",
             &format!(
-                "<meta name=\"aam-assets-version\" content=\"{}\"><link rel=\"stylesheet\" href=\"remote.css\"><title>",
+                "<meta name=\"engi-assets-version\" content=\"{}\"><link rel=\"stylesheet\" href=\"remote.css\"><title>",
                 assets.version
             ),
         );
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page).into_response()
 }
-fn frontend_asset(context: &ContextState, name: &str, content_type: &'static str) -> Response {
-    (
-        [(header::CONTENT_TYPE, content_type)],
-        context.assets.snapshot().text(name).to_owned(),
-    )
-        .into_response()
+fn asset_not_modified(headers: &HeaderMap, etag: &str) -> bool {
+    let opaque = etag.strip_prefix("W/").unwrap_or(etag);
+    headers.get_all(header::IF_NONE_MATCH).iter().any(|value| {
+        let Ok(value) = value.to_str() else {
+            return false;
+        };
+        if value.trim() == "*" {
+            return true;
+        }
+        // Commas inside quoted opaque tags are not list separators.
+        let mut quoted = false;
+        value
+            .split(|character| match character {
+                '"' => {
+                    quoted = !quoted;
+                    false
+                }
+                ',' => !quoted,
+                _ => false,
+            })
+            .any(|candidate| {
+                let candidate = candidate.trim();
+                candidate.strip_prefix("W/").unwrap_or(candidate) == opaque
+            })
+    })
 }
-async fn css(State(context): State<Arc<ContextState>>) -> Response {
-    frontend_asset(&context, "monitor.css", "text/css; charset=utf-8")
+fn frontend_asset(
+    context: &ContextState,
+    headers: &HeaderMap,
+    name: &str,
+    content_type: &'static str,
+) -> Response {
+    let assets = context.assets.snapshot();
+    let etag = assets.etag(name);
+    let mut response = if asset_not_modified(headers, etag) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        (
+            [(header::CONTENT_TYPE, content_type)],
+            assets.text(name).to_owned(),
+        )
+            .into_response()
+    };
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ETAG,
+        HeaderValue::from_str(etag).expect("asset hash is a valid ETag"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    response
 }
-async fn js(State(context): State<Arc<ContextState>>) -> Response {
+async fn css(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
+    frontend_asset(&context, &headers, "monitor.css", "text/css; charset=utf-8")
+}
+async fn js(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
     frontend_asset(
         &context,
+        &headers,
         "monitor.js",
         "application/javascript; charset=utf-8",
     )
 }
-async fn vendor_asset(State(context): State<Arc<ContextState>>, Path(name): Path<String>) -> Response {
+async fn vendor_asset(
+    State(context): State<Arc<ContextState>>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     let content_type = match name.as_str() {
         "xterm.js" | "addon-fit.js" => "application/javascript; charset=utf-8",
         "xterm.css" => "text/css; charset=utf-8",
         "xterm.LICENSE" | "addon-fit.LICENSE" => "text/plain; charset=utf-8",
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
-    frontend_asset(&context, &format!("vendor/{name}"), content_type)
+    frontend_asset(&context, &headers, &format!("vendor/{name}"), content_type)
 }
 async fn component_js(
     State(context): State<Arc<ContextState>>,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Response {
     match name.as_str() {
-        "core.js" | "model.js" | "message.js" | "composer.js" | "session.js" | "usage.js"
-        | "approval.js" | "pull-request.js" | "overview.js" | "repository.js" | "terminal.js" | "script-options.js" => frontend_asset(
+        "core.js"
+        | "model.js"
+        | "message.js"
+        | "composer.js"
+        | "session.js"
+        | "usage.js"
+        | "session-header.js"
+        | "session-content.js"
+        | "chat.js"
+        | "session-summary.js"
+        | "pull-request-view.js"
+        | "run.js"
+        | "right-panel.js"
+        | "approval.js"
+        | "pull-request.js"
+        | "overview.js"
+        | "repository.js"
+        | "terminal.js"
+        | "script-options.js" => frontend_asset(
             &context,
+            &headers,
             &format!("components/{name}"),
             "application/javascript; charset=utf-8",
         ),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
-async fn settings_js(State(context): State<Arc<ContextState>>) -> Response {
+async fn settings_js(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
     frontend_asset(
         &context,
+        &headers,
         "settings.js",
         "application/javascript; charset=utf-8",
     )
 }
-async fn remote_js(State(context): State<Arc<ContextState>>) -> Response {
+async fn remote_js(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
     frontend_asset(
         &context,
+        &headers,
         "remote.js",
         "application/javascript; charset=utf-8",
     )
 }
-async fn stream_js(State(context): State<Arc<ContextState>>) -> Response {
+async fn stream_js(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
     frontend_asset(
         &context,
+        &headers,
         "stream.js",
         "application/javascript; charset=utf-8",
     )
 }
-async fn remote_css(State(context): State<Arc<ContextState>>) -> Response {
-    frontend_asset(&context, "remote.css", "text/css; charset=utf-8")
+async fn remote_css(State(context): State<Arc<ContextState>>, headers: HeaderMap) -> Response {
+    frontend_asset(&context, &headers, "remote.css", "text/css; charset=utf-8")
 }
+
 #[derive(Deserialize)]
 struct Pair {
     token: String,
@@ -829,7 +907,7 @@ async fn pair(
     response.headers_mut().insert(
         header::SET_COOKIE,
         HeaderValue::from_str(&format!(
-            "aam_session={secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000{secure}"
+            "engi_session={secret}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000{secure}"
         ))
         .unwrap(),
     );
@@ -855,7 +933,7 @@ async fn logout(State(context): State<Arc<ContextState>>, headers: HeaderMap) ->
     (
         [(
             header::SET_COOKIE,
-            "aam_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+            "engi_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
         )],
         Json(json!({"ok":true})),
     )

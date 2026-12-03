@@ -1,5 +1,7 @@
 # README screenshots
 
+These captures predate the Engi AIR plane rebrand. They are historical recordings, not current UI mockups; embedded old product names have not been retouched. The robot artwork is unchanged.
+
 The video-derived macOS PNGs were extracted from the privacy-redacted final demo video, `final.mp4`. Cropping excludes the video captions; no UI elements were reconstructed or added. The approval screenshot is a fresh capture of the production AppKit renderer using synthetic regression fixtures, not a frame from the recording. No image generation or UI reconstruction was used.
 
 | File | Source timestamp | Crop (width × height, x, y) | State |
@@ -24,6 +26,6 @@ ffmpeg -ss 00:00:27.000 -i final.mp4 -frames:v 1 \
 To regenerate the native approval capture on macOS without reading live sessions or showing a window:
 
 ```sh
-AAM_VISUAL_PREVIEW_DIR=/tmp/aam-preview cargo test --offline --test visual_frontend
-cp /tmp/aam-preview/dark-scope-expanded.png docs/images/approvals.png
+ENGI_AIRPLANE_VISUAL_PREVIEW_DIR=/tmp/engi-preview cargo test --offline --test visual_frontend
+cp /tmp/engi-preview/dark-scope-expanded.png docs/images/approvals.png
 ```

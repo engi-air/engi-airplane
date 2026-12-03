@@ -31,10 +31,10 @@ final class Check: NSObject, WKNavigationDelegate {
           send(){}
           close(){if(this.readyState===3)return;this.readyState=3;this.onclose?.();}
         };
-        window.AAMStream=class {receive(message){return message;}};
-        window.AAMMonitor={mount(){return {setSnapshot(){},messageResult(){}};}};
+        window.EngiStream=class {receive(message){return message;}};
+        window.EngiMonitor={mount(){return {setSnapshot(){},messageResult(){}};}};
         (0,eval)(source);
-        const dialog=document.getElementById('aam-reconnect-dialog');
+        const dialog=document.getElementById('engi-reconnect-dialog');
         await pause(100);
         assert(dialog.open&&requests===3,'Three failed HTTP attempts must pause');
         document.dispatchEvent(new Event('visibilitychange'));await pause(40);
@@ -52,7 +52,7 @@ final class Check: NSObject, WKNavigationDelegate {
         fetchMode='hang';buttons[0].click();await until(()=>dialog.open);
         assert(dialog.open&&requests===16,'Stalled HTTP attempts must time out: requests='+requests+' dialog='+dialog.open);
         fetchMode='unauthorized';buttons[0].click();await pause(100);
-        assert(!dialog.open&&requests===17&&!document.getElementById('aam-remote-gate').hidden,'Expired pairing must use its existing gate without repeated retries');
+        assert(!dialog.open&&requests===17&&!document.getElementById('engi-remote-gate').hidden,'Expired pairing must use its existing gate without repeated retries');
         return 'PASS: HTTP and WebSocket failures, timeouts, pause, continue, successful reset, visibility and expired pairing';
         """, arguments: ["source": source], in: nil, in: .page) { result in
             switch result {
@@ -64,6 +64,6 @@ final class Check: NSObject, WKNavigationDelegate {
 }
 let check = Check()
 web.navigationDelegate = check
-web.loadHTMLString("<html><body><main id='aam-ui-preview'><button data-command='quit'>Disconnect</button></main></body></html>", baseURL: URL(string: "https://monitor.example/"))
+web.loadHTMLString("<html><body><main id='engi-ui-preview'><button data-command='quit'>Disconnect</button></main></body></html>", baseURL: URL(string: "https://monitor.example/"))
 DispatchQueue.main.asyncAfter(deadline: .now() + 15) { print("Timed out"); exit(1) }
 app.run()

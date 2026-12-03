@@ -1,27 +1,28 @@
 //! Read current repository metadata without changing the working tree.
-use crate::app::process::output_with_timeout;
-use std::{path::Path, process::Command, time::Duration};
+use std::path::Path;
+#[cfg(test)]
+use std::process::Command;
 
 pub fn branch(directory: &Path) -> Option<String> {
-    if !directory.is_dir() {
-        return None;
+    let repo = super::local_git::open(directory).ok()?;
+    if repo.head_detached().ok()? {
+        return repo
+            .head()
+            .ok()?
+            .peel_to_commit()
+            .ok()?
+            .as_object()
+            .short_id()
+            .ok()
+            .and_then(|id| id.as_str().ok().map(|id| format!("HEAD · {id}")));
     }
-    let read = |args: &[&str]| {
-        let mut command = Command::new("git");
-        command
-            .arg("-C")
-            .arg(directory)
-            .args(args)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0");
-        let (status, output, _) = output_with_timeout(&mut command, Duration::from_secs(2)).ok()?;
-        (status == Some(0))
-            .then(|| output.trim().to_owned())
-            .filter(|value| !value.is_empty())
-    };
-    read(&["symbolic-ref", "--quiet", "--short", "HEAD"]).or_else(|| {
-        read(&["rev-parse", "--short", "HEAD"]).map(|commit| format!("HEAD · {commit}"))
-    })
+    repo.find_reference("HEAD")
+        .ok()?
+        .symbolic_target()
+        .ok()
+        .flatten()
+        .and_then(|name| name.strip_prefix("refs/heads/"))
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

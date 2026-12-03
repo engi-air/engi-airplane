@@ -41,10 +41,10 @@ def web(binary, *arguments):
 
 
 def signing_identity(bundle):
-    explicit = os.environ.get("AI_AGENT_MONITOR_SIGN_IDENTITY")
+    explicit = os.environ.get("ENGI_AIRPLANE_SIGN_IDENTITY")
     if explicit is not None:
         if not explicit.strip():
-            raise RuntimeError("AI_AGENT_MONITOR_SIGN_IDENTITY must not be empty.")
+            raise RuntimeError("ENGI_AIRPLANE_SIGN_IDENTITY must not be empty.")
         return explicit
     if not bundle.exists():
         return "-"
@@ -64,13 +64,13 @@ def signing_identity(bundle):
             return identity_hash
     raise RuntimeError(
         "The current app's signing certificate is unavailable. "
-        "Set AI_AGENT_MONITOR_SIGN_IDENTITY explicitly before rebuilding."
+        "Set ENGI_AIRPLANE_SIGN_IDENTITY explicitly before rebuilding."
     )
 
 
 def build_bundle(root, bundle):
     environment = dict(os.environ)
-    environment["AI_AGENT_MONITOR_SIGN_IDENTITY"] = signing_identity(bundle)
+    environment["ENGI_AIRPLANE_SIGN_IDENTITY"] = signing_identity(bundle)
     print("Building the release executable…", flush=True)
     arguments = ["cargo", "build", "--release", "--offline", "--locked",
                  "--message-format=json-render-diagnostics"]
@@ -80,7 +80,7 @@ def build_bundle(root, bundle):
         for line in process.stdout:
             message = json.loads(line)
             if (message.get("reason") == "compiler-artifact"
-                    and message.get("target", {}).get("name") == "AIAgentMonitor"
+                    and message.get("target", {}).get("name") == "engi-airplane"
                     and message.get("executable")):
                 executable = Path(message["executable"])
             if message.get("reason") == "compiler-message":
@@ -91,7 +91,7 @@ def build_bundle(root, bundle):
     if code:
         raise RuntimeError("Build failed; the running monitor was left untouched.")
     if executable is None:
-        raise RuntimeError("Cargo did not report an AIAgentMonitor executable.")
+        raise RuntimeError("Cargo did not report an engi-airplane executable.")
     print("Bundling and signing…", flush=True)
     run([executable, "bundle"], cwd=root, env=environment)
     run(["/usr/bin/codesign", "--verify", "--deep", "--strict", bundle])
@@ -118,8 +118,8 @@ def restore_web(binary, listen, directory):
 
 
 def restart(root, arguments):
-    bundle = root / "build/AI Agent Monitor.app"
-    binary = bundle / "Contents/MacOS/AIAgentMonitor"
+    bundle = root / "build/Engi AIR plane.app"
+    binary = bundle / "Contents/MacOS/engi-airplane"
     if arguments.dry_run:
         pids = resident_pids(binary)
         status = web(binary, "status") if pids else {}
@@ -167,7 +167,7 @@ def restart(root, arguments):
         print("Starting monitor…", flush=True)
         launch = ["/usr/bin/open", "-g"]
         if directory:
-            launch += ["--env", "AAM_WEB_DEV_DIR=" + str(directory)]
+            launch += ["--env", "ENGI_AIRPLANE_WEB_DEV_DIR=" + str(directory)]
         run(launch + [bundle])
         wait_until(lambda: bool(resident_pids(binary)), 15, "the monitor to start")
         # Also wait for IPC readiness. This CLI command has its own bounded retry.

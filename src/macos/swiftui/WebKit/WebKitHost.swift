@@ -31,6 +31,13 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         "components/script-options.js", "components/terminal.js", "vendor/xterm.js",
         "vendor/xterm.css", "vendor/addon-fit.js",
         "vendor/xterm.LICENSE", "vendor/addon-fit.LICENSE",
+        "components/session-header.js",
+        "components/session-content.js",
+        "components/chat.js",
+        "components/session-summary.js",
+        "components/pull-request-view.js",
+        "components/run.js",
+        "components/right-panel.js",
         "components/core.js",
         "components/model.js",
         "components/message.js",
@@ -55,7 +62,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         super.init()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        config.setURLSchemeHandler(self, forURLScheme: "aam-resource")
+        config.setURLSchemeHandler(self, forURLScheme: "engi-resource")
         config.userContentController.add(self, name: "monitor")
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 460, height: 800), configuration: config)
         web.setValue(false, forKey: "drawsBackground")
@@ -73,7 +80,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         loadID = UUID().uuidString
         web.load(
             URLRequest(
-                url: URL(string: "aam-resource://ui/index.html?native=\(loadID)")!,
+                url: URL(string: "engi-resource://ui/index.html?native=\(loadID)")!,
                 cachePolicy: .reloadIgnoringLocalCacheData))
     }
     func send(_ value: [String: Any]) {
@@ -87,7 +94,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     func javascript(_ function: String, _ value: Any) {
         guard ready, !closed else { return }
         web.callAsyncJavaScript(
-            "window.AAMNative.\(function)(value)", arguments: ["value": value], in: nil, in: .page
+            "window.EngiNative.\(function)(value)", arguments: ["value": value], in: nil, in: .page
         ) { _ in }
     }
     func update(_ value: [String: Any]) {
@@ -320,7 +327,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
         let url = navigationAction.request.url
-        if url?.scheme == "aam-resource", url?.host == "ui",
+        if url?.scheme == "engi-resource", url?.host == "ui",
             navigationAction.targetFrame?.isMainFrame != false
         {
             decisionHandler(.allow)

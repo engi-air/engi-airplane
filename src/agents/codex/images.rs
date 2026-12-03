@@ -20,8 +20,12 @@ pub fn input_images(content: &Value) -> Vec<Image> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|part| matches!(part["type"].as_str(), Some("image" | "input_image")))
-        .filter_map(|part| part["url"].as_str().or_else(|| part["image_url"].as_str()))
+        .filter_map(|part| {
+            // event_msg images are URL strings; response_item content is typed.
+            if let Some(url) = part.as_str() { return Some(url); }
+            if !matches!(part["type"].as_str(), Some("image" | "input_image")) { return None; }
+            part["url"].as_str().or_else(|| part["image_url"].as_str())
+        })
         .filter(|url| url.starts_with("data:image/"))
         .take(crate::domain::message_input::MAX_IMAGES + 1)
         .map(str::to_owned)

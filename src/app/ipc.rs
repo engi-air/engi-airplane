@@ -58,7 +58,7 @@ struct Reply {
     error: Option<String>,
 }
 fn path() -> PathBuf {
-    std::env::var_os("AI_AGENT_MONITOR_SOCKET")
+    std::env::var_os("ENGI_AIRPLANE_SOCKET")
         .map(PathBuf::from)
         .unwrap_or_else(|| core::state_home().join("monitor.sock"))
 }
@@ -137,7 +137,7 @@ pub fn request(request: &Request) -> Result<Value> {
         Ok(stream) => stream,
         Err(error)
             if cfg!(target_os = "macos")
-                && std::env::var_os("AI_AGENT_MONITOR_SOCKET").is_none()
+                && std::env::var_os("ENGI_AIRPLANE_SOCKET").is_none()
                 && error.downcast_ref::<std::io::Error>().is_some_and(|error| {
                     matches!(
                         error.kind(),
@@ -158,7 +158,7 @@ pub fn request(request: &Request) -> Result<Value> {
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .status()?;
-            anyhow::ensure!(status.success(), "Could not start Engi Airplane");
+            anyhow::ensure!(status.success(), "Could not start Engi AIR plane");
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 match connect(&path) {
@@ -168,7 +168,7 @@ pub fn request(request: &Request) -> Result<Value> {
                     }
                     Err(error) => {
                         return Err(error).context(
-                            "Engi Airplane did not start; open the installed app first",
+                            "Engi AIR plane did not start; open the installed app first",
                         );
                     }
                 }
@@ -362,7 +362,7 @@ async fn handle_request(
             let title = if event["session_id"].is_string() {
                 core::chat_title(&event, &core::codex_home())
             } else {
-                "Engi Airplane · Test".into()
+                "Engi AIR plane · Test".into()
             };
             let content = core::Notification {
                 title,

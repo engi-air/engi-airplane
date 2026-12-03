@@ -70,10 +70,10 @@ Freedesktop desktop notifications display actual request text and supported acti
 
 ## State, checks, and remaining platform limits
 
-State is under `$XDG_STATE_HOME/ai-agent-monitor` (default `~/.local/state/ai-agent-monitor`). The directory is private (0700), and the Unix socket is private (0600). Linux `SO_PEERCRED` authenticates both ends as the current user. `AI_AGENT_MONITOR_SOCKET` overrides the socket path for development; its parent must already exist.
+State is under `$XDG_STATE_HOME/engi-airplane` (default `~/.local/state/engi-airplane`). The directory is private (0700), and the Unix socket is private (0600). Linux `SO_PEERCRED` authenticates both ends as the current user. `ENGI_AIRPLANE_SOCKET` overrides the socket path for development; its parent must already exist.
 
 ```sh
-AIAgentMonitor sessions --json
+engi-airplane sessions --json
 cargo test --locked
 # Optional real-widget check in an isolated virtual desktop:
 dbus-run-session -- xvfb-run -a cargo test native_widgets_follow_style_guide \

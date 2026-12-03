@@ -1,25 +1,9 @@
 //! Bounded read-only worktree/GitHub discovery. No fetch, checkout, prune or launch.
 use crate::domain::repository_inventory::{Inventory, Worktree};
 use anyhow::{Context, Result, ensure};
-use std::{path::Path, time::Duration};
+use std::path::Path;
 
-pub(crate) fn git(path: &Path, args: &[&str]) -> Result<String> {
-    let mut command = std::process::Command::new("git");
-    command
-        .arg("-C")
-        .arg(path)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0");
-    let (status, text, _) =
-        super::process::output_with_timeout(&mut command, Duration::from_secs(4))?;
-    ensure!(status == Some(0), "Could not read repository metadata");
-    ensure!(
-        text.len() <= 4 * 1024 * 1024,
-        "Repository metadata is too large"
-    );
-    Ok(text)
-}
+/// Porcelain decoding retained only for explicitly requested worktree operations.
 pub(crate) fn trees(text: &str) -> Vec<Worktree> {
     let mut result = Vec::new();
     let mut row: Option<Worktree> = None;
@@ -71,8 +55,9 @@ fn local(
     path: &Path,
     previous: Option<&Inventory>,
     changed: Option<&Path>,
+    cache: Option<&super::local_git::Cache>,
 ) -> Result<(Vec<Worktree>, Vec<String>)> {
-    let mut worktrees = trees(&git(path, &["worktree", "list", "--porcelain", "-z"])?);
+    let (mut worktrees, branches) = super::local_git::inventory(path)?;
     ensure!(worktrees.len() <= 1024, "Too many repository worktrees");
     for tree in &mut worktrees {
         tree.available = Some(Path::new(&tree.path).is_dir());
@@ -81,37 +66,56 @@ fn local(
                 .to_str()
                 .context("Non-Unicode worktree path")?
                 .into();
-            let cached = previous.and_then(|inventory| {
+            let cached_tree = previous.and_then(|inventory| {
                 inventory.worktrees.iter().find(|old| {
                     old.path == tree.path && old.head == tree.head && old.branch == tree.branch
                 })
             });
             tree.local = if changed.is_some_and(|changed| changed != Path::new(&tree.path)) {
-                cached.and_then(|old| old.local.clone())
+                cached_tree.and_then(|old| old.local.clone())
             } else {
                 None
             }
-            .or_else(|| Some(super::repository_local::inspect(Path::new(&tree.path))));
+            .or_else(|| {
+                Some(if let Some(cache) = cache {
+                    super::repository_local::inspect_cached(Path::new(&tree.path), cache)
+                } else {
+                    super::repository_local::inspect(Path::new(&tree.path))
+                })
+            });
         }
     }
     worktrees.sort_by(|a, b| a.path.cmp(&b.path));
     worktrees.dedup_by(|a, b| a.path == b.path);
-    let branches = git(
-        path,
-        &["for-each-ref", "--format=%(refname:short)", "refs/heads/"],
-    )?
-    .lines()
-    .map(str::to_owned)
-    .collect();
     Ok((worktrees, branches))
 }
+#[cfg(test)]
 pub(crate) fn inspect(
     repository: &crate::domain::repository::Repository,
     previous: Inventory,
     network: bool,
     now: u64,
 ) -> Inventory {
-    inspect_scoped(repository, previous, network, now, None)
+    inspect_scoped(repository, previous, network, now, None, None, None)
+}
+
+pub(crate) fn inspect_background(
+    github: Option<&super::github_auth::GitHub>,
+    cache: &super::local_git::Cache,
+    repository: &crate::domain::repository::Repository,
+    previous: Inventory,
+    network: bool,
+    now: u64,
+) -> Inventory {
+    inspect_scoped(
+        repository,
+        previous,
+        network,
+        now,
+        None,
+        Some(cache),
+        github,
+    )
 }
 
 /// Refresh the changed worktree before publishing an operation result. Other
@@ -122,7 +126,7 @@ pub(crate) fn inspect_after_operation(
     changed: &Path,
     now: u64,
 ) -> Inventory {
-    inspect_scoped(repository, previous, false, now, Some(changed))
+    inspect_scoped(repository, previous, false, now, Some(changed), None, None)
 }
 
 fn inspect_scoped(
@@ -131,11 +135,13 @@ fn inspect_scoped(
     network: bool,
     now: u64,
     changed: Option<&Path>,
+    cache: Option<&super::local_git::Cache>,
+    github: Option<&super::github_auth::GitHub>,
 ) -> Inventory {
     let path = Path::new(&repository.path);
     previous.repository = repository.path.clone();
     previous.name = repository.name.clone();
-    match local(path, Some(&previous), changed) {
+    match local(path, Some(&previous), changed, cache) {
         Ok((worktrees, branches)) => {
             previous.worktrees = worktrees;
             previous.branches = branches;
@@ -171,7 +177,7 @@ fn inspect_scoped(
         })
         .collect();
     if network {
-        let remote = git(path, &["remote", "get-url", "origin"])
+        let remote = super::local_git::origin(path)
             .ok()
             .and_then(|s| super::pull_requests::slug(s.trim()))
             .map(|repo| repo.to_ascii_lowercase());
@@ -182,9 +188,9 @@ fn inspect_scoped(
         }
         previous.github = remote;
         match previous.github.as_deref() {
-            Some(repo) => match super::repository_prs::collect(repo,&previous,now) {
+            Some(repo) => match super::repository_prs::collect(github,repo,&previous,now) {
                 Ok((rows,checked,error))=>{previous.pull_requests=rows;previous.branch_checked_at=checked;previous.remote_checked_at=now;previous.remote_error=error;},
-                Err(_)=>previous.remote_error=Some("Could not refresh GitHub PRs. Check gh authentication and network; cached PRs are retained.".into()),
+                Err(_)=>previous.remote_error=Some("Could not refresh GitHub PRs. Connect GitHub in Settings and check the network; cached PRs are retained.".into()),
             },
             None=>{previous.remote_checked_at=now;previous.remote_error=Some("No GitHub origin remote. Local worktrees are available.".into());}
         }
@@ -262,7 +268,7 @@ mod tests {
                 linked.to_str().unwrap(),
             ],
         );
-        let (trees, branches) = local(&main, None, None).unwrap();
+        let (trees, branches) = local(&main, None, None, None).unwrap();
         assert_eq!(trees.len(), 2);
         assert!(branches.contains(&"feature".into()));
         assert!(trees.iter().any(|t| t.branch.as_deref() == Some("feature")

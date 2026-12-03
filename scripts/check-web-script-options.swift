@@ -9,7 +9,7 @@ func webView(_ web:WKWebView,didFinish navigation:WKNavigation!){
 web.callAsyncJavaScript("""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
  const requests=[];let run=null;
  const flag=(id,name,extra={})=>({id,name,flags:[name],takesValue:false,minValues:0,maxValues:0,choices:[],command:[],...extra});
  const value=(id,name,extra={})=>flag(id,name,{takesValue:true,minValues:1,maxValues:1,...extra});
@@ -20,7 +20,7 @@ web.callAsyncJavaScript("""
    value('count','--count',{required:true,valueType:'int',command:['run']})
  ]};
  const data={sessions:[{id:'one',title:'One',status:'idle',directory:'/demo',authoritative:true,history:{messages:[],exhausted:true},activities:[]}],usage:[]};
- window.aam=window.AAMMonitor.mount(root,event=>{
+ window.engi=window.EngiMonitor.mount(root,event=>{
    if(event.type==='scripts')return Promise.resolve({directory:'/demo/scripts',files:[{path:'options.py',kind:'python',role:'script',launch:schema}]});
    if(event.type==='script'){
      requests.push(event.request);
@@ -31,16 +31,16 @@ web.callAsyncJavaScript("""
    }
    return true;
  },{preview:true});
- window.aam.setSnapshot(data);await pause(150);
- const row=root.querySelector('.aam-script-row');row.querySelector('[data-script-start]').click();await pause(60);
+ window.engi.setSnapshot(data);await pause(150);
+ const row=root.querySelector('.engi-script-row');row.querySelector('[data-script-start]').click();await pause(60);
  const launchToggle=row.querySelector('[data-script-start]');
  const cancel=row.querySelector('[data-script-cancel]');
  assert(launchToggle.title==='Run script'&&!cancel.hidden,'Open launch panel did not show Run and Cancel');
  assert(launchToggle.getBoundingClientRect().right<=cancel.getBoundingClientRect().left,'Cancel is not right of Run');
  cancel.click();await pause(40);
- assert(!row.querySelector('form.aam-script-options')&&launchToggle.title==='Run with parameters'&&!requests.some(request=>request.action==='start'),'Top Cancel did not close the panel without running');
+ assert(!row.querySelector('form.engi-script-options')&&launchToggle.title==='Run with parameters'&&!requests.some(request=>request.action==='start'),'Top Cancel did not close the panel without running');
  launchToggle.click();await pause(40);
- const form=row.querySelector('form.aam-script-options');
+ const form=row.querySelector('form.engi-script-options');
  assert(form&&!requests.some(request=>request.action==='start'),'Run did not open the launch panel first');
  assert(launchToggle.disabled,'Required command did not block launch');
  const command=form.querySelector('[data-command-choice]');command.value='run';command.dispatchEvent(new Event('change',{bubbles:true}));
@@ -59,10 +59,10 @@ web.callAsyncJavaScript("""
  launchToggle.click();await pause(100);
  const start=requests.find(request=>request.action==='start');
  assert(JSON.stringify(start.args)===JSON.stringify(['--verbose','--mode','fast','run','two words.py','--count','2','--tag','two words']),'Launch argv is wrong: '+JSON.stringify(start));
- assert(!row.querySelector('form.aam-script-options'),'Launch panel remained after running');
+ assert(!row.querySelector('form.engi-script-options'),'Launch panel remained after running');
  row.querySelector('[data-script-start]').click();await pause(40);row.querySelector('[data-script-cancel]').click();
- assert(!row.querySelector('form.aam-script-options')&&requests.filter(request=>request.action==='start').length===1,'Cancel launched a process');
- window.aam.destroy();
+ assert(!row.querySelector('form.engi-script-options')&&requests.filter(request=>request.action==='start').length===1,'Cancel launched a process');
+ window.engi.destroy();
  return 'PASS: script launch options, commands, flags, exclusive choices, values, validation, focus, argv and cancel';
  """,arguments:[:],in:nil,in:.page){result in
  switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}

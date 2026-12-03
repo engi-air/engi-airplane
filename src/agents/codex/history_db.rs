@@ -564,7 +564,7 @@ mod tests {
     #[ignore = "reads a locally specified conversation without printing its contents"]
     fn inspect_local_saved_history() {
         let thread =
-            std::env::var("AAM_HISTORY_THREAD_ID").expect("Set AAM_HISTORY_THREAD_ID explicitly");
+            std::env::var("ENGI_AIRPLANE_HISTORY_THREAD_ID").expect("Set ENGI_AIRPLANE_HISTORY_THREAD_ID explicitly");
         let database = open(&crate::app::core::codex_home(), &thread)
             .unwrap()
             .expect("Thread is not in SQLite history");

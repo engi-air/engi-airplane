@@ -13,7 +13,7 @@ struct GeneralSettings: View {
             ) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Launch at login").fontWeight(.semibold)
-                    Text("Open Engi Airplane automatically").foregroundStyle(dim)
+                    Text("Open Engi AIR plane automatically").foregroundStyle(dim)
                 }
             }.disabled(data.login == "Unavailable")
             if data.login == "RequiresApproval" {

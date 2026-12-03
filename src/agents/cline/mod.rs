@@ -262,7 +262,7 @@ pub fn install(directory: &Path, executable: &Path) -> Result<bool> {
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("Non-UTF8 binary path"))?,
     )?;
-    let scripts:Vec<_>=EVENTS.iter().map(|event|(directory.join(event),format!("#!/bin/sh\n# AI Agent Monitor Cline integration\nexec {executable} agent-hook cline --event {event}\n"))).collect();
+    let scripts:Vec<_>=EVENTS.iter().map(|event|(directory.join(event),format!("#!/bin/sh\n# Engi AIR plane Cline integration\nexec {executable} agent-hook cline --event {event}\n"))).collect();
     // Validate every destination before writing; never overwrite another user's hook.
     for (path, _) in &scripts {
         anyhow::ensure!(
@@ -273,7 +273,7 @@ pub fn install(directory: &Path, executable: &Path) -> Result<bool> {
         if path.exists() {
             anyhow::ensure!(
                 fs::read_to_string(path)?
-                    .starts_with("#!/bin/sh\n# AI Agent Monitor Cline integration\n"),
+                    .starts_with("#!/bin/sh\n# Engi AIR plane Cline integration\n"),
                 "An existing Cline hook must be merged manually: {}",
                 path.display()
             );
@@ -360,7 +360,7 @@ mod tests {
     #[test]
     fn installer_is_idempotent_and_refuses_to_overwrite_other_hooks() {
         let root = tempfile::tempdir().unwrap();
-        let executable = Path::new("/path with spaces/AIAgentMonitor");
+        let executable = Path::new("/path with spaces/engi-airplane");
         assert!(install(root.path(), executable).unwrap());
         assert!(!install(root.path(), executable).unwrap());
         fs::write(root.path().join("TaskStart"), "#!/bin/sh\necho original\n").unwrap();

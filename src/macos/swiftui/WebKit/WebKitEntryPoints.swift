@@ -9,7 +9,7 @@ import WebKit
     return (try? JSONSerialization.jsonObject(with: Data(bytes: bytes, count: count)))
         as? [String: Any]
 }
-@_cdecl("aam_webkit_create")
+@_cdecl("engi_webkit_create")
 @MainActor public func webCreate(
     _ context: UnsafeMutableRawPointer?, _ emit: @escaping EmitCommand,
     _ message: @escaping ParseMarkdown, _ image: @escaping LoadImage,
@@ -24,23 +24,23 @@ import WebKit
             context: context, emit: emit, image: image, directory: directory, initial: snapshot)
     ).toOpaque()
 }
-@_cdecl("aam_webkit_view")
+@_cdecl("engi_webkit_view")
 @MainActor public func webView(_ pointer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     webHost(pointer).map { Unmanaged.passUnretained($0.view).toOpaque() }
 }
-@_cdecl("aam_webkit_update")
+@_cdecl("engi_webkit_update")
 @MainActor public func webUpdate(
     _ pointer: UnsafeMutableRawPointer?, _ bytes: UnsafePointer<UInt8>?, _ count: Int
 ) {
     if let value = webJSON(bytes, count) { webHost(pointer)?.update(value) }
 }
-@_cdecl("aam_webkit_configure")
+@_cdecl("engi_webkit_configure")
 @MainActor public func webConfigure(
     _ pointer: UnsafeMutableRawPointer?, _ bytes: UnsafePointer<UInt8>?, _ count: Int
 ) {
     if let value = webJSON(bytes, count) { webHost(pointer)?.configure(value) }
 }
-@_cdecl("aam_webkit_save")
+@_cdecl("engi_webkit_save")
 @MainActor public func webSave(
     _ pointer: UnsafeMutableRawPointer?, _ output: UnsafeMutablePointer<UInt8>?, _ capacity: Int
 ) -> Int {
@@ -50,7 +50,7 @@ import WebKit
     if let output, capacity >= data.count { data.copyBytes(to: output, count: data.count) }
     return data.count
 }
-@_cdecl("aam_webkit_measure")
+@_cdecl("engi_webkit_measure")
 @MainActor public func webMeasure(_ pointer: UnsafeMutableRawPointer?, _ width: Double) -> Double {
     guard let host = webHost(pointer), width.isFinite, width >= 460 else { return 0 }
     host.view.setFrameSize(NSSize(width: width, height: host.view.frame.height))
@@ -60,7 +60,7 @@ import WebKit
     }
     return host.height
 }
-@_cdecl("aam_webkit_key")
+@_cdecl("engi_webkit_key")
 @MainActor public func webKey(
     _ pointer: UnsafeMutableRawPointer?, _ code: UInt16, _ flags: UInt64,
     _ bytes: UnsafePointer<UInt8>?, _ count: Int
@@ -115,18 +115,18 @@ import WebKit
     responder.keyDown(with: event)
     return true
 }
-@_cdecl("aam_webkit_verify")
+@_cdecl("engi_webkit_verify")
 @MainActor public func webVerify(_ pointer: UnsafeMutableRawPointer?) -> Bool {
     webHost(pointer)?.ready == true
 }
-@_cdecl("aam_webkit_destroy")
+@_cdecl("engi_webkit_destroy")
 @MainActor public func webDestroy(_ pointer: UnsafeMutableRawPointer?) {
     guard let pointer else { return }
     Unmanaged<WebKitHost>.fromOpaque(pointer).takeRetainedValue().dispose()
 }
 
 // The shell anchor and WebKit rendering surface are intentionally distinct.
-@_cdecl("aam_webkit_content")
+@_cdecl("engi_webkit_content")
 @MainActor public func webContent(_ pointer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer? {
     webHost(pointer).map { Unmanaged.passUnretained($0.web).toOpaque() }
 }

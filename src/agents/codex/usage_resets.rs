@@ -49,7 +49,7 @@ async fn read_from(path: &Path) -> Result<Resets> {
     let result=tokio::time::timeout(Duration::from_secs(25),async {
         let mut input=child.stdin.take().context("Codex input unavailable")?;
         let mut output=BufReader::new(child.stdout.take().context("Codex output unavailable")?);
-        input.write_all(format!("{}\n",json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"ai_agent_monitor","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}})).as_bytes()).await?;
+        input.write_all(format!("{}\n",json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"engi_airplane","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}}})).as_bytes()).await?;
         reply(&mut output,1).await?;
         input.write_all(format!("{}\n{}\n",json!({"method":"initialized"}),json!({"id":2,"method":"account/rateLimits/read","params":{"supportsLunaReserve":false,"excludeResetCreditDetails":false}})).as_bytes()).await?;
         parse(&reply(&mut output,2).await?)

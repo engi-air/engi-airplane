@@ -18,22 +18,22 @@ editor and keyboard navigation still move focus into WebKit normally.
 
 ## Presentation and actor boundary
 
-- `src/macos/swiftui.rs` loads the `aam_webkit_*` ABI from the existing native frontend dynamic library. The directory/library names remain unchanged; they are internal identifiers.
+- `src/macos/swiftui.rs` loads the `engi_webkit_*` ABI from the existing native frontend dynamic library. The directory/library names remain unchanged; they are internal identifiers.
 - `src/macos/swiftui/WebKit/` implements the native host, resource scheme, keyboard forwarding, clipboard and C entry points.
 - `src/web/native.js` mounts the same `monitor.js` and `settings.js` as the prototype/browser. `native.css` removes browser-specific outer geometry; native window rounding remains OS-owned.
 - `src/actors/human/swiftui/web_events.rs` translates bridge events into validated monitor commands or native window actions. The actor module name is retained for compatibility; it is not an agent adapter.
 - Approval commands retain their exact projected request context. The adapter verifies it against the current session before translating to the native command context. It never substitutes a new request for a stale UI request.
 - Settings use the existing typed settings whitelist and resident controller. Stored tokens are not projected into the page.
 
-The window has no HTTP listener and does not need Web access enabled or a paired browser. Local resources are served from an explicit filename allowlist through `aam-resource://ui/`. Images resolve opaque session/image IDs through the existing history-scoped native loader; application icons resolve registered application IDs. Navigation out of the UI is cancelled and permitted external links go through the actor/OS path.
+The window has no HTTP listener and does not need Web access enabled or a paired browser. Local resources are served from an explicit filename allowlist through `engi-resource://ui/`. Images resolve opaque session/image IDs through the existing history-scoped native loader; application icons resolve registered application IDs. Navigation out of the UI is cancelled and permitted external links go through the actor/OS path.
 
 A nonpersistent website data store is used. Closing the monitor panel destroys its WKWebView and message handler, ends the window subscription. Ordinary drafts, disclosure/history selection and nonsecret form state are retained in the native shell's in-memory presentation snapshot. Password inputs and integration tokens are excluded. No browser credential or HTTP pairing token is needed by this host.
 
 ## Development and fallback
 
-Continue using `./scripts/restart-macos.py --web-dev`. The script supplies `AAM_WEB_DEV_DIR` for this launch, and the host reads the allowlisted frontend files from that checkout. The shared asset watcher validates/hashes frontend files and publishes changes through the monitor. WKWebView observes the same monitor-owned asset state as the browser channel; it has no independent polling timer. Run `"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" web reload` to force all open frontends to reload even when the asset hash is unchanged, restoring the native state/presentation. This command does not restart the monitor and works for the native window even with Web access off. Each native document load uses a fresh resource URL generation, including all stylesheet/script references, so WebKit cannot keep old subresources after a forced reload. Packaged applications use bundled files under `Contents/Resources/web`.
+Continue using `./scripts/restart-macos.py --web-dev`. The script supplies `ENGI_AIRPLANE_WEB_DEV_DIR` for this launch, and the host reads the allowlisted frontend files from that checkout. The shared asset watcher validates/hashes frontend files and publishes changes through the monitor. WKWebView observes the same monitor-owned asset state as the browser channel; it has no independent polling timer. Run `"build/Engi AIR plane.app/Contents/MacOS/engi-airplane" web reload` to force all open frontends to reload even when the asset hash is unchanged, restoring the native state/presentation. This command does not restart the monitor and works for the native window even with Web access off. Each native document load uses a fresh resource URL generation, including all stylesheet/script references, so WebKit cannot keep old subresources after a forced reload. Packaged applications use bundled files under `Contents/Resources/web`.
 
-`AAM_MACOS_FRONTEND=swiftui` selects the retained SwiftUI fallback; `appkit` selects the older AppKit path. Native fixture tests keep SwiftUI by default unless WebKit is explicitly selected. These are developer launch environment options, not persistent user settings.
+`ENGI_AIRPLANE_MACOS_FRONTEND=swiftui` selects the retained SwiftUI fallback; `appkit` selects the older AppKit path. Native fixture tests keep SwiftUI by default unless WebKit is explicitly selected. These are developer launch environment options, not persistent user settings.
 
 See [revisioned state replication](state-replication.md) for the state protocol. `scripts/check-webkit-window.swift <library> <src/web directory>` runs an isolated WKWebView smoke check without live adapters, network services or user sessions.
 
@@ -48,7 +48,7 @@ three times. The report separates synchronous host creation, waiting for initial
 size, mounting, snapshot application and scheduled JavaScript tasks. This is host
 readiness, not a measurement of the resident menu's full opening or GPU presentation.
 The script emits timings and element counts, never message content or agent commands.
-Detailed results are saved to `/tmp/aam-startup-profile.json`.
+Detailed results are saved to `/tmp/engi-startup-profile.json`.
 
 For the full resident opening path, create an empty
 `menu-startup-profile.jsonl` file under the per-user state directory before opening

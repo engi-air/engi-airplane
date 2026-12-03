@@ -8,12 +8,12 @@ Usage: ./scripts/release-macos.sh
 
 Requires macOS, Rust/Cargo, Xcode tools, a Developer ID Application signing
 identity in Keychain, and credentials previously saved with:
-  xcrun notarytool store-credentials ai-agent-monitor-notary \
+  xcrun notarytool store-credentials engi-airplane-notary \
     --apple-id YOUR_EMAIL --team-id YOUR_TEAM_ID
 
 Optional environment variables:
-  AI_AGENT_MONITOR_SIGN_IDENTITY  Skip prompt; use an available Developer ID identity
-  AI_AGENT_MONITOR_NOTARY_PROFILE Keychain profile (default: ai-agent-monitor-notary)
+  ENGI_AIRPLANE_SIGN_IDENTITY  Skip prompt; use an available Developer ID identity
+  ENGI_AIRPLANE_NOTARY_PROFILE Keychain profile (default: engi-airplane-notary)
 
 Lists valid Developer ID Application certificates and prompts for a selection.
 Builds the current architecture. Produces a signed, notarized and stapled DMG
@@ -30,7 +30,7 @@ fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-profile="${AI_AGENT_MONITOR_NOTARY_PROFILE:-ai-agent-monitor-notary}"
+profile="${ENGI_AIRPLANE_NOTARY_PROFILE:-engi-airplane-notary}"
 for tool in cargo codesign security xcrun hdiutil shasum plutil spctl sed; do
   command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
 done
@@ -62,22 +62,22 @@ for ((i = 0; i < identity_count; i++)); do
 done
 
 selected=-1
-if [[ -n "${AI_AGENT_MONITOR_SIGN_IDENTITY:-}" ]]; then
+if [[ -n "${ENGI_AIRPLANE_SIGN_IDENTITY:-}" ]]; then
   for ((i = 0; i < identity_count; i++)); do
-    if [[ "$AI_AGENT_MONITOR_SIGN_IDENTITY" == "${identity_hashes[$i]}" ||
-          "$AI_AGENT_MONITOR_SIGN_IDENTITY" == "${identity_names[$i]}" ]]; then
+    if [[ "$ENGI_AIRPLANE_SIGN_IDENTITY" == "${identity_hashes[$i]}" ||
+          "$ENGI_AIRPLANE_SIGN_IDENTITY" == "${identity_names[$i]}" ]]; then
       selected=$i
       break
     fi
   done
   if [[ "$selected" -lt 0 ]]; then
-    echo "AI_AGENT_MONITOR_SIGN_IDENTITY must match an identity listed above." >&2
+    echo "ENGI_AIRPLANE_SIGN_IDENTITY must match an identity listed above." >&2
     exit 1
   fi
 else
   while [[ "$selected" -lt 0 ]]; do
     if ! read -r -p "Certificate number (q to cancel): " choice; then
-      echo "No certificate selected. Set AI_AGENT_MONITOR_SIGN_IDENTITY for unattended use." >&2
+      echo "No certificate selected. Set ENGI_AIRPLANE_SIGN_IDENTITY for unattended use." >&2
       exit 1
     fi
     [[ "$choice" != "q" && "$choice" != "Q" ]] || exit 1
@@ -92,7 +92,7 @@ else
     fi
   done
 fi
-export AI_AGENT_MONITOR_SIGN_IDENTITY="${identity_hashes[$selected]}"
+export ENGI_AIRPLANE_SIGN_IDENTITY="${identity_hashes[$selected]}"
 printf 'Signing with: %s\n' "${identity_names[$selected]}"
 
 case "$(uname -m)" in
@@ -103,12 +103,12 @@ esac
 
 echo "Building and signing the app and creating the DMG…"
 cargo run --release --locked -- dmg
-app="build/AI Agent Monitor.app"
-image="build/release/AI-Agent-Monitor-${architecture}.dmg"
+app="build/Engi AIR plane.app"
+image="build/release/Engi-AIR-plane-${architecture}.dmg"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 # The app was signed by the bundle command. Sign the outer distribution too.
-codesign --force --sign "$AI_AGENT_MONITOR_SIGN_IDENTITY" --timestamp "$image"
+codesign --force --sign "$ENGI_AIRPLANE_SIGN_IDENTITY" --timestamp "$image"
 codesign --verify --strict --verbose=2 "$image"
 
 # cargo's initial checksum is obsolete after signing/stapling. Only recreate it

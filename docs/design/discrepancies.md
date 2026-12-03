@@ -40,7 +40,7 @@ M preserves history-start latest anchor; G does not. H one fixture and y-only ho
 <a id="d-07"></a>
 ## D-07 — Approval layout and command details
 
-H allows partial-row wrap and all contexts before actions; native chooses entire row or full column and per-action details adjacent. H obsolete Future commands starting with text and no two-line command expander. Command fill uses hover rather than opaque darker token. **Decision:** Update design intent or declare prototype lag; no automatic choice here. Sources H `.aam-actions`, `sessionMarkup`; M `answer_button_layout`,`request_context`; G `Card::new`,`command_projection`.
+H allows partial-row wrap and all contexts before actions; native chooses entire row or full column and per-action details adjacent. H obsolete Future commands starting with text and no two-line command expander. Command fill uses hover rather than opaque darker token. **Decision:** Update design intent or declare prototype lag; no automatic choice here. Sources H `.engi-actions`, `sessionMarkup`; M `answer_button_layout`,`request_context`; G `Card::new`,`command_projection`.
 
 <a id="d-08"></a>
 ## D-08 — Form validation and keyboard

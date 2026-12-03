@@ -167,7 +167,7 @@ fn suggest_in(query: &str, home: &std::path::Path) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-fn resolve_directory(value: &str, home: &std::path::Path) -> Result<PathBuf> {
+pub(crate) fn working_directory(value: &str, home: &std::path::Path) -> Result<PathBuf> {
     let value = value.trim();
     let directory = if value == "~" {
         home.to_path_buf()
@@ -186,6 +186,11 @@ fn resolve_directory(value: &str, home: &std::path::Path) -> Result<PathBuf> {
     );
     ensure!(directory.is_dir(), "Repository path is not a folder");
     let directory = directory.canonicalize()?;
+    Ok(directory)
+}
+
+fn resolve_directory(value: &str, home: &std::path::Path) -> Result<PathBuf> {
+    let directory = working_directory(value, home)?;
     let git = directory.join(".git");
     ensure!(
         git.is_dir() || git.is_file(),
@@ -197,6 +202,19 @@ fn resolve_directory(value: &str, home: &std::path::Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_working_folder_does_not_require_a_git_repository() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        std::fs::create_dir(home.join("new-work")).unwrap();
+        assert_eq!(
+            working_directory("~/new-work", home).unwrap(),
+            home.join("new-work").canonicalize().unwrap()
+        );
+        assert!(resolve_directory("~/new-work", home).is_err());
+        assert!(working_directory("relative", home).is_err());
+        assert!(working_directory("~/missing", home).is_err());
+    }
     #[test]
     fn completions_are_existing_children_shortest_first_and_limited_to_ten() {
         let home = tempfile::tempdir().unwrap();

@@ -2,7 +2,7 @@
 
 > Implemented content-schema update: sessions now use a bounded `SessionActivity` timeline with independent connection capabilities. See [Session activity model](session-activities.md) for the exact current structures, source identities and retention rules. The conceptual `AgentSession` / `HumanInteraction` schema below describes the earlier actor design; its `last_message` / `human_interaction` fields are not the current Rust `Session` storage schema.
 
-# AI Agent Monitor actor architecture
+# Engi AIR plane actor architecture
 
 Status: implemented at the user's request. This document records the agreed contracts and implementation structure. The user performs manual verification of macOS UI behavior.
 

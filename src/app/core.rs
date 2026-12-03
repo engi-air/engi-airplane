@@ -13,9 +13,9 @@ use std::{io, os::unix::fs::PermissionsExt, thread, time::Instant};
 use url::Url;
 
 pub const WAIT: Duration = Duration::from_secs(60);
-pub const APP_NAME: &str = "AI Agent Monitor.app";
-pub const PROJECT_URL: &str = "https://github.com/melsomino/ai-agent-monitor";
-pub const VERSION: &str = env!("AI_AGENT_MONITOR_VERSION");
+pub const APP_NAME: &str = "Engi AIR plane.app";
+pub const PROJECT_URL: &str = "https://github.com/melsomino/engi-airplane";
+pub const VERSION: &str = env!("ENGI_AIRPLANE_VERSION");
 
 pub fn home() -> PathBuf {
     env::var_os("HOME")
@@ -40,7 +40,7 @@ pub fn bundle_executable() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("build")
             .join(APP_NAME)
-            .join("Contents/MacOS/AIAgentMonitor")
+            .join("Contents/MacOS/engi-airplane")
     }
 }
 
@@ -247,7 +247,7 @@ pub fn respond(path: &Path, action: Action) -> bool {
     if path.file_name().is_none_or(|s| s != "response")
         || parent.file_name().is_none_or(|s| {
             !s.to_string_lossy().starts_with("codex-approval-")
-                && !s.to_string_lossy().starts_with("agent-monitor-approval-")
+                && !s.to_string_lossy().starts_with("engi-airplane-approval-")
         })
         || parent
             .parent()
@@ -288,7 +288,7 @@ pub fn wait_response(path: &Path, duration: Duration) -> Option<Action> {
 #[cfg(test)]
 pub fn approval_directory() -> io::Result<tempfile::TempDir> {
     tempfile::Builder::new()
-        .prefix("agent-monitor-approval-")
+        .prefix("engi-airplane-approval-")
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in("/tmp")
 }
@@ -315,18 +315,18 @@ pub fn monitor_hook(command: &str, arguments: &[&str]) -> bool {
         .eq(arguments.iter().copied())
         && path
             .file_name()
-            .is_some_and(|name| name == "AIAgentMonitor")
+            .is_some_and(|name| name == "engi-airplane")
         && path
             .parent()
-            .is_some_and(|p| p.ends_with("AI Agent Monitor.app/Contents/MacOS"))
+            .is_some_and(|p| p.ends_with("Engi AIR plane.app/Contents/MacOS"))
 }
 
 /// Per-user state and VS Code configuration follow XDG on Linux.
 pub fn state_home() -> PathBuf {
     if cfg!(target_os = "linux") {
-        xdg_home("XDG_STATE_HOME", ".local/state").join("ai-agent-monitor")
+        xdg_home("XDG_STATE_HOME", ".local/state").join("engi-airplane")
     } else {
-        home().join("Library/Application Support/AI Agent Monitor")
+        home().join("Library/Application Support/Engi AIR plane")
     }
 }
 pub fn xdg_home(variable: &str, fallback: &str) -> PathBuf {

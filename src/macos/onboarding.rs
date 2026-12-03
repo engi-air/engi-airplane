@@ -33,7 +33,7 @@ pub fn installed_location(mtm: MainThreadMarker) -> bool {
             return false;
         }
         let alert = NSAlert::new(mtm);
-        alert.setMessageText(ns_string!("Move Engi Airplane to Applications"));
+        alert.setMessageText(ns_string!("Move Engi AIR plane to Applications"));
         alert.setInformativeText(ns_string!("Drag the app to Applications in the disk image, then open the installed copy. Agent integrations will be set up automatically there."));
         alert.addButtonWithTitle(ns_string!("OK"));
         activate(mtm);
@@ -77,7 +77,7 @@ pub fn rows(installing: u8) -> Vec<Row> {
             let (phase, detail) = if installing & bit(integration.agent) != 0 {
                 (
                     Phase::Installing,
-                    "Connecting hooks to Engi Airplane.".into(),
+                    "Connecting hooks to Engi AIR plane.".into(),
                 )
             } else {
                 match integration.installed(&executable) {
@@ -210,7 +210,7 @@ impl Setup {
         } else if !allowed {
             save_string(
                 key,
-                "Enable notifications in System Settings → Notifications → Engi Airplane.",
+                "Enable notifications in System Settings → Notifications → Engi AIR plane.",
             );
         } else {
             NSUserDefaults::standardUserDefaults().removeObjectForKey(key);

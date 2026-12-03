@@ -31,3 +31,6 @@ pub(crate) mod session_scripts;
 pub(crate) mod script_runner;
 
 pub(crate) mod make_launchers;
+
+pub(crate) mod local_git;
+pub(crate) mod github_auth;

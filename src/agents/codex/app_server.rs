@@ -308,6 +308,43 @@ impl Runtime {
             .map_err(anyhow::Error::msg)
     }
 }
+fn merge_question_history(saved: &mut Vec<Value>, live: &[Value], before: &[Value]) {
+    for (index, item) in live.iter().enumerate() {
+        let changed = !before.contains(item);
+        if let Some(current) = saved.iter_mut().find(|saved| saved["id"] == item["id"]) {
+            let missing_questions = current["questions"].is_null()
+                && item["questions"]
+                    .as_array()
+                    .is_some_and(|questions| !questions.is_empty());
+            if changed || missing_questions {
+                *current = item.clone();
+            }
+            continue;
+        }
+        let next = live[index + 1..]
+            .iter()
+            .find_map(|next| saved.iter().position(|saved| saved["id"] == next["id"]));
+        let previous = live[..index]
+            .iter()
+            .rev()
+            .find_map(|previous| saved.iter().position(|saved| saved["id"] == previous["id"]));
+        let has_reply = saved.iter().any(|item| {
+            matches!(
+                item["type"].as_str(),
+                Some("userMessage" | "steeringUserMessage")
+            )
+        });
+        // Without shared anchors, a newer user message is evidence that the old
+        // question may be obsolete. Never append it after that message.
+        if changed || next.is_some() || previous.is_some() || !has_reply {
+            let position = next
+                .or_else(|| previous.map(|index| index + 1))
+                .unwrap_or(saved.len());
+            saved.insert(position, item.clone());
+        }
+    }
+}
+
 fn approval(p: &Pending) -> Approval {
     Approval {
         id: p.token.clone(),
@@ -495,21 +532,10 @@ impl Connection {
         }
         questions.reverse();
         if let Some(view) = self.views.get_mut(id) {
-            // Preserve item events observed while the history snapshot was in
-            // flight, so an external answer cannot resurrect a stale question.
-            for (index, item) in view.question_items.iter().enumerate() {
-                if before.iter().any(|old| old == item) {
-                    continue;
-                }
-                if let Some(saved) = questions.iter_mut().find(|saved| saved["id"] == item["id"]) {
-                    *saved = item.clone();
-                } else {
-                    let next = view.question_items[index + 1..].iter().find_map(|next| {
-                        questions.iter().position(|saved| saved["id"] == next["id"])
-                    });
-                    questions.insert(next.unwrap_or(questions.len()), item.clone());
-                }
-            }
+            // The history API can lag behind streamed question events. Keep
+            // those questions even when they arrived before this read, while
+            // preserving the position of newer external replies after them.
+            merge_question_history(&mut questions, &view.question_items, &before);
             view.question_items = questions;
         }
         self.sync_async_questions(id);
@@ -728,7 +754,7 @@ impl Connection {
         };
         c.ws.get_mut()
             .set_read_timeout(Some(Duration::from_millis(100)))?;
-        c.rpc("initialize", json!({"clientInfo":{"name":"ai_agent_monitor","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"requestAttestation":false,"requiredHumanApproval":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta","item/fileChange/outputDelta"]}}))?;
+        c.rpc("initialize", json!({"clientInfo":{"name":"engi_airplane","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"requestAttestation":false,"requiredHumanApproval":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta","item/fileChange/outputDelta"]}}))?;
         c.send(json!({"method":"initialized","params":{}}))?;
         Ok(c)
     }
@@ -1302,6 +1328,35 @@ mod tests {
     }
 
     #[test]
+    fn new_folder_conversation_does_not_resume_or_start_a_model_turn() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("new.sock");
+        let cwd = directory.path().canonicalize().unwrap();
+        let expected = cwd.clone();
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws);
+            write(&mut ws,json!({"id":init["id"],"result":{}}));
+            assert_eq!(read(&mut ws)["method"],"initialized");
+            let create = read(&mut ws);
+            assert_eq!(create["method"],"thread/start");
+            assert_eq!(create["params"],json!({"cwd":expected,"ephemeral":false}));
+            write(&mut ws,json!({"id":create["id"],"result":{"thread":{"id":"fresh","cwd":expected}}}));
+            assert!(ws.read().is_err(),"Choosing a folder must not resume a thread or invoke the model");
+        });
+        let mut registered = false;
+        let result = open_managed_at(&path,&cwd,None,None,&[],|result| {
+            assert_eq!(result["thread"]["id"],"fresh"); registered=true; Ok(())
+        }).unwrap();
+        assert_eq!(result["thread"]["id"],"fresh");
+        assert!(registered);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn rename_changes_metadata_without_resuming_or_starting_a_turn() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rename.sock");
@@ -1331,6 +1386,37 @@ mod tests {
         rename(&path, "external-chat", "Новая задача").unwrap();
         server.join().unwrap();
     }
+    #[test]
+    #[ignore = "read-only inspection of an explicitly selected loaded conversation"]
+    fn inspect_loaded_question_routing() {
+        let id = std::env::var("ENGI_AIRPLANE_TEST_THREAD").unwrap();
+        let path =
+            crate::app::core::codex_home().join("app-server-control/app-server-control.sock");
+        let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+        let mut connection =
+            Connection::connect(&path, 0, &published, &Arc::new(tokio::sync::Notify::new()))
+                .unwrap();
+        let state = connection
+            .rpc("thread/read", json!({"threadId":id,"includeTurns":false}))
+            .unwrap();
+        println!("runtime status: {}", state["thread"]["status"]);
+        let turns = connection
+            .rpc(
+                "thread/turns/list",
+                json!({"threadId":id,"limit":3,"itemsView":"notLoaded","sortDirection":"desc"}),
+            )
+            .unwrap();
+        for turn in turns["data"].as_array().into_iter().flatten() {
+            println!(
+                "turn keys {:?}, id {}, turnId {}, status {}",
+                turn.as_object().unwrap().keys().collect::<Vec<_>>(),
+                turn["id"],
+                turn["turnId"],
+                turn["status"]
+            );
+        }
+    }
+
     fn question_item() -> Value {
         json!({"type": "agentMessage", "id": "question-one", "text": "",
             "questions": [{"title": "Which option?", "options": ["A", "B"]}]})
@@ -1475,6 +1561,97 @@ mod tests {
         }
     }
     #[test]
+    fn streamed_async_question_survives_history_lag_during_submission() {
+        for (missing_item, active) in [(true, false), (false, false), (true, true), (false, true)] {
+            let (mut connection, server) = question_connection(move |ws| {
+                let request = read(ws);
+                assert_eq!(request["method"], "thread/items/list");
+                let data = if missing_item {
+                    vec![]
+                } else {
+                    vec![
+                        json!({"item":{"type":"agentMessage","id":"question-one","text":"Question"}}),
+                    ]
+                };
+                write(
+                    ws,
+                    json!({"id":request["id"],"result":{"data":data,"nextCursor":null}}),
+                );
+                let state = read(ws);
+                assert_eq!(state["method"], "thread/read");
+                write(
+                    ws,
+                    json!({"id":state["id"],"result":{"thread":{"status":{"type":if active {"active"} else {"idle"}}}}}),
+                );
+                if active {
+                    let turns = read(ws);
+                    assert_eq!(turns["method"], "thread/turns/list");
+                    write(
+                        ws,
+                        json!({"id":turns["id"],"result":{"data":[{"id":"current","status":"inProgress"}]}}),
+                    );
+                }
+                let answer = read(ws);
+                assert_eq!(
+                    answer["method"],
+                    if active { "turn/steer" } else { "turn/start" }
+                );
+                assert!(
+                    answer["params"]["input"][0]["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("question-one")
+                );
+                write(
+                    ws,
+                    json!({"id":answer["id"],"result":{"turn":{"id":"answer-turn"}}}),
+                );
+                assert!(ws.read().is_err());
+            });
+            let pending = connection.views["terminal"].pending[0].clone();
+            let question = requests::interaction(&pending.request).questions[0]
+                .id
+                .clone();
+            let (result, receiver) = mpsc::sync_channel(1);
+            connection
+                .submit(Submit {
+                    session: "terminal".into(),
+                    approval: approval(&pending),
+                    response: Response::Answers(std::collections::BTreeMap::from([(
+                        question,
+                        vec!["A".into()],
+                    )])),
+                    result,
+                    deadline: Instant::now() + WAIT,
+                })
+                .unwrap();
+            assert_eq!(receiver.recv_timeout(WAIT).unwrap(), Delivery::Confirmed);
+            drop(connection);
+            server.join().unwrap();
+        }
+    }
+    #[test]
+    fn late_questions_stay_before_newer_replies_and_do_not_resurrect() {
+        let user = json!({"type":"userMessage","id":"user","content":[{"type":"text","text":"Initial prompt"}]});
+        let question = super::super::async_questions::question_item(&question_item());
+        let live = vec![user.clone(), question.clone()];
+        let reply = json!({"type":"userMessage","id":"reply","content":[{"type":"text","text":"Continue"}]});
+        let mut saved = vec![user, reply.clone()];
+        merge_question_history(&mut saved, &live, &live);
+        assert_eq!(saved[1], question);
+        assert_eq!(saved[2], reply);
+        assert!(
+            super::super::async_questions::pending(
+                &json!({"id":"chat","turns":[{"turnId":"one","items":saved}]})
+            )
+            .is_none()
+        );
+        let mut saved = vec![reply.clone()];
+        merge_question_history(&mut saved, &[question.clone()], &[question]);
+        assert_eq!(saved, vec![reply]);
+    }
+
+    #[test]
     fn external_reply_invalidates_async_question_before_submission() {
         for in_flight in [false, true] {
             let (mut connection, server) = question_connection(move |ws| {
@@ -1556,7 +1733,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cwd = directory.path().canonicalize().unwrap();
         let registry = cwd.join("conversations.json");
-        let prompt = "Connection lifecycle test: run exactly /bin/sleep 12 using your shell tool, then reply exactly AAM_MANAGED_RESTART_OK. Do not read or modify files, access the network, or run other commands.";
+        let prompt = "Connection lifecycle test: run exactly /bin/sleep 12 using your shell tool, then reply exactly ENGI_AIRPLANE_MANAGED_RESTART_OK. Do not read or modify files, access the network, or run other commands.";
         let id = super::super::managed::open_at(&registry, &cwd, None, Some(prompt)).unwrap();
         assert_eq!(
             super::super::managed::open_at(&registry, &cwd, Some(&id), None).unwrap(),
@@ -1606,7 +1783,7 @@ mod tests {
         );
         use crate::domain::session_activity::{MessageRole, SessionActivity};
         let messages = &restored.views[&id].activities;
-        assert!(messages.iter().any(|activity| matches!(activity, SessionActivity::Message(message) if message.role == MessageRole::Agent && message.text == "AAM_MANAGED_RESTART_OK")));
+        assert!(messages.iter().any(|activity| matches!(activity, SessionActivity::Message(message) if message.role == MessageRole::Agent && message.text == "ENGI_AIRPLANE_MANAGED_RESTART_OK")));
         assert!(messages.iter().any(|activity| matches!(activity, SessionActivity::Message(message) if message.role == MessageRole::User)));
         let count = messages.len();
         restored.restore_messages(&id, true).unwrap();
@@ -2118,9 +2295,9 @@ mod tests {
     #[ignore = "requires an explicitly supplied isolated App Server with a synthetic pending approval"]
     fn local_server_roundtrip() {
         let path = PathBuf::from(
-            std::env::var_os("AAM_TEST_APP_SERVER_SOCKET").expect("isolated test socket"),
+            std::env::var_os("ENGI_AIRPLANE_TEST_APP_SERVER_SOCKET").expect("isolated test socket"),
         );
-        let id = std::env::var("AAM_TEST_APP_SERVER_THREAD").expect("synthetic test thread");
+        let id = std::env::var("ENGI_AIRPLANE_TEST_APP_SERVER_THREAD").expect("synthetic test thread");
         assert!(
             path.starts_with(std::env::temp_dir()),
             "only temporary test servers are allowed"

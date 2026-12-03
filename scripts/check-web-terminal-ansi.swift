@@ -10,9 +10,9 @@ web.callAsyncJavaScript(#"""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
  const waitFor=async(condition,message)=>{for(let attempt=0;attempt<80;attempt++){if(condition())return;await pause(50);}assert(false,message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
- const original=window.AAMViews.createScriptTerminals;let service;
- window.AAMViews.createScriptTerminals=environment=>(service=original(environment));
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
+ const original=window.EngiViews.createScriptTerminals;let service;
+ window.EngiViews.createScriptTerminals=environment=>(service=original(environment));
  const esc='\x1b[';
  let raw=esc+'31mred'+esc+'0m plain\r\n'+esc+'91mbright'+esc+'0m\r\n'+
    esc+'38;5;196mindexed'+esc+'0m '+esc+'38;5;244mgray'+esc+'0m\r\n'+
@@ -20,7 +20,7 @@ web.callAsyncJavaScript(#"""
    esc+'1;3;4;9mstyled'+esc+'22;23;24;29m reset\r\n'+
    esc+'32m<img src=x onerror=alert(1)>'+esc+'0m\r\n'+esc+'38:2::7:8:9mcolon'+esc+'0m\r\nPrompt: ';
  const state={sessions:[{id:'one',title:'One',status:'idle',directory:'/demo',authoritative:true,history:{messages:[],exhausted:true},activities:[]}],usage:[]};
- window.aam=window.AAMMonitor.mount(root,event=>{
+ window.engi=window.EngiMonitor.mount(root,event=>{
    if(event.type==='scripts')return Promise.resolve({directory:'/demo/scripts',files:[{path:'colors.py',kind:'python',role:'script'}]});
    if(event.type==='script'&&event.request.action==='poll'){
      const cursor=event.request.cursors.colors,bytes=new TextEncoder().encode(raw);
@@ -28,7 +28,7 @@ web.callAsyncJavaScript(#"""
    }
    return Promise.resolve({runs:[]});
  },{preview:true});
- window.aam.setSnapshot(state);
+ window.engi.setSnapshot(state);
  let host,term;
  const cellFor=text=>{if(!term)return null;for(let i=0;i<term.buffer.active.length;i++){const line=term.buffer.active.getLine(i),index=line.translateToString(true).indexOf(text);if(index>=0)return line.getCell(index);}return null;};
  await waitFor(()=>{host=root.querySelector('[data-script-output]');term=host&&service.get(host);return cellFor('Prompt: ');},'ANSI output did not arrive');
@@ -49,7 +49,7 @@ web.callAsyncJavaScript(#"""
  const current=()=>term.buffer.active.getLine(term.buffer.active.baseY+term.buffer.active.cursorY);
  assert(current().getCell(0).getFgColor()===1&&current().getCell(2).getFgColor()===2,'Overwrite damaged cell colors');
  raw+='\r'+esc+'34mabc';await waitFor(()=>current().getCell(0).getFgColor()===4&&current().getCell(2).getFgColor()===4,'Color-only overwrite failed');
- window.aam.destroy();
+ window.engi.destroy();
  return 'PASS: xterm ANSI basic/bright/256/RGB, attributes, resets, split sequences, safe text and cursor edits';
  """#,arguments:[:],in:nil,in:.page){result in
  switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}

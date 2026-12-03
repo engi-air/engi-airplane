@@ -81,6 +81,7 @@ fields! {
     repository_inventory: Vec<crate::domain::repository_inventory::Inventory>,
     repositories: Vec<crate::domain::repository::Repository>,
     repositories_error: Option<String>,
+    github: crate::app::github_auth::Status,
     pull_requests: HashMap<String, crate::domain::pull_request::Status>,
     pull_request_selection: HashMap<HistoryClient, String>,
     pull_request_details: HashMap<String, Arc<crate::domain::pull_request::ConversationStatus>>,

@@ -1,28 +1,28 @@
 (() => {
   'use strict';
 
-  window.AAMViews.createUsage = function createUsage({quotaStyle}) {
-    const {equal, updateList, updatePart} = window.AAMViews.core;
+  window.EngiViews.createUsage = function createUsage({quotaStyle}) {
+    const {equal, updateList, updatePart} = window.EngiViews.core;
 
     function updateReset(root, model, previous = null) {
       if (previous === null) {
-        root.className = 'aam-reset-row';
-        root.innerHTML = '<span data-bind="title"></span><span class="aam-reset-expiry"></span>';
+        root.className = 'engi-reset-row';
+        root.innerHTML = '<span data-bind="title"></span><span class="engi-reset-expiry"></span>';
       }
       if (previous === null || model.title !== previous.title) {
         root.querySelector('[data-bind="title"]').textContent = model.title;
       }
       if (previous === null || model.expiration !== previous.expiration) {
-        root.querySelector('.aam-reset-expiry').textContent = model.expiration;
+        root.querySelector('.engi-reset-expiry').textContent = model.expiration;
       }
     }
 
     function updateLoading(root, model, previous = null) {
       if (previous !== null) return;
-      root.className = 'aam-resets-loading';
+      root.className = 'engi-resets-loading';
       root.setAttribute('role', 'status');
       root.innerHTML = `
-        <span class="aam-resets-spinner" aria-hidden="true"></span>
+        <span class="engi-resets-spinner" aria-hidden="true"></span>
         <span>Loading usage limit resets…</span>
       `;
     }
@@ -30,10 +30,10 @@
     function updateResetPanel(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
-        root.className = 'aam-reset-list';
+        root.className = 'engi-reset-list';
         root.setAttribute('aria-label', 'Usage limit resets');
         root.innerHTML = `
-          <h3><span class="aam-reset-heading">Usage limit resets <span class="aam-reset-count"></span></span><span>Expires</span></h3>
+          <h3><span class="engi-reset-heading">Usage limit resets <span class="engi-reset-count"></span></span><span>Expires</span></h3>
           <template data-slot="loading"></template>
           <p data-bind="error" role="alert"></p>
           <p data-bind="empty"></p>
@@ -51,7 +51,7 @@
         previous?.loading ? {} : null, updateLoading);
       const ready = !model.loading && !model.error;
       root.querySelector('h3').hidden = !ready;
-      const count = root.querySelector('.aam-reset-count');
+      const count = root.querySelector('.engi-reset-count');
       const countText = Number.isInteger(model.availableCount) ? `${model.availableCount} available` : '';
       if (count.textContent !== countText) count.textContent = countText;
 
@@ -73,7 +73,7 @@
     function updateResetButton(root, model, previous = null) {
       if (previous === null) {
         root.type = 'button';
-        root.className = 'aam-usage-trigger';
+        root.className = 'engi-usage-trigger';
         root.dataset.command = 'reset-credits';
         root.dataset.renderKey = 'quota-trigger';
         root.setAttribute('aria-controls', model.panelId);
@@ -90,42 +90,47 @@
     function updateQuota(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
-        root.className = 'aam-usage-slot';
+        root.className = 'engi-usage-slot';
         root.innerHTML = `
-          <div class="aam-usage">
+          <span class="engi-usage-measure" aria-hidden="true"></span>
+          <div class="engi-usage">
             <template data-slot="resets"></template>
-            <div class="aam-usage-main">
-              <span class="aam-usage-name"></span>
-              <div class="aam-usage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
-              <span class="aam-usage-percent"></span>
+            <div class="engi-usage-main">
+              <span class="engi-usage-name"></span>
+              <div class="engi-usage-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"><span></span></div>
+              <span class="engi-usage-percent"></span>
             </div>
-            <span class="aam-usage-date"></span>
+            <span class="engi-usage-date"></span>
             <template data-slot="reset-button"></template>
           </div>
         `;
       }
-      const quota = root.querySelector('.aam-usage');
+      const quota = root.querySelector('.engi-usage');
       quota.classList.toggle('is-showing-resets', model.resets?.expanded === true);
       if (previous === null || model.label !== previous.label || model.remaining !== previous.remaining || model.reset !== previous.reset) {
         quota.setAttribute('role', 'group');
         quota.setAttribute('aria-label', `Codex ${model.label}: ${model.remaining === null ? 'unavailable' : `${model.remaining}% remaining`}${model.reset ? `, ${model.reset}` : ''}`);
       }
       if (previous === null || model.label !== previous.label) {
-        quota.querySelector('.aam-usage-name').textContent = `Codex ${model.label}`;
-        quota.querySelector('.aam-usage-track').setAttribute('aria-label', `${model.label} remaining`);
+        quota.querySelector('.engi-usage-name').textContent = `Codex ${model.label}`;
+        quota.querySelector('.engi-usage-track').setAttribute('aria-label', `${model.label} remaining`);
       }
       if (previous === null || model.remaining !== previous.remaining) {
         quota.style.cssText = quotaStyle(model.remaining);
-        const track = quota.querySelector('.aam-usage-track');
+        const track = quota.querySelector('.engi-usage-track');
         if (model.remaining === null) track.removeAttribute('aria-valuenow');
         else track.setAttribute('aria-valuenow', String(model.remaining));
         track.firstElementChild.style.width = `${Math.max(0, Math.min(100, model.remaining || 0))}%`;
-        quota.querySelector('.aam-usage-percent').textContent = model.remaining === null ? '—' : `${model.remaining}%`;
+        const percent = model.remaining === null ? '—' : `${model.remaining}%`;
+        quota.querySelector('.engi-usage-percent').textContent = percent;
+        const measure = root.querySelector('.engi-usage-measure');
+        measure.textContent = percent;
+        measure.style.fontWeight = quota.style.getPropertyValue('--engi-quota-text-weight');
       }
       if (previous === null || model.reset !== previous.reset) {
-        quota.querySelector('.aam-usage-date').textContent = model.reset;
+        quota.querySelector('.engi-usage-date').textContent = model.reset;
       }
-      quota.classList.toggle('aam-usage-resets', model.resets !== null);
+      quota.classList.toggle('engi-usage-resets', model.resets !== null);
       updatePart(quota, 'resets', model.resets, previous?.resets, updateResetPanel, 'section');
       const panel = quota.querySelector('[data-part="resets"]');
       if (panel) panel.id = model.panelId;
@@ -143,7 +148,7 @@
     return function update(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
-        root.innerHTML = '<p class="aam-status-note" data-bind="empty">Codex usage unavailable</p>';
+        root.innerHTML = '<p class="engi-status-note" data-bind="empty">Codex usage unavailable</p>';
       }
       const empty = root.querySelector('[data-bind="empty"]');
       empty.hidden = model.windows.length !== 0;

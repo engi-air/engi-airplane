@@ -30,7 +30,7 @@ mod web;
 fn fixtures() -> Vec<domain::session::Session> {
     use domain::session::*;
     [
-        "AI Agent Monitor",
+        "Engi AIR plane",
         "Build approval",
         "Demo questions",
         "Focus Timer",
@@ -203,11 +203,11 @@ fn main() -> anyhow::Result<()> {
     let show = std::env::args().any(|a| a == "--show");
     if !show {
         unsafe {
-            std::env::set_var("AAM_SWIFTUI_TEST", "1");
+            std::env::set_var("ENGI_AIRPLANE_SWIFTUI_TEST", "1");
         }
     }
 
-    let rate = std::env::var("AAM_SWIFTUI_HZ")
+    let rate = std::env::var("ENGI_AIRPLANE_SWIFTUI_HZ")
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(10)
@@ -341,7 +341,7 @@ fn main() -> anyhow::Result<()> {
         .await??;
         Ok::<_, anyhow::Error>(())
     })?;
-    let path = std::env::var_os("AAM_SWIFTUI_LIBRARY")
+    let path = std::env::var_os("ENGI_AIRPLANE_SWIFTUI_LIBRARY")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(macos::swiftui::library);
     let frontend =

@@ -3,7 +3,7 @@
 <a id="notify-contract"></a>
 ## Shared purpose and lifecycle
 
-Notifications expose pending human requests while the popup is closed. Notification title is session title; body is request body, without an extra agent-name subtitle. App identity/icon supplied by OS can still show AI Agent Monitor. Neither notification dismissal nor body click means Allow/Deny.
+Notifications expose pending human requests while the popup is closed. Notification title is session title; body is request body, without an extra agent-name subtitle. App identity/icon supplied by OS can still show Engi AIR plane. Neither notification dismissal nor body click means Allow/Deny.
 
 **NT-01 (S/T):** Offered response buttons MUST target the exact displayed request and explicit alternative. Once resolved, changed, or removed, old controls MUST NOT acquire authority over a new request. Successful retirement removes pending/delivered OS item where transport supports it. A stale click may still navigate, but must not authorize.
 
@@ -33,7 +33,7 @@ At startup remove legacy CODEX_APPROVAL and dynamic delivered notifications from
 <a id="notify-gnome"></a>
 ## GNOME/freedesktop notifications (S/P)
 
-Uses session D-Bus Notifications Notify, bundled AppIcon-robots.png in state directory, desktop-entry hint ai-agent-monitor, default expiry−1 (server policy). Active token includes session key, approval Debug representation and full interaction Debug representation. Only enabled applications with expiry>now considered. Changed token retires previous entry via CloseNotification and sends new. Default Open monitor reveals current session; explicit actions enqueue exact Session snapshot. Response-only send does not immediately close locally; state reconciliation closes when request gone/changed.
+Uses session D-Bus Notifications Notify, bundled EngiRobot.png in state directory, desktop-entry hint engi-airplane, default expiry−1 (server policy). Active token includes session key, approval Debug representation and full interaction Debug representation. Only enabled applications with expiry>now considered. Changed token retires previous entry via CloseNotification and sends new. Default Open monitor reveals current session; explicit actions enqueue exact Session snapshot. Response-only send does not immediately close locally; state reconciliation closes when request gone/changed.
 
 Action list: default Open monitor; up to4interaction actions; if one question, up to4choices; add Answer questions… for multiple questions or first freeform/>4choices. This is **not** an aggregate4-button cap; no equivalent More answers for >4action-only alternatives. Notification server determines visible arrangement. No inline freedesktop text reply implementation. Single-secret choices are not filtered by `secret`, unlike M plan. A multi-question default opens GTK request form.
 

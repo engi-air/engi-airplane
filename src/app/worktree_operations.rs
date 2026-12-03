@@ -1,12 +1,30 @@
 //! Confirmed Git operations. Plans stay server-side and are rebuilt before use.
-use super::repository_inventory::git;
 use crate::domain::{
     repository_action::{Choice, File, Preview},
     repository_inventory::Candidate,
 };
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::{path::{Path, PathBuf}, time::Duration};
+
+fn git(path: &Path, args: &[&str]) -> Result<String> {
+    let mut command = std::process::Command::new("git");
+    command
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    let (status, text, _) =
+        super::process::output_with_timeout(&mut command, Duration::from_secs(4))?;
+    ensure!(status == Some(0), "Could not read repository metadata");
+    ensure!(
+        text.len() <= 4 * 1024 * 1024,
+        "Repository metadata is too large"
+    );
+    Ok(text)
+}
+
 
 #[derive(Clone)]
 pub(crate) struct Plan {
@@ -640,7 +658,7 @@ fn preserve_folder_while(path: &Path, remove: impl FnOnce() -> Result<()>) -> Re
     let held = path
         .parent()
         .context("Worktree parent unavailable")?
-        .join(format!(".aam-preserved-{}", crate::app::ids::nonce()));
+        .join(format!(".engi-preserved-{}", crate::app::ids::nonce()));
     ensure!(!held.exists(), "Temporary preservation path already exists");
     std::fs::rename(path, &held).context("Could not preserve the worktree folder")?;
     let result = remove();

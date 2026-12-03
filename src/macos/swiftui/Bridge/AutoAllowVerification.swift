@@ -51,7 +51,7 @@ import SwiftUI
     guard !row.autoAllow else { return false }
     let settings = NSHostingController(rootView: AutoAllowSettings(row: row, store: store))
     let size = settings.sizeThatFits(in: CGSize(width: 436, height: 500))
-    if let path = ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"],
+    if let path = ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"],
         let request = row.data.request
     {
         let preview = NSHostingController(

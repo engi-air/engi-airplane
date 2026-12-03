@@ -1,9 +1,9 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-/// Desktop session monitor and approval notifications for coding agents.
+/// Engi AIR plane — Agentic Engineering Environment. Just attach.
 #[derive(Debug, Parser)]
-#[command(name = "AIAgentMonitor", version = env!("AI_AGENT_MONITOR_VERSION"))]
+#[command(name = "engi-airplane", version = env!("ENGI_AIRPLANE_VERSION"))]
 pub struct Cli {
     // No command is intentional: macOS relaunches the app this way on a click.
     #[command(subcommand)]
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn no_arguments_preserves_notification_click_launch() {
         assert!(
-            Cli::try_parse_from(["AIAgentMonitor"])
+            Cli::try_parse_from(["engi-airplane"])
                 .unwrap()
                 .command
                 .is_none()
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn native_sender_preserves_empty_fields_and_flag_like_text() {
         let cli = Cli::try_parse_from([
-            "AIAgentMonitor",
+            "engi-airplane",
             "--send-approval",
             "--help",
             "",
@@ -178,7 +178,7 @@ mod tests {
     fn legacy_flags_and_subcommands_select_the_same_operations() {
         for command in ["test", "--test"] {
             let cli = Cli::try_parse_from([
-                "AIAgentMonitor",
+                "engi-airplane",
                 command,
                 "--approval",
                 "--session-id",
@@ -190,13 +190,13 @@ mod tests {
             );
         }
         assert!(matches!(
-            Cli::try_parse_from(["AIAgentMonitor", "--setup"])
+            Cli::try_parse_from(["engi-airplane", "--setup"])
                 .unwrap()
                 .command,
             Some(Command::Setup)
         ));
         assert!(
-            matches!(Cli::try_parse_from(["AIAgentMonitor", "--open-target", "vscode://file/work"]).unwrap().command,
+            matches!(Cli::try_parse_from(["engi-airplane", "--open-target", "vscode://file/work"]).unwrap().command,
                          Some(Command::OpenTarget { target }) if target == "vscode://file/work")
         );
     }
@@ -204,12 +204,12 @@ mod tests {
     #[test]
     fn missing_values_and_unknown_arguments_are_rejected() {
         for args in [
-            vec!["AIAgentMonitor", "install", "--codex-home"],
-            vec!["AIAgentMonitor", "test", "--session-id"],
-            vec!["AIAgentMonitor", "check-hooks", "--binary"],
-            vec!["AIAgentMonitor", "hook", "--approval"],
-            vec!["AIAgentMonitor", "test", "--unknown"],
-            vec!["AIAgentMonitor", "--send", "title"],
+            vec!["engi-airplane", "install", "--codex-home"],
+            vec!["engi-airplane", "test", "--session-id"],
+            vec!["engi-airplane", "check-hooks", "--binary"],
+            vec!["engi-airplane", "hook", "--approval"],
+            vec!["engi-airplane", "test", "--unknown"],
+            vec!["engi-airplane", "--send", "title"],
         ] {
             assert!(Cli::try_parse_from(args).is_err());
         }

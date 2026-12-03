@@ -1,4 +1,5 @@
 //! Monitor-owned PR cache and scheduler. Frontends only render and request refresh.
+use std::sync::Arc;
 use crate::domain::{
     pull_request::{Repository, Status},
     session::Session,
@@ -18,6 +19,8 @@ struct Entry {
 }
 type Job = Pin<Box<dyn Future<Output = (Repository, u64, Status)> + Send>>;
 pub(super) struct Checker {
+    github: Option<crate::app::github_auth::GitHub>,
+    cache: Arc<crate::app::local_git::Cache>,
     entries: HashMap<Repository, Entry>,
     wanted: HashMap<String, Repository>,
     job: Option<Job>,
@@ -34,11 +37,17 @@ impl Checker {
         #[cfg(test)]
         let entries = HashMap::new();
         Self {
+            github: None,
+            cache: Arc::new(Default::default()),
             entries,
             wanted: HashMap::new(),
             job: None,
             enabled: !cfg!(test),
         }
+    }
+    pub fn configure(&mut self, github: crate::app::github_auth::GitHub, cache: Arc<crate::app::local_git::Cache>) {
+        self.github = Some(github);
+        self.cache = cache;
     }
     pub fn observe(
         &mut self,
@@ -71,7 +80,15 @@ impl Checker {
             }
         }
     }
+    pub fn refresh_all(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.generation = entry.generation.saturating_add(1);
+            entry.next = 0;
+            entry.status.loading = true;
+        }
+    }
     pub fn refresh(&mut self, session: &str) {
+        if let Some(key) = self.wanted.get(session) { self.cache.invalidate(&key.directory); }
         if let Some(key) = self.wanted.get(session)
             && let Some(entry) = self.entries.get_mut(key)
         {
@@ -101,6 +118,8 @@ impl Checker {
         };
         entry.generation = entry.generation.saturating_add(1);
         entry.status.local_error = status.local_error;
+        entry.status.local_changes = status.local_changes;
+        entry.status.local_diff = status.local_diff.clone();
         match (&mut entry.status.pull_request, status.pull_request) {
             (Some(current), Some(updated))
                 if current.number == updated.number && current.head == updated.head =>
@@ -113,6 +132,7 @@ impl Checker {
                     current.new_comments = updated.new_comments;
                 }
             }
+            (None, None) => {}
             _ => {
                 entry.next = 0;
                 return;
@@ -177,11 +197,14 @@ impl Checker {
                     || entry.status.checked_at.saturating_add(REMOTE_TTL) <= super::now();
                 #[cfg(not(test))]
                 let mut saved: Vec<_> = self.entries.values().cloned().collect();
+                let github = self.github.clone();
+                let cache = self.cache.clone();
                 self.job = Some(Box::pin(async move {
                     let input = key.clone();
                     let previous = entry.status.clone();
                     let status = tokio::task::spawn_blocking(move || {
-                        crate::app::pull_requests::inspect(
+                        crate::app::pull_requests::inspect_background(
+                            github.as_ref(), &cache,
                             input,
                             Some(previous),
                             network,
@@ -301,6 +324,24 @@ fn save(path: &Path, entries: &[Entry]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn operation_updates_local_changes_without_a_pull_request() {
+        use crate::domain::pull_request::LocalDiff;
+        let mut checker = Checker::new().await;
+        let repository = Repository {directory:"/work".into(), branch:"feature".into()};
+        let mut status = Status::loading(repository.clone());
+        status.loading = false;
+        checker.entries.insert(repository.clone(), Entry {status:status.clone(), next:0, generation:1});
+        status.local_changes = Some(true);
+        status.local_diff = Some(LocalDiff {added:4, removed:1, ..Default::default()});
+        checker.apply_operation(status.clone());
+        let current = &checker.entries[&repository];
+        assert!(current.status.pull_request.is_none());
+        assert_eq!(current.status.local_changes, Some(true));
+        assert_eq!(current.status.local_diff, status.local_diff);
+        assert!(current.next > super::super::now());
+    }
+
     #[tokio::test]
     async fn fresh_discussion_metadata_updates_review_without_erasing_local_changes() {
         use crate::domain::pull_request::{LocalDiff, PullRequest, Review};

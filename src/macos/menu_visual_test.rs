@@ -80,7 +80,7 @@ fn rgb(bitmap: &NSBitmapImageRep, x: isize, y: isize) -> [f64; 3] {
     ]
 }
 fn export(bitmap: &NSBitmapImageRep, name: &str) {
-    if let Some(directory) = std::env::var_os("AAM_VISUAL_PREVIEW_DIR") {
+    if let Some(directory) = std::env::var_os("ENGI_AIRPLANE_VISUAL_PREVIEW_DIR") {
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         // SAFETY: Empty PNG properties dictionary has no typed values to validate.
@@ -190,7 +190,7 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
     let mut working = fixture("Return to metrics", Activity::Working);
     working.set_progress(Some("Running cargo test --offline --all-targets".into()));
     let mut sessions = vec![
-        fixture("AI Agent Monitor", Activity::Idle),
+        fixture("Engi AIR plane", Activity::Idle),
         request.clone(),
         questions.clone(),
         working.clone(),
@@ -508,7 +508,7 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             );
             assert!(detached.styleMask().contains(NSWindowStyleMask::Titled));
             assert!(detached.styleMask().contains(NSWindowStyleMask::Resizable));
-            assert_eq!(detached.title().to_string(), "Engi Airplane");
+            assert_eq!(detached.title().to_string(), "Engi AIR plane");
             assert!(
                 detached.isOpaque(),
                 "detached windows must restore an opaque background"
@@ -2557,7 +2557,7 @@ pub(crate) fn verify_swiftui(
             .isHidden(),
         "SwiftUI settings must remain in the same hosting tree"
     );
-    if let Some(path) = std::env::var_os("AAM_SWIFTUI_SCREENSHOT") {
+    if let Some(path) = std::env::var_os("ENGI_AIRPLANE_SWIFTUI_SCREENSHOT") {
         for tab in 0..4 {
             popup.ivars().swiftui.borrow().as_ref().unwrap().configure(&serde_json::json!({"settingsTab":tab,"webFixture":{"running":true,"urls":["https://monitor-preview.example/","http://192.0.2.10:8765/","http://127.0.0.1:8765/"],"pairingLinks":["https://monitor-preview.example/#pair=synthetic-demo","http://192.0.2.10:8765/#pair=synthetic-demo","http://127.0.0.1:8765/#pair=synthetic-demo"],"pairingExpiresIn":93,"devices":[],"tunnel":{"status":"ready","url":"https://monitor-preview.example"},"ngrok":{"status":"not_configured","tokenSaved":false},"tuna":{"status":"not_configured","tokenSaved":false}}}));
             let until = Instant::now() + Duration::from_millis(250);
@@ -2599,7 +2599,7 @@ pub(crate) fn verify_swiftui(
         popup.ivars().scroll.get().unwrap().isHidden(),
         "Settings return exposed legacy rows"
     );
-    if let Some(path) = std::env::var_os("AAM_SWIFTUI_SCREENSHOT") {
+    if let Some(path) = std::env::var_os("ENGI_AIRPLANE_SWIFTUI_SCREENSHOT") {
         // SwiftUI commits its layout transaction on the next run-loop turn after
         // the native resize/settings round-trip; capture the settled tree.
         let until = Instant::now() + Duration::from_millis(250);

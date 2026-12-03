@@ -52,5 +52,5 @@
    this.state=next;this.revision=message.revision;return result;
   }
  }
- window.AAMStream=Stream;
+ window.EngiStream=Stream;
 })();

@@ -44,7 +44,7 @@ not turn settings or messages into custom AppKit controls. SwiftUI itself uses
 macOS controls internally, as expected for native SwiftUI applications.
 
 The old AppKit frontend remains an explicit diagnostic fallback selected with
-`AAM_MACOS_FRONTEND=appkit`. Its renderer/control-tree tests are not proof of
+`ENGI_AIRPLANE_MACOS_FRONTEND=appkit`. Its renderer/control-tree tests are not proof of
 SwiftUI behavior. It is not constructed for settings or messages in the default
 frontend. Notification Answer actions focus the SwiftUI request instead of
 opening a legacy answer form. The fallback installation alert is only used if
@@ -211,7 +211,7 @@ builds do not invoke Swift. The C ABI is private to each bundled Rust/Swift pair
 human actor. It checks stable identities, draft retention, domain Markdown across
 the C ABI, an approval reaching the fixture adapter, horizontal window resize,
 settings round-trip without native panes, and disposable close. With
-`AAM_SWIFTUI_SCREENSHOT`, it captures the session view and all three settings tabs.
+`ENGI_AIRPLANE_SWIFTUI_SCREENSHOT`, it captures the session view and all three settings tabs.
 Fixture settings are synthetic and Web polling is disabled. No live agents,
 Telegram, notifications, Keychain changes or web server startup are used.
 

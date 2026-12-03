@@ -1,37 +1,41 @@
-# AI Agent Monitor
+# Engi AIR plane
 
 <div align="center">
-  <img src="assets/AppIcon-robots.png" width="128" alt="AI Agent Monitor">
+  <img src="assets/EngiRobot.png" width="128" alt="Engi AIR plane">
 
-  **A desktop tray app for monitoring coding agents on macOS and Ubuntu.**
+  **Agentic Engineering Environment**
 
-  [Download for macOS (Apple Silicon)](https://github.com/melsomino/ai-agent-monitor/releases/latest/download/AI-Agent-Monitor-apple-silicon.dmg) · [Install on Ubuntu](#build-from-source-ubuntu) · [Releases](https://github.com/melsomino/ai-agent-monitor/releases)
+  Engineering AI Robot Plane · **Just attach.**
+
+  [Download for macOS (Apple Silicon)](https://github.com/melsomino/engi-airplane/releases/latest/download/Engi-AIR-plane-apple-silicon.dmg) · [Install on Ubuntu](#build-from-source-ubuntu) · [Releases](https://github.com/melsomino/engi-airplane/releases)
 
   macOS 13+ · Ubuntu GNOME (experimental) · Rust · Apache-2.0
 </div>
 
-AI Agent Monitor keeps track of your coding agent sessions across terminals, VS Code, and desktop apps.
+Engi AIR plane keeps track of your coding agent sessions across terminals, VS Code, and desktop apps.
 
 It shows which agents are working, which are waiting for input, and what they're asking you to approve. You can respond from the monitor, desktop notifications, or Telegram without switching back to the agent's window.
 
-The monitor connects to agents you already have running. It doesn't launch or manage them.
+Engi attaches to existing agent sessions and working contexts so you can keep using your terminal or editor. Some integrations require the setup described below. Choose **New → a folder** to open a fresh Codex conversation, then send its first message when ready. You can also resume saved Codex conversations. The Codex daemon owns execution across app restarts. Choosing a folder does not start a model turn or change another conversation.
 
 ## Demo
+
+The demo and screenshots were recorded before the rebrand; names and layout may differ from the current interface.
 
 https://github.com/user-attachments/assets/f491aea5-8d64-4dc3-ad42-f22e84ae4da0
 
 ### Multiple Codex sessions
 
-![AI Agent Monitor showing four working Codex sessions over VS Code](docs/images/sessions.png)
+![Engi AIR plane showing four working Codex sessions over VS Code](docs/images/sessions.png)
 
 ## Platforms
 
-Codex is fully supported. Claude Code and Cline support is experimental.
+Codex is the primary integration. Claude Code and Cline support is experimental.
 
 | | macOS | Ubuntu GNOME |
 |---|---|---|
 | System integration | Menu bar | GNOME top panel extension |
-| Monitor interface | SwiftUI with native macOS integration | Native GTK 3 |
+| Monitor interface | Shared web interface with native macOS integration | Native GTK 3 |
 | Codex connection | Local; newer VS Code needs setup | Local; newer VS Code needs setup |
 | Notifications | Action buttons and text replies for supported requests | Action buttons; open the monitor for custom or multi-question replies |
 | Credential storage | macOS Keychain | Secret Service keyring |
@@ -42,6 +46,7 @@ The GNOME Shell extension provides the panel icon, global shortcut, and Wayland 
 
 ## Features
 
+- **New work.** On macOS and in browser access, choose **New → a folder** to create a fresh Codex conversation. Send its first message to start work.
 - **Session monitoring.** See working, waiting, and idle sessions in one place. Sessions are grouped by their host application.
 - **Approvals and questions.** Review commands, permission scopes, and questions. Respond using the actions provided by the agent.
 - **Desktop notifications.** Receive requests and use supported response actions. Available controls depend on the platform and request type.
@@ -89,15 +94,15 @@ Requests appear in the monitor, but must currently be approved in Cline itself.
 
 ### macOS
 
-1. Download the [latest DMG](https://github.com/melsomino/ai-agent-monitor/releases/latest).
-2. Open it and drag AI Agent Monitor into Applications.
+1. Download the [latest DMG](https://github.com/melsomino/engi-airplane/releases/latest).
+2. Open it and drag Engi AIR plane into Applications.
 3. Launch the app.
 
 The monitor appears as a robot icon in the menu bar.
 
 On first launch, it detects supported agents and sets up the required integrations. Newer Codex VS Code extensions require the [shared app-server bridge](docs/codex-vscode-connection.md). Claude Code may need to be restarted, and Cline requires hooks to be enabled.
 
-You can check or repeat setup under **Settings → Agents**.
+You can check or repeat setup under **Settings → Integrations**.
 
 Release preparation includes Developer ID signing and Apple notarization. Check the selected release notes for the signing and notarization status of that download.
 
@@ -107,21 +112,19 @@ Prebuilt releases require macOS 13 or later and Apple Silicon. Intel builds are 
 
 [Build and install from source](#build-from-source-ubuntu), including the companion GNOME Shell extension. There is no prebuilt Ubuntu package yet.
 
-For newer Codex VS Code extensions, configure the [shared app-server bridge](docs/codex-vscode-connection.md). For Claude Code or Cline, open **Settings → Agents → Check & set up** to install the required hooks.
+For newer Codex VS Code extensions, configure the [shared app-server bridge](docs/codex-vscode-connection.md). For Claude Code or Cline, open **Settings → Integrations → Check & set up** to install the required hooks.
 
-![AI Agent Monitor on Ubuntu GNOME showing Codex sessions over VS Code](docs/images/ubuntu.png)
+![Engi AIR plane on Ubuntu GNOME showing Codex sessions over VS Code](docs/images/ubuntu.png)
 
 ## Using the monitor
 
 Click the robot icon in the macOS menu bar or GNOME top panel to see your sessions.
 
-On macOS, the pin in the popup's upper-left corner detaches the monitor into a regular window with a Dock and Cmd+Tab entry. Pin it back from the native title bar. Popup width and detached window position and size are saved independently.
+On macOS, the pin in the header detaches the monitor into a regular window with a Dock and Cmd+Tab entry. Pin it back using the same control. Popup width and detached window position and size are saved independently.
 
 The counters use **green** for working sessions and **orange** for pending requests. Completed sessions return to idle without a separate completion badge or counter.
 
-Completion indicators clear when you interact with that session. See the [completion rules](docs/design/state-models.md#state-activity) for details.
-
-Select a session to see its latest messages, working directory, Git branch, and any pending requests. Earlier messages can be loaded from the session history. On macOS, the native history also shows available user messages and confirmed answers to questions sent through the monitor. Permission decisions stay outside the conversation history. Your messages appear on the right; Previous reveals older entries and Latest returns to the newest message.
+Select a session to open its conversation. On macOS and in the browser, older messages load as you scroll back. The session list shows the latest message; wide windows show the list and selected chat side by side, with PR details and Run tools in the right panel. Permission decisions stay outside the conversation history. Your messages appear on the right.
 
 When an agent requests permission or asks a question, the available responses appear in the session panel.
 
@@ -129,9 +132,15 @@ On macOS and in browser access, the arrow inside **Allow once** reveals the full
 
 Responses are checked against the current request before being sent. Requests already resolved in the agent's own interface are removed from the monitor.
 
-Click a session title to open its project or return to its application. On macOS, Terminal and iTerm can select the corresponding tab when it can be identified. Terminal-tab selection is not implemented on Ubuntu.
+Use the session commands to open its working folder in VS Code or return to its terminal. On macOS, Terminal and iTerm can select the corresponding tab when it can be identified. Terminal-tab selection is not implemented on Ubuntu.
 
 You can configure a global keyboard shortcut under **Settings → General**.
+
+GitHub PRs, reviews and CI checks use the GitHub API directly. Connect your account
+in **Settings → Integrations → GitHub** using a token or the explicit GitHub CLI
+import button. Background repository monitoring uses libgit2 and does not require
+installed `git` or `gh`; explicit Git operations still require `git`. See
+[repository monitoring and credentials](docs/repository-inventory.md#native-repository-reads-and-github-access).
 
 ### macOS notification actions
 
@@ -183,11 +192,11 @@ Send `/web_access` to the bot to receive temporary browser connection links when
 
 You can change bots without interrupting the current connection. The old bot remains active until the replacement is successfully connected.
 
-**Your computer must be awake and AI Agent Monitor must be running** for Telegram integration to work.
+**Your computer must be awake and Engi AIR plane must be running** for Telegram integration to work.
 
 ## Privacy and permissions
 
-AI Agent Monitor runs locally. It does not require an account or a hosted service.
+Engi AIR plane runs locally. It does not require an account or a hosted service.
 
 - **Agent sessions:** Session information, message history, and Git metadata are read locally.
 - **Agent responses:** Approvals and messages are sent to existing agent sessions only after you submit them.
@@ -239,8 +248,8 @@ sudo apt-get update
 sudo apt-get install git build-essential pkg-config libgtk-3-dev libsqlite3-dev \
   libsecret-tools lsof curl xdg-utils zip
 
-git clone https://github.com/melsomino/ai-agent-monitor.git
-cd ai-agent-monitor
+git clone https://github.com/melsomino/engi-airplane.git
+cd engi-airplane
 cargo build --release --locked
 ```
 
@@ -250,10 +259,10 @@ Install the executable, desktop launcher, and GNOME top-panel extension:
 ./scripts/install-ubuntu.sh
 ```
 
-Log out and back in if GNOME has not loaded the extension, then launch **AI Agent Monitor** from the application menu or run:
+Log out and back in if GNOME has not loaded the extension, then launch **Engi AIR plane** from the application menu or run:
 
 ```sh
-"$HOME/.local/bin/AIAgentMonitor"
+"$HOME/.local/bin/engi-airplane"
 ```
 
 For development, run `cargo run --locked` from the project directory. See [Ubuntu setup and limitations](docs/ubuntu.md) for desktop integration details and verification commands.
@@ -263,26 +272,26 @@ For development, run `cargo run --locked` from the project directory. See [Ubunt
 Requires Rust with support for the 2024 edition and Xcode Command Line Tools with Swift 6.
 
 ```sh
-git clone https://github.com/melsomino/ai-agent-monitor.git
-cd ai-agent-monitor
+git clone https://github.com/melsomino/engi-airplane.git
+cd engi-airplane
 
 cargo run --release --locked -- bundle
 ```
 
-Local builds use ad-hoc signing by default. To sign with a Developer ID certificate from your Keychain, set `AI_AGENT_MONITOR_SIGN_IDENTITY` to that identity.
+Local builds use ad-hoc signing by default. To sign with a Developer ID certificate from your Keychain, set `ENGI_AIRPLANE_SIGN_IDENTITY` to that identity.
 
 The app bundle is created at:
 
 ```text
-build/AI Agent Monitor.app
+build/Engi AIR plane.app
 ```
 
 For local installation:
 
 ```sh
 mkdir -p "$HOME/Applications"
-ditto "build/AI Agent Monitor.app" \
-  "$HOME/Applications/AI Agent Monitor.app"
+ditto "build/Engi AIR plane.app" \
+  "$HOME/Applications/Engi AIR plane.app"
 ```
 
 This produces an ad-hoc signed build for local development. Public releases use Developer ID signing and Apple notarization.
@@ -299,7 +308,7 @@ On macOS, rebuild, sign and restart the checkout's monitor with:
 The script preserves web access, its listening address and the active frontend
 source. It stops managed tunnels before terminating only the monitor process;
 Codex and its App Servers keep running. The current signing identity is reused
-when its certificate is available; `AI_AGENT_MONITOR_SIGN_IDENTITY` overrides it.
+when its certificate is available; `ENGI_AIRPLANE_SIGN_IDENTITY` overrides it.
 No DMG, notarization or publication is performed. `--no-build` restarts the existing
 bundle, `--bundled-web` restores embedded assets, and `--dry-run` only inspects the
 current state. Release builds use the local dependency cache (`--offline --locked`)
@@ -325,6 +334,6 @@ The [interactive HTML prototype](design/previews/monitor-ui.html) uses the HTML/
 
 ## License
 
-AI Agent Monitor is free to use and distributed under the [Apache License 2.0](LICENSE).
+Engi AIR plane is free to use and distributed under the [Apache License 2.0](LICENSE).
 
 Agent services and Telegram are separate from the monitor.

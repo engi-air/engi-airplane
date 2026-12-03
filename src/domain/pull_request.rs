@@ -98,6 +98,10 @@ pub struct Status {
     pub loading: bool,
     pub error: Option<String>,
     pub local_error: Option<String>,
+    #[serde(default)]
+    pub local_changes: Option<bool>,
+    #[serde(default)]
+    pub local_diff: Option<LocalDiff>,
 }
 impl Status {
     pub fn loading(repository: Repository) -> Self {
@@ -108,6 +112,8 @@ impl Status {
             loading: true,
             error: None,
             local_error: None,
+            local_changes: None,
+            local_diff: None,
         }
     }
 }

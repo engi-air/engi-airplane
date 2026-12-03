@@ -22,7 +22,7 @@ for (const sent of [true, false]) {
     const root = {dataset: {}, addEventListener() {}, querySelector: () => ({focus() {}, append() {}})};
     const context = {
       window: {
-        AAMMonitor: {mount: () => monitor},
+        EngiMonitor: {mount: () => monitor},
         webkit: {messageHandlers: {monitor: {postMessage() {}}}},
       },
       document: {getElementById: () => root, addEventListener() {}},
@@ -30,11 +30,11 @@ for (const sent of [true, false]) {
       setTimeout, clearTimeout, queueMicrotask,
     };
     vm.runInNewContext(fs.readFileSync('src/web/native.js', 'utf8'), context);
-    context.window.AAMNative.restore({
+    context.window.EngiNative.restore({
       expanded: [], imageDrafts: [['chat', [image]]],
       pendingMessages: [['pending', {session: 'chat', text: '', images: [image]}]],
     });
-    context.window.AAMNative.update({
+    context.window.EngiNative.update({
       sessions: [], messageDeliveries: {pending: {phase: sent ? 'sent' : 'failed'}},
     });
     assert.deepEqual(images, sent ? [] : [image]);

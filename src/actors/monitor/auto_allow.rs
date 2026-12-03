@@ -1,6 +1,8 @@
 //! Session-scoped, exact question matching. Commands never participate in a rule.
 use super::*;
-use crate::domain::session_activity::{MessageRole, SessionActivity, SessionMessage};
+use crate::domain::session_activity::{MessageRole, SessionMessage};
+#[cfg(test)]
+use crate::domain::session_activity::SessionActivity;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -30,7 +32,8 @@ pub(super) struct Store {
     pub error: Option<String>,
 }
 
-// Legacy records remain readable for historical messages; automatic approval is disabled.
+// Legacy records prevent replaying confirmed decisions; they are not chat messages.
+// Automatic approval is disabled.
 pub const ENABLED: bool = false;
 
 pub fn canonical(text: &str) -> String {
@@ -290,23 +293,6 @@ impl Store {
                 session.activity = Activity::Working;
             }
         }
-        for fact in self
-            .saved
-            .facts
-            .iter()
-            .filter(|f| f.session == session.key())
-            .rev()
-            .take(30)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-        {
-            session.upsert_activity(SessionActivity::Message(automatic_message(
-                fact.id.clone(),
-                fact.question.clone(),
-                fact.time,
-            )));
-        }
     }
 }
 fn automatic_message(id: String, question: String, time: i64) -> SessionMessage {
@@ -409,7 +395,7 @@ mod tests {
             session
                 .activities
                 .iter()
-                .any(|a| matches!(a,SessionActivity::Message(m) if m.id==msg.id))
+                .all(|a| !matches!(a,SessionActivity::Message(m) if m.id==msg.id))
         );
         store
             .remove(&s.key(), &canonical(&s.approval().unwrap().body))

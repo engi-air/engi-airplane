@@ -104,11 +104,12 @@ fn details(
     ))
 }
 pub(crate) fn collect(
+    github: Option<&super::github_auth::GitHub>,
     repo: &str,
     previous: &Inventory,
     now: u64,
 ) -> Result<(Vec<PullRequest>, BTreeMap<String, u64>, Option<String>)> {
-    let api = Api::new(Instant::now() + Duration::from_secs(25));
+    let api = Api::new(github, Instant::now() + Duration::from_secs(25));
     let branches: BTreeSet<_> = previous
         .worktrees
         .iter()
@@ -141,7 +142,7 @@ pub(crate) fn collect(
             .map(|d| d.checked_at)
             .unwrap_or(0)
     });
-    let mut api = Api::new(Instant::now() + Duration::from_secs(25));
+    let mut api = Api::new(github, Instant::now() + Duration::from_secs(25));
     let mut count = 0;
     for number in order {
         let pr = rows.get_mut(&number).unwrap();

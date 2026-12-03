@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-@_cdecl("aam_swiftui_create")
+@_cdecl("engi_swiftui_create")
 @MainActor public func create(
     _ context: UnsafeMutableRawPointer?, _ emit: @escaping EmitCommand,
     _ message: @escaping ParseMarkdown,
@@ -24,7 +24,7 @@ import SwiftUI
     ).toOpaque()
 }
 
-@_cdecl("aam_swiftui_update")
+@_cdecl("engi_swiftui_update")
 @MainActor public func update(
     _ pointer: UnsafeMutableRawPointer?, _ bytes: UnsafePointer<UInt8>?, _ count: Int
 ) {
@@ -49,7 +49,7 @@ import SwiftUI
 
 // Synchronous local layout query, not a monitor command. The native menu needs
 // its final dimensions before AppKit starts displaying/tracking the window.
-@_cdecl("aam_swiftui_measure")
+@_cdecl("engi_swiftui_measure")
 @MainActor public func measure(_ pointer: UnsafeMutableRawPointer?, _ width: Double) -> Double {
     guard let pointer, width.isFinite, width >= 460 else { return 0 }
     let host = Unmanaged<SwiftUIHost>.fromOpaque(pointer).takeUnretainedValue()
@@ -66,7 +66,7 @@ import SwiftUI
     return sizing.sizeThatFits(in: proposal).height.rounded(.up)
 }
 
-@_cdecl("aam_swiftui_destroy")
+@_cdecl("engi_swiftui_destroy")
 @MainActor public func destroy(_ pointer: UnsafeMutableRawPointer?) {
     precondition(Thread.isMainThread)
     guard let pointer else { return }
@@ -81,7 +81,7 @@ import SwiftUI
     host.view.removeFromSuperview()
 }
 
-@_cdecl("aam_swiftui_view")
+@_cdecl("engi_swiftui_view")
 @MainActor public func hostingView(_ pointer: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?
 {
     guard let pointer else { return nil }
@@ -91,7 +91,7 @@ import SwiftUI
     .toOpaque()
 }
 
-@_cdecl("aam_swiftui_configure")
+@_cdecl("engi_swiftui_configure")
 @MainActor public func configure(
     _ pointer: UnsafeMutableRawPointer?, _ bytes: UnsafePointer<UInt8>?, _ count: Int
 ) {
@@ -130,7 +130,7 @@ import SwiftUI
     }
 }
 
-@_cdecl("aam_swiftui_save")
+@_cdecl("engi_swiftui_save")
 @MainActor public func save(
     _ pointer: UnsafeMutableRawPointer?, _ bytes: UnsafeMutablePointer<UInt8>?, _ capacity: Int
 ) -> Int {
@@ -142,7 +142,7 @@ import SwiftUI
     return data.count
 }
 
-@_cdecl("aam_swiftui_key")
+@_cdecl("engi_swiftui_key")
 @MainActor public func key(
     _ pointer: UnsafeMutableRawPointer?, _ code: UInt16, _ flags: UInt64,
     _ bytes: UnsafePointer<UInt8>?, _ count: Int

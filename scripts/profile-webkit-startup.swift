@@ -29,10 +29,10 @@ func symbol<T>(_ name: String, _ type: T.Type) -> T {
     guard let address = dlsym(library, name) else { fatalError("Missing symbol: \(name)") }
     return unsafeBitCast(address, to: T.self)
 }
-let create = symbol("aam_webkit_create", Create.self)
-let content = symbol("aam_webkit_content", View.self)
-let measure = symbol("aam_webkit_measure", Measure.self)
-let destroy = symbol("aam_webkit_destroy", Destroy.self)
+let create = symbol("engi_webkit_create", Create.self)
+let content = symbol("engi_webkit_content", View.self)
+let measure = symbol("engi_webkit_measure", Measure.self)
+let destroy = symbol("engi_webkit_destroy", Destroy.self)
 let directory = Array(CommandLine.arguments[2].utf8)
 let source = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))) as! [String: Any]
 
@@ -42,7 +42,7 @@ let instrumentation = """
 (() => {
   const timing = window.__startupTiming = {snapshots: [], tasks: []};
   let monitor;
-  Object.defineProperty(window, 'AAMMonitor', {
+  Object.defineProperty(window, 'EngiMonitor', {
     configurable: true,
     get() { return monitor; },
     set(value) {
@@ -156,7 +156,7 @@ for kind in cases {
             .filter(image => image.getAttribute('src').startsWith('/api/application/'))
             .map(image => ({width: image.naturalWidth, height: image.naturalHeight})),
           elements: document.querySelectorAll('*').length,
-          cards: document.querySelectorAll('.aam-session').length,
+          cards: document.querySelectorAll('.engi-session').length,
         }))()
         """) { value, error in
             browserTiming = value as? [String: Any]
@@ -188,4 +188,4 @@ for kind in cases {
 }
 print("dlopen_ms=\(libraryMilliseconds)")
 let output = try JSONSerialization.data(withJSONObject: reports, options: [.prettyPrinted, .sortedKeys])
-try output.write(to: URL(fileURLWithPath: "/tmp/aam-startup-profile.json"))
+try output.write(to: URL(fileURLWithPath: "/tmp/engi-startup-profile.json"))

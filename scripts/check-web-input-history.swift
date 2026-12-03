@@ -9,7 +9,7 @@ func webView(_ web:WKWebView,didFinish navigation:WKNavigation!){
 web.callAsyncJavaScript("""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
  const texts=['**Older**\\nsecond line','Prompt one','Prompt two'];
  const make=(id,text)=>({id,title:id,app:'Test',status:'idle',authoritative:true,directory:'/demo',history:{messages:[],exhausted:true},activities:[
    {id:id+'-user',type:'message',role:'user',text,html:'<p>'+text+'</p>',startedAt:'2026-12-01T10:00:00Z'},
@@ -24,7 +24,7 @@ web.callAsyncJavaScript("""
  Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});
  const observations=[];
  let reads=0,failNext=false;
- window.aam=window.AAMMonitor.mount(root,event=>{
+ window.engi=window.EngiMonitor.mount(root,event=>{
    if(event.type==='observe_chats'){observations.push(event.sessions);return true;}
    if(event.type!=='sent_messages')return true;
    reads++;
@@ -35,9 +35,9 @@ web.callAsyncJavaScript("""
      else resolve({items:[texts[0]],cursor:'end',exhausted:true});
    },40));
  },{preview:true,observeChats:true});
- window.aam.setSnapshot(data);root.querySelector('[data-session="chat"] [data-command="session"]').click();await pause(80);
+ window.engi.setSnapshot(data);root.querySelector('[data-session="chat"] [data-command="session"]').click();await pause(80);
  assert(observations.at(-1)?.includes('chat'),'Selected chat is not observed');
- let input=root.querySelector('[data-session="chat"] .aam-compose-input');input.focus();
+ let input=root.querySelector('[data-session="chat"] .engi-compose-input');input.focus();
  const press=(key,extra={})=>{const event=new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra});input.dispatchEvent(event);return event;};
  assert(press('ArrowUp').defaultPrevented,'Up was not handled');await pause(80);assert(input.value===texts[2],'Up did not recall latest sent prompt');
  press('ArrowUp');assert(input.value===texts[1],'Up did not recall preceding prompt');
@@ -58,15 +58,15 @@ web.callAsyncJavaScript("""
  press('ArrowUp');input.value='Typing while loading';input.dispatchEvent(new Event('input',{bubbles:true}));await pause(80);
  assert(input.value==='Typing while loading','Late history response overwrote editing');
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));failNext=true;press('ArrowUp');await pause(80);
- assert(root.querySelector('[data-session="chat"] .aam-attachment-error').textContent.includes('Offline'),'History error is not shown beside editor');
+ assert(root.querySelector('[data-session="chat"] .engi-attachment-error').textContent.includes('Offline'),'History error is not shown beside editor');
  press('ArrowUp');await pause(80);assert(input.value===texts[2],'History read cannot be retried');
- root.querySelector('[data-session="chat"] .aam-chat-back').click();
+ root.querySelector('[data-session="chat"] .engi-chat-back').click();
  root.querySelector('[data-session="other"] [data-command="session"]').click();await pause(50);
- input=root.querySelector('[data-session="other"] .aam-compose-input');input.focus();press('ArrowUp');await pause(80);
+ input=root.querySelector('[data-session="other"] .engi-compose-input');input.focus();press('ArrowUp');await pause(80);
  assert(input.value==='Other session','Composer history crossed session boundaries');
- window.aam.visibility(false);await pause(20);assert(observations.at(-1)?.length===0,'Hidden monitor kept observing chats');
- window.aam.visibility(true);await pause(20);assert(observations.at(-1)?.includes('other'),'Visible monitor did not restore chat observation');
- window.aam.destroy();await pause(20);assert(observations.at(-1)?.length===0,'Destroyed monitor kept observing chats');
+ window.engi.visibility(false);await pause(20);assert(observations.at(-1)?.length===0,'Hidden monitor kept observing chats');
+ window.engi.visibility(true);await pause(20);assert(observations.at(-1)?.includes('other'),'Visible monitor did not restore chat observation');
+ window.engi.destroy();await pause(20);assert(observations.at(-1)?.length===0,'Destroyed monitor kept observing chats');
  return 'PASS: chat observers, input history up/down, raw Markdown, editing lock, modifiers, IME and per-session isolation';
  """,arguments:[:],in:nil,in:.page){result in
  switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}

@@ -6,8 +6,8 @@
  const viewport=window.visualViewport;
  function fitVisualViewport(){
   const style=document.documentElement.style;
-  style.setProperty('--aam-viewport-height',`${viewport?.height??window.innerHeight}px`);
-  style.setProperty('--aam-viewport-top',`${viewport?.offsetTop??0}px`);
+  style.setProperty('--engi-viewport-height',`${viewport?.height??window.innerHeight}px`);
+  style.setProperty('--engi-viewport-top',`${viewport?.offsetTop??0}px`);
  }
  viewport?.addEventListener('resize',fitVisualViewport);
  viewport?.addEventListener('scroll',fitVisualViewport);
@@ -44,37 +44,37 @@
  }
  function installDiagnostics(){
   if(!diagnosticMode)return;
-  const panel=document.createElement('section');panel.id='aam-diagnostics';panel.setAttribute('aria-label','Web diagnostics');
+  const panel=document.createElement('section');panel.id='engi-diagnostics';panel.setAttribute('aria-label','Web diagnostics');
   const label=document.createElement('label');label.textContent='Diagnostics ';
-  const select=document.createElement('select');select.id='aam-diagnostics-mode';
+  const select=document.createElement('select');select.id='engi-diagnostics-mode';
   for(const [value,name] of [['live','Live'],['freeze','Freeze'],['repeat','Repeat 4/s']]){
    const option=document.createElement('option');option.value=value;option.textContent=name;select.append(option);
   }
   select.value=mode;select.onchange=()=>changeMode(select.value);label.append(select);
-  const reset=document.createElement('button');reset.type='button';reset.id='aam-diagnostics-reset';reset.textContent='Reset counters';reset.onclick=()=>{
+  const reset=document.createElement('button');reset.type='button';reset.id='engi-diagnostics-reset';reset.textContent='Reset counters';reset.onclick=()=>{
    for(const key of Object.keys(metrics))metrics[key]=0;
    // The current connection is the baseline, not a reconnect after reset.
    if(socket)metrics.connections=1;
    lastDiagnosticError='';drawMetrics();
   };
-  const stats=document.createElement('p');stats.id='aam-diagnostics-stats';
+  const stats=document.createElement('p');stats.id='engi-diagnostics-stats';
   const note=document.createElement('p');note.textContent='Applying live state.';
-  const error=document.createElement('p');error.id='aam-diagnostics-error';error.hidden=true;
-  panel.append(label,reset,stats,note,error);document.body.prepend(panel);document.body.classList.add('aam-diagnostics-enabled');
+  const error=document.createElement('p');error.id='engi-diagnostics-error';error.hidden=true;
+  panel.append(label,reset,stats,note,error);document.body.prepend(panel);document.body.classList.add('engi-diagnostics-enabled');
   diagnostics={stats,note,error};
   window.addEventListener('error',event=>diagnosticError(event.error||event.message,true));
   window.addEventListener('unhandledrejection',event=>diagnosticError(event.reason,true));
-  const size=()=>document.documentElement.style.setProperty('--aam-diagnostics-height',`${panel.offsetHeight}px`);
+  const size=()=>document.documentElement.style.setProperty('--engi-diagnostics-height',`${panel.offsetHeight}px`);
   new ResizeObserver(size).observe(panel);size();drawMetrics();
  }
 
- const notice=document.createElement('p');notice.id='aam-remote-notice';notice.role='status';notice.hidden=true;document.body.append(notice);
- const gate=document.createElement('section');gate.id='aam-remote-gate';gate.hidden=true;
- const title=document.createElement('h1');title.textContent='Connect to Engi Airplane';
+ const notice=document.createElement('p');notice.id='engi-remote-notice';notice.role='status';notice.hidden=true;document.body.append(notice);
+ const gate=document.createElement('section');gate.id='engi-remote-gate';gate.hidden=true;
+ const title=document.createElement('h1');title.textContent='Connect to Engi AIR plane';
  const detail=document.createElement('p'),again=document.createElement('button');again.textContent='Try again';again.onclick=()=>{failedAttempts=0;start();};gate.append(title,detail,again);document.body.append(gate);
- const reconnectDialog=document.createElement('dialog');reconnectDialog.id='aam-reconnect-dialog';reconnectDialog.setAttribute('aria-labelledby','aam-reconnect-title');reconnectDialog.setAttribute('aria-describedby','aam-reconnect-detail');
- const reconnectTitle=document.createElement('h2');reconnectTitle.id='aam-reconnect-title';reconnectTitle.textContent='Could not connect';
- const reconnectDetail=document.createElement('p');reconnectDetail.id='aam-reconnect-detail';reconnectDetail.textContent='Three connection attempts failed. Continue reconnecting or reload the page?';
+ const reconnectDialog=document.createElement('dialog');reconnectDialog.id='engi-reconnect-dialog';reconnectDialog.setAttribute('aria-labelledby','engi-reconnect-title');reconnectDialog.setAttribute('aria-describedby','engi-reconnect-detail');
+ const reconnectTitle=document.createElement('h2');reconnectTitle.id='engi-reconnect-title';reconnectTitle.textContent='Could not connect';
+ const reconnectDetail=document.createElement('p');reconnectDetail.id='engi-reconnect-detail';reconnectDetail.textContent='Three connection attempts failed. Continue reconnecting or reload the page?';
  const reconnectActions=document.createElement('div'),keepTrying=document.createElement('button'),reloadPage=document.createElement('button');
  keepTrying.type=reloadPage.type='button';keepTrying.textContent='Continue reconnecting';reloadPage.textContent='Reload page';
  keepTrying.onclick=()=>{retryPaused=false;failedAttempts=0;reconnectDialog.close();start();};
@@ -98,7 +98,7 @@
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',signal,headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
   const data=await response.json();if(response.status===401)locked(data.error);if(!response.ok)throw Error(data.error||'Request failed.');return data;
  }
- function paint(value){window.aam.setSnapshot(value);metrics.renders++;drawMetrics();}
+ function paint(value){window.engi.setSnapshot(value);metrics.renders++;drawMetrics();}
  function present(value){
   const readonly=mode!=='live';
   paint({...value,theme:theme(),usageResetsEnabled:!readonly,sessions:value.sessions.map(s=>({...s,
@@ -134,7 +134,7 @@
  function connect(){
   const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/api/events`);socket=ws;metrics.connections++;connectionState='connecting';drawMetrics();
   ws.onopen=()=>{if(socket===ws){connectionState='connected';drawMetrics();}};
-  const stream=new window.AAMStream();let resync=false,resyncTimer,wasSynchronized=false;
+  const stream=new window.EngiStream();let resync=false,resyncTimer,wasSynchronized=false;
   const connectingTimer=setTimeout(()=>{if(socket===ws&&!wasSynchronized)ws.close();},15000);
   ws.onmessage=event=>{
    if(socket!==ws)return;
@@ -143,7 +143,7 @@
     const message=JSON.parse(event.data);
     if(message.type==='reload'&&message.protocol===1){stopped=true;clearTimeout(retry);location.reload();return;}
     const assetVersion=message.type==='assets'?message.version:message.assetsVersion;
-    const loadedVersion=document.querySelector('meta[name="aam-assets-version"]')?.content;
+    const loadedVersion=document.querySelector('meta[name="engi-assets-version"]')?.content;
     if(typeof assetVersion==='string'&&loadedVersion&&assetVersion!==loadedVersion){
      stopped=true;clearTimeout(retry);location.reload();return;
     }
@@ -155,7 +155,7 @@
      return;
     }
     if(resync&&message.type!=='snapshot')return;
-    const value=stream.receive(message);metrics.packets++;rendering=true;render(value);if(!wasSynchronized)window.aam.refreshChatObservers?.();synchronized=true;wasSynchronized=true;failedAttempts=0;clearTimeout(connectingTimer);connectionState='synchronized';resync=false;clearTimeout(resyncTimer);info('');drawMetrics();
+    const value=stream.receive(message);metrics.packets++;rendering=true;render(value);if(!wasSynchronized)window.engi.refreshChatObservers?.();synchronized=true;wasSynchronized=true;failedAttempts=0;clearTimeout(connectingTimer);connectionState='synchronized';resync=false;clearTimeout(resyncTimer);info('');drawMetrics();
    }catch(error){
     diagnosticError(error,rendering);offline();connectionState='resynchronizing';drawMetrics();info('Resynchronizing…');
     if(resync){ws.close();return;}
@@ -212,8 +212,8 @@
    }
    if(event.type==='message'){
     if(pending.has(event.session))return;pending.set(event.session,event.text);if(snapshot)render(snapshot);
-    try{await api('/api/command',{...event,id:operationId()});window.aam.messageResult(event.session,event.text,true,event.images);}
-    catch(error){window.aam.messageResult(event.session,event.text,false,event.images);throw error;}
+    try{await api('/api/command',{...event,id:operationId()});window.engi.messageResult(event.session,event.text,true,event.images);}
+    catch(error){window.engi.messageResult(event.session,event.text,false,event.images);throw error;}
     finally{pending.delete(event.session);if(snapshot)render(snapshot);}return;
    }
    if(event.type==='reset-credits'){
@@ -232,7 +232,7 @@
    if(['pull_request_details','refresh_pull_request','remove_auto_allow','latest','seen','open','activate-application','interrupt'].includes(event.type))await api('/api/command',event);
   }catch(error){if(['sent_messages','scripts','script'].includes(event.type))throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
  }
- window.aam=window.AAMMonitor.mount(document.getElementById('aam-ui-preview'),send,{live:true,observeChats:true});
+ window.engi=window.EngiMonitor.mount(document.getElementById('engi-ui-preview'),send,{live:true,observeChats:true});
  const quit=document.querySelector('[data-command="quit"]');quit.setAttribute('aria-label','Disconnect this browser');quit.title='Disconnect this browser';
  installDiagnostics();
  matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{const value=mode==='live'?snapshot:frozen;if(value)present(value);});

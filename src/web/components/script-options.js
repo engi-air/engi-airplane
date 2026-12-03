@@ -1,7 +1,7 @@
 /* Plain launch form state, argv construction and its component renderer. */
 (() => {
   'use strict';
-  const views = window.AAMViews;
+  const views = window.EngiViews;
   function splitArguments(text) {
     const result = [];
     let value = '', quote = null, escaped = false, started = false;
@@ -63,7 +63,7 @@
     function updateOption(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
-        root.className = 'aam-script-option';
+        root.className = 'engi-script-option';
         root.innerHTML = '<label><input type="checkbox" data-enabled><span data-name></span></label>' +
           '<div data-value-slot></div><small data-help></small>';
         root.querySelector('[data-enabled]').addEventListener('change', event => environment.edit(root.closest('[data-script-path]').dataset.scriptPath,
@@ -106,8 +106,8 @@
     return function update(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
-        root.className = 'aam-script-options';
-        root.innerHTML = '<label class="aam-script-command">Command<select data-command-choice aria-label="Script command"></select></label>' +
+        root.className = 'engi-script-options';
+        root.innerHTML = '<label class="engi-script-command">Command<select data-command-choice aria-label="Script command"></select></label>' +
           '<div data-option-list></div><label>Extra arguments<input data-extra aria-label="Extra arguments" placeholder="Optional arguments"></label>' +
           '<pre data-preview></pre><p data-error role="status"></p>';
         root.addEventListener('submit', event => {event.preventDefault();environment.confirm(root.closest('[data-script-path]').dataset.scriptPath);});
@@ -121,7 +121,7 @@
         root.querySelector('[data-command-choice]').addEventListener('change', event => environment.edit(root.closest('[data-script-path]').dataset.scriptPath, {command:event.target.value}));
         root.querySelector('[data-extra]').addEventListener('input', event => environment.edit(root.closest('[data-script-path]').dataset.scriptPath, {extra:event.target.value}));
       }
-      root.querySelector('.aam-script-command').hidden = !model.commands.length;
+      root.querySelector('.engi-script-command').hidden = !model.commands.length;
       const command = root.querySelector('[data-command-choice]');
       if (!equal(model.commands, previous?.commands)) {
         command.replaceChildren();

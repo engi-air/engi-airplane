@@ -13,12 +13,29 @@ updaters in `components/`:
 
 - `model.js` projects a live session into display data, including expansion,
   selection, history, command disclosure and the composer draft.
-- `session.js` owns the persistent session shell and delegates to messages,
-  composer, approval, pull request, overview and repository components.
+- `session.js` renders expanded list cards; `chat.js` renders the selected chat.
+  They share `session-header.js` (identity, metadata and commands) and
+  `session-content.js` (messages, history, requests and composer). Changing modes
+  preserves the same DOM nodes, drafts and browser selection.
+- `session-summary.js` renders the split session index, with metadata, unread
+  indicators and inline requests, without constructing conversation content.
+- `right-panel.js` owns tab selection and persistent view containers.
+  `pull-request-view.js` owns PR details, reviews and comment navigation;
+  `run.js` owns launcher groups, parameters and embedded terminals. Each view
+  owns its toolbar and refresh callback. Tab switches hide the inactive view
+  without remounting its content.
+- `pull-request.js` renders the shared compact PR indicators and metadata.
 - `repository.js` projects inactive worktrees and saved sessions into the same
   session component, with repository controls and no live-agent commands.
+- `overview.js` owns the shared header metrics component: session counts and
+  quota share one render model, spacing and right edge in list and chat layouts.
 - `usage.js` owns quota windows, reset disclosure and keyed reset rows.
 - `core.js` provides data comparison, fixed child anchors and keyed list updates.
+
+Working-copy indicators use the monitor's independently checked local state, so
+uncommitted additions/deletions remain visible even without a GitHub pull request.
+They include staged, unstaged and untracked files, and exclude committed changes.
+A clean working copy removes the indicator without inventing a PR or PR number.
 
 Every component has `update(root, model, previous = null)`: a null previous model
 creates its initial HTML; later calls compare values and change only the affected
@@ -30,7 +47,7 @@ Rich message HTML is sanitized and applied only to its content leaf when that
 value changes. Purely visual hover stays in CSS; browser-owned text selection and
 IME composition are preserved rather than replayed on every snapshot.
 
-`AAMMonitor.mount(root, send, options)` returns `setSnapshot`, `visibility`,
+`EngiMonitor.mount(root, send, options)` returns `setSnapshot`, `visibility`,
 `reveal`, `expanded`, `messageResult`, presentation restoration and `destroy`.
 Remote adapters retain message drafts until delivery is confirmed. Incoming
 message HTML uses a small allowlist; images are restricted to authenticated
@@ -54,6 +71,17 @@ remain a fallback when no other directional candidates exist. Nonempty editors
 retain their caret keys; empty editors outside the selected chat join spatial navigation. Run
 `swift scripts/check-web-spatial-focus.swift` for all four directions, row/column
 selection, fallback, boundaries, disabled controls and editor-key coverage.
+
+In compact layouts, touch navigation pages horizontally through the session
+list, selected chat and right panel. Swiping left on a session card opens its
+chat; the chat pages right to the list or left to its tools, and tools page
+right back to the chat. The screen tracks the finger and settles on release. An inert, isolated render
+shows the adjacent screen during the drag without selecting a session or issuing
+backend commands; it is discarded on cancellation or replaced by the live view
+on commit.
+Vertical scrolling, text selection, editors and horizontal code/table scrollers
+retain their gestures. Both screens finish moving from their current drag positions on release,
+then the destination becomes interactive. Page animations respect reduced motion.
 
 In the selected chat composer, Up/Down recalls sent user messages from the saved
 session, independently of the messages loaded into the chat. The `sent_messages`
@@ -86,7 +114,7 @@ transitions temporarily disabled. The final layout is committed before enabling
 transitions; subsequent user toggles retain their normal animation, including the
 first opening of a lazy body. Only disclosure/icon transitions are suppressed,
 so working indicators continue animating. Run
-`swift scripts/check-web-initial-render.swift` (also at `AAM_PREVIEW_WIDTH=390`)
+`swift scripts/check-web-initial-render.swift` (also at `ENGI_AIRPLANE_PREVIEW_WIDTH=390`)
 for initial/restored geometry, lazy opening, later animation and header alignment.
 The application name and installed version share a single baseline in the header.
 
@@ -96,11 +124,11 @@ The shared composer now uses an inset 28 px upward-arrow Send control: hidden fo
 
 `settings.js` remains the preview-only settings host with mock General, Repositories, Integrations and Web states. The single Web access switch simulates enable/disable with automatic Cloudflare connection, collapsible ngrok/Tuna setup/status sections and simultaneous Cloudflare/ngrok/Tuna addresses, address selection and a120-second renewing QR using reserved example origins; it never starts a real listener or tunnel. Telegram simulates token checking, activation, replacement and cancellation without contacting Telegram. `remote.js` owns pairing, cookie-based API access, WebSocket reconnect, browser logout and delivery feedback. `remote.css` adapts viewport/safe-area sizing. The remote host never interprets mock settings events as production commands.
 
-The mock parent/iframe bridge still checks message source windows and uses the `aam-host` / `aam-monitor` channels. It never contacts the monitor API. The header renders `versions.current` and optional `versions.available` from its host snapshot. Only the resident monitor owns checking, caching and comparing releases. The preview supplies synthetic version state and never queries GitHub; the remote host receives the same monitor-owned data over its existing stream. A newer available release replaces the installed-version caption with an underlined link beside the application name; the frontend only emits its normal link-open command. Opening the preview directly needs no server or credentials. The HTTP host replaces the inline mock bootstrap with an external script; it does not accept parent-window snapshot injection.
+The mock parent/iframe bridge still checks message source windows and uses the `engi-host` / `engi-monitor` channels. It never contacts the monitor API. The header renders `versions.current` and optional `versions.available` from its host snapshot. Only the resident monitor owns checking, caching and comparing releases. The preview supplies synthetic version state and never queries GitHub; the remote host receives the same monitor-owned data over its existing stream. A newer available release replaces the installed-version caption with an underlined link beside the application name; the frontend only emits its normal link-open command. Opening the preview directly needs no server or credentials. The HTTP host replaces the inline mock bootstrap with an external script; it does not accept parent-window snapshot injection.
 
 `scripts/render-monitor-mesh.swift` uses the prototype's decorative SVG to produce the native bitmap asset during development. WebKit remains a development-test dependency, not a native application renderer.
 
-Preview settings verification: run `swift scripts/check-settings-preview.swift` from the repository root on macOS. It uses a hidden nonpersistent WebKit window with synthetic data and checks all three panes, preference events, Telegram replacement/cancellation/activation, unified Web access, automatic tunnel startup, address selection, QR renewal, keyboard navigation and both themes. Set `AAM_PREVIEW_WIDTH=390` to check a narrow viewport. It does not contact the running monitor or external services.
+Preview settings verification: run `swift scripts/check-settings-preview.swift` from the repository root on macOS. It uses a hidden nonpersistent WebKit window with synthetic data and checks all three panes, preference events, Telegram replacement/cancellation/activation, unified Web access, automatic tunnel startup, address selection, QR renewal, keyboard navigation and both themes. Set `ENGI_AIRPLANE_PREVIEW_WIDTH=390` to check a narrow viewport. It does not contact the running monitor or external services.
 
 ## Web-access preview
 
@@ -112,13 +140,17 @@ The static preview mounts with an additional `preview:true` option. Working fixt
 
 ## Session history navigation
 
-Both hosts show Previous (up arrow with a dot below) and an Only last checkbox together in a centered row before the first visible message. Previous reveals up to five earlier messages across both authors: first the retained local timeline, then a WebSocket conversation-history request for the remainder, anchored to a validated retained message. Each browser has its own file-history cursor. Loading/exhaustion disable further remote reads. Latest hides earlier messages immediately and resets that browser's cursor, invalidating late results; other browsers and native/Telegram history are unaffected. Collapsing a session hides both controls without clearing history.
+Both hosts show only the latest message in expanded session and saved-session
+cards. New messages replace that summary; cached history remains available when
+opening the full chat. Lists and chats have no timeline gutter or Previous/Only
+last controls. The chat loads older history automatically when scrolling upward.
+See `scripts/check-web-list-latest.swift` and `scripts/check-web-chat-scroll.swift`.
 
 Fenced Markdown code blocks preserve source line breaks, indentation and tree geometry. They use a single padded background and horizontal scrolling within the message width; nested code has no inline-code highlight or padding. Inline code in prose keeps its existing styling.
 
-The live host and preview share the stacked header, compact action/disclosure hover geometry, miniature robot markers and in-button send spinners. User cards remain right aligned, with a small person marker centered on the timeline at the first text line. Person markers share the miniature robot markers' gradient and minimum brightness. Structured question replies carry explicit question/answer fields: the question is muted, the answer uses normal message color after a 5px gap, and multiline text remains intact. Ordinary chat is not heuristically split into questions and answers. The quota capsule occupies a fixed 36px layout slot; its reset inventory grows upward over content without changing the footer height or scroll inset.
+The live host and preview share the stacked header, compact action/disclosure hover geometry, header robots and in-button send spinners. User cards remain right aligned. Structured question replies carry explicit question/answer fields: the question is muted, the answer uses normal message color after a 5px gap, and multiline text remains intact. Ordinary chat is not heuristically split into questions and answers. The quota capsule occupies a fixed 36px layout slot; its reset inventory grows upward over content without changing the footer height or scroll inset.
 
-Reading mode is explicit: the default Latest view replaces its single message on new input/output. Previous enters History and pins the current visible boundary before loading; new messages then append while previously opened messages retain identity. Sending opens History at the currently visible message; answering does not automatically open History. Latest restores replacement behavior. Existing loaded history can restore History when a frontend is recreated.
+
 
 Recognized explicit code-fence languages use shared Rust syntax highlighting with
 light/dark token colors. No language guessing is performed; plain/unknown or
@@ -146,8 +178,7 @@ message, revealing five earlier messages from the retained timeline or the exist
 WebSocket history API. Near-top upward scrolling loads additional five-message
 pages. Cached and asynchronous prepends preserve the visible-message anchor;
 requests are serialized per session and stop at exhaustion. Errors require explicit
-retry rather than repeated background requests. The inline list retains its
-explicit Previous/Latest controls. See `scripts/check-web-session-history.swift`.
+retry rather than repeated background requests. The inline list keeps only the latest message. See `scripts/check-web-session-history.swift`.
 
 Opening a chat applies its scroll position synchronously. A chat at the bottom
 stays there through composer, viewport and message-content resizing. Manual
@@ -185,7 +216,7 @@ below the tabs; clicking the active tab preserves scrolling and cached details.
 
 ## Live browser settings
 
-The production `AAMLiveSettings` adapter in `settings.js` renders the same three-tab
+The production `EngiLiveSettings` adapter in `settings.js` renders the same three-tab
 settings surface from `snapshot.settings`; it never uses the preview's simulated
 accounts/tunnels/QR fixtures. Changes are authenticated `settings` commands routed
 to monitor actors; Web controls use the resident IPC controller behind a narrow
@@ -202,8 +233,7 @@ A never-opened collapsed session initially mounts its header and an empty disclo
 Verification: `scripts/check-web-components.swift` covers cold rows, updates before first open, first disclosure, retained draft/editor identity, programmatic reveal and direct chat entry. `scripts/check-repository-entries.swift` covers the shared lazy body in inactive rows.
 
 
-Session and repository rows use a right-aligned **⋯** command menu. Previous
-sits above the first visible message on the right; Latest-only sits after the last. Opening a chat or application, rename, session settings and
+Session and repository rows use a right-aligned **⋯** command menu. Opening a chat or application, rename, session settings and
 worktree actions live in that menu; message sending and question responses remain
 in the conversation. The shared component renders menu entries from the plain
 view model. Popovers use the browser top layer, clamp to the visible viewport,
@@ -233,14 +263,6 @@ the conversation. This header stays fixed above the scroll body in the selected
 chat. Collapsed rows retain their compact presentation; the composer remains
 in its dedicated bottom area. Header context is shared by saved-session rows.
 
-Previous and Last sit together centered before the first message. Previous is
-a button labelled Previous messages; Only last is a native checkbox. Its checked state
-indicates replacement mode. Unchecking it keeps the
-currently visible message and accumulates subsequent messages without revealing
-or fetching earlier history. Retained visible messages survive live snapshot
-eviction. Checking it clears the display to the latest message. Previous
-unchecks Last and explicitly reveals or fetches earlier messages. Saved-session
-panels share the same toggle semantics.
 
 ## Pasted image attachments
 

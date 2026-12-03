@@ -26,14 +26,14 @@ import SwiftUI
             return false
         }
     }
-    if ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"] != nil {
+    if ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"] != nil {
         let view = host.view
         view.frame = NSRect(x: 0, y: 0, width: 600, height: full.height)
         view.layoutSubtreeIfNeeded()
         if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             if let data = bitmap.representation(using: .png, properties: [:]) {
-                try? data.write(to: URL(fileURLWithPath: "/tmp/aam-code-block.png"))
+                try? data.write(to: URL(fileURLWithPath: "/tmp/engi-code-block.png"))
             }
         }
     }

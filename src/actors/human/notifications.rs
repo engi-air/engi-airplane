@@ -35,7 +35,7 @@ impl DeliveryQueue {
         }
         let delivery = self.in_flight.take().unwrap();
         if let Err(error) = receipt.result {
-            eprintln!("ai-agent-monitor: {error}");
+            eprintln!("engi-airplane: {error}");
             if active {
                 self.queued.push(delivery, now + Duration::from_secs(5));
             }
@@ -51,7 +51,7 @@ async fn present_button(binding: Binding, index: usize, monitor: &monitor::Handl
                 .enqueue(monitor::Command::Open(binding.session.key()))
                 .await
             {
-                eprintln!("ai-agent-monitor: {error}");
+                eprintln!("engi-airplane: {error}");
             }
         }
         Some(_) => {
@@ -79,7 +79,7 @@ async fn submit_reply(
         })
         .await
     {
-        eprintln!("ai-agent-monitor: {error}");
+        eprintln!("engi-airplane: {error}");
     }
 }
 

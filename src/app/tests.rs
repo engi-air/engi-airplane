@@ -226,11 +226,11 @@ fn response_rejects_symlinks_and_public_directories() {
 #[test]
 fn own_claude_hook_is_recognized_without_matching_unrelated_commands() {
     assert!(core::monitor_hook(
-        "'/Applications/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor' agent-hook claude",
+        "'/Applications/Engi AIR plane.app/Contents/MacOS/engi-airplane' agent-hook claude",
         &["agent-hook", "claude"]
     ));
     assert!(!core::monitor_hook(
-        "'/other/AIAgentMonitor' agent-hook claude",
+        "'/other/engi-airplane' agent-hook claude",
         &["agent-hook", "claude"]
     ));
 }

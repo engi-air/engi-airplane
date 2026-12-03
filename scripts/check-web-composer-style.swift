@@ -9,12 +9,12 @@ func webView(_ web:WKWebView,didFinish navigation:WKNavigation!){
 web.callAsyncJavaScript("""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
  const events=[];
  const data={animate:false,sessions:[{id:'chat',title:'Chat',app:'Test',status:'idle',authoritative:true,directory:'/demo',history:{messages:[],exhausted:true},activities:[{id:'reply',type:'message',role:'agent',html:'<p>Ready to help.</p>',startedAt:'2026-12-01T10:00:00Z'}]}],usage:[]};
- window.aam=window.AAMMonitor.mount(root,event=>{events.push(event);return true;},{preview:true});
- window.aam.setSnapshot(data);await pause(60);root.querySelector('[data-command="session"]').click();await pause(80);
- const form=root.querySelector('.aam-composer'),input=form.querySelector('textarea'),button=form.querySelector('[data-focus="compose-send"]');
+ window.engi=window.EngiMonitor.mount(root,event=>{events.push(event);return true;},{preview:true});
+ window.engi.setSnapshot(data);await pause(60);root.querySelector('[data-command="session"]').click();await pause(80);
+ const form=root.querySelector('.engi-composer'),input=form.querySelector('textarea'),button=form.querySelector('[data-focus="compose-send"]');
  const draft=async value=>{input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));await pause(70);};
  const inside=()=>{const f=form.getBoundingClientRect(),b=button.getBoundingClientRect();return b.left>=f.left&&b.right<=f.right&&b.top>=f.top&&b.bottom<=f.bottom;};
  assert(parseFloat(getComputedStyle(form).borderRadius)===24&&input.getBoundingClientRect().height>=44,'Chat composer is not a rounded pill: '+JSON.stringify({root:root.className,radius:getComputedStyle(form).borderRadius,height:input.getBoundingClientRect().height,padding:getComputedStyle(input).padding}));
@@ -28,15 +28,15 @@ web.callAsyncJavaScript("""
  assert(Math.abs(field.top+field.height/2-action.top-action.height/2)<=1&&inside(),'Inline send is not centered');
  await draft('First line'+String.fromCharCode(10)+'Second line');
  assert(!form.classList.contains('is-inline')&&parseFloat(getComputedStyle(input).paddingBottom)>=48&&inside(),'Multiline draft has no contained action row');
- data.sessions[0].title='Updated chat';window.aam.setSnapshot(data);
+ data.sessions[0].title='Updated chat';window.engi.setSnapshot(data);
  assert(form.querySelector('textarea')===input&&input.value.includes('Second line'),'Updating chat replaced the editor');
- data.sessions[0].status='working';data.sessions[0].canInterrupt=true;window.aam.setSnapshot(data);await pause(60);
+ data.sessions[0].status='working';data.sessions[0].canInterrupt=true;window.engi.setSnapshot(data);await pause(60);
  assert(form.querySelector('[data-command="interrupt"]')===button&&!input.disabled&&inside(),'Stop lost its position or disabled editing');
  assert(getComputedStyle(button).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(button).backgroundImage==='none','Stop gained a filled surface');
  form.requestSubmit();assert(!events.some(event=>event.type==='message'),'Working composer sent a message');
  await draft('');assert(button.getClientRects().length&&button.getBoundingClientRect().width===26&&inside(),'Empty working composer lost the smaller Stop');
  button.click();assert(events.some(event=>event.type==='interrupt'),'Stop did not dispatch');
- data.sessions[0].status='idle';window.aam.setSnapshot(data);await draft('');
+ data.sessions[0].status='idle';window.engi.setSnapshot(data);await draft('');
  assert(input.getBoundingClientRect().height===44&&!button.getClientRects().length,'Empty composer did not return to pill height without Send');
  return 'PASS: rounded chat composer, empty/single/multiline geometry, stable editor and Stop';
  """,arguments:[:],in:nil,in:.page){result in

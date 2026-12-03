@@ -409,12 +409,15 @@ mod tests {
     #[test]
     #[ignore = "read-only probe requiring explicitly supplied GitHub repository and PR"]
     fn live_graphql_snapshot_and_batched_branch_lookup() {
-        let repo = std::env::var("AAM_TEST_PR_REPO").unwrap();
-        let number = std::env::var("AAM_TEST_PR_NUMBER")
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let github = crate::app::github_auth::GitHub::new(runtime.handle().clone());
+        github.load();
+        let repo = std::env::var("ENGI_AIRPLANE_TEST_PR_REPO").unwrap();
+        let number = std::env::var("ENGI_AIRPLANE_TEST_PR_NUMBER")
             .unwrap()
             .parse()
             .unwrap();
-        let api = Api::new(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        let api = Api::new(Some(&github), std::time::Instant::now() + std::time::Duration::from_secs(60));
         let snapshot = Snapshot::read_details(&api, &repo, number).unwrap();
         let conversation = snapshot.conversation();
         assert!(!conversation.created_at.is_empty());

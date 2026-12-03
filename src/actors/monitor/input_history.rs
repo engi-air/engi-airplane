@@ -135,6 +135,9 @@ pub(super) fn record(
     key: &str,
     message: SessionMessage,
 ) {
+    if message.id.starts_with("monitor-auto-allow:") {
+        return;
+    }
     for session in discovered
         .iter_mut()
         .chain(sources.values_mut().flatten())
@@ -161,12 +164,13 @@ fn is_echo(existing: &SessionMessage, local: &SessionMessage) -> bool {
     existing.role == MessageRole::User
         && !existing.id.starts_with("monitor-")
         && existing.started_at >= local.started_at
-        && existing.text == local.text
+        && existing.text.trim_end() == local.text.trim_end()
         && (existing.images.is_empty() || existing.images == local.images)
 }
 
 /// Pair local acknowledgements with provider echoes one-to-one, preserving repeated inputs.
 pub(super) fn reconcile_echoes(previous: &Session, incoming: &mut Session) -> Session {
+    incoming.activities.retain(is_conversation_activity);
     if incoming.agent == "codex" {
         incoming.activities = crate::agents::codex::message_identity::align(
             previous,
@@ -176,6 +180,9 @@ pub(super) fn reconcile_echoes(previous: &Session, incoming: &mut Session) -> Se
     let mut previous = previous.clone();
     let mut used = HashSet::new();
     previous.activities.retain(|activity| {
+        if !is_conversation_activity(activity) {
+            return false;
+        }
         let SessionActivity::Message(local) = activity else {
             return true;
         };
@@ -204,4 +211,57 @@ pub(super) fn reconcile_echoes(previous: &Session, incoming: &mut Session) -> Se
         }
     });
     previous
+}
+
+fn is_conversation_activity(activity: &SessionActivity) -> bool {
+    !matches!(activity, SessionActivity::Message(message) if message.id.starts_with("monitor-auto-allow:"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_automatic_permission_messages_are_not_carried_forward() {
+        let mut previous = super::super::tests::session("one", "ticket");
+        previous.upsert_activity(SessionActivity::Message(entry(
+            "monitor-auto-allow:old".into(),
+            "Allowed once automatically.".into(),
+        )));
+        let mut literal = entry("provider-user".into(), "Allowed once automatically.".into());
+        literal.started_at = crate::domain::session_activity::millis(1);
+        previous.upsert_activity(SessionActivity::Message(literal.clone()));
+        for index in 0..3 {
+            let mut incoming = super::super::tests::session("one", "ticket");
+            // Old in-memory state may contain the legacy record on either side.
+            incoming.upsert_activity(SessionActivity::Message(entry(
+                "monitor-auto-allow:old".into(),
+                "Allowed once automatically.".into(),
+            )));
+            let mut message = entry(format!("provider-agent-{index}"), "New reply".into());
+            message.role = MessageRole::Agent;
+            incoming.upsert_activity(SessionActivity::Message(message));
+            let retained = reconcile_echoes(&previous, &mut incoming);
+            incoming.merge_previous(&retained);
+            assert!(incoming.activities.iter().all(is_conversation_activity));
+            assert!(incoming.activities.iter().any(|a| a.id() == literal.id));
+            previous = incoming;
+        }
+        let mut sources = HashMap::new();
+        let mut discovered = vec![previous];
+        record(
+            &mut discovered,
+            &mut sources,
+            "codex:one",
+            entry(
+                "monitor-auto-allow:new".into(),
+                "Allowed once automatically.".into(),
+            ),
+        );
+        assert!(
+            discovered[0]
+                .activities
+                .iter()
+                .all(is_conversation_activity)
+        );
+    }
 }

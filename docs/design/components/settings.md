@@ -52,7 +52,7 @@ The tab is **Agents**, with a monochrome robot icon (AppKit template artwork; GT
 | Installed other |Hooks installed |green filled check |
 | Failed |Needs attention |orange filled warning triangle |
 
-M status starts12after measured provider name, status icon6after measured status; detail wraps11pt, tooltip also directory. Dynamic list max240high; pane viewport+88. No providers: No supported agents found. Install Codex, Claude Code, or Cline, then click Check & set up. Button disabled/title Setting up… while busy; notes support2lines with tooltip. M automatic resident startup checks/installs needed non-Codex integrations idempotently, then asks OS notification authorization; signatures/errors stored. Check & set up forces retry. Notification denial/failure note appears here. Translocated/disk-image app startup is blocked with **Move AI Agent Monitor to Applications** alert, OK; no install-through-DMG execution.
+M status starts12after measured provider name, status icon6after measured status; detail wraps11pt, tooltip also directory. Dynamic list max240high; pane viewport+88. No providers: No supported agents found. Install Codex, Claude Code, or Cline, then click Check & set up. Button disabled/title Setting up… while busy; notes support2lines with tooltip. M automatic resident startup checks/installs needed non-Codex integrations idempotently, then asks OS notification authorization; signatures/errors stored. Check & set up forces retry. Notification denial/failure note appears here. Translocated/disk-image app startup is blocked with **Move Engi AIR plane to Applications** alert, OK; no install-through-DMG execution.
 
 G startup calls `check_integrations(...,false)` (check only). User Check & set up runs installation. Rows use ✓ for Installed, ! for every other phase, secondary text rather than M color vocabulary; no no-provider explanation. During check busy button disabled; final note Setup complete. Restart agents that need hooks. Background worker reports aggregate after work rather than per-row Installing transitions. Codex direct connection/no hooks; Claude restart; Cline enable hooks then reopen/resume, approval stays in Cline.
 
@@ -75,7 +75,7 @@ M pane494high, title15bold, support11, margins24/content412:
 2. Privacy paragraph: personal bot connects directly to Mac; no monitor servers, only Telegram. **No Why your own bot? heading.**
 3. Already have a bot? Just paste its token below.
 4. **1. Open BotFather and send /newbot.** with Open button. M attempts Telegram share URL containing /newbot; fallback HTTPS. G opens BotFather HTTPS without prefilled command.
-5. **2. Choose your bot’s name and username**; suggested Bot name AI Agent Monitor (read-only selectable); suggested Bot username generated from full real name, transliterated Latin/stripped diacritics, lowercase ASCII, collapsed underscores, prefix `aiagmon_`, suffix `_bot`, length≤32. Blank fallback `my`; regenerate inserts4nonce chars before `_bot`. Copy controls; regenerate symbol with tooltip. G uses GLib real_name/to_ascii; name and username are editable, so generated values can differ by locale/transliteration.
+5. **2. Choose your bot’s name and username**; suggested Bot name Engi AIR plane (read-only selectable); suggested Bot username generated from full real name, transliterated Latin/stripped diacritics, lowercase ASCII, collapsed underscores, prefix `aiagmon_`, suffix `_bot`, length≤32. Blank fallback `my`; regenerate inserts4nonce chars before `_bot`. Copy controls; regenerate symbol with tooltip. G uses GLib real_name/to_ascii; name and username are editable, so generated values can differ by locale/transliteration.
 6. **3. Copy the token from BotFather and paste it below.** “Find it in BotFather’s last message.” Secure single-line token input; Paste aligned with prior Copy. No realistic token example in current code. “Your bot token will be stored securely in macOS Keychain.” G keyring wording, token Entry max256; no name/username row freeze.
 7. Status area for Checking token…, invalid/token/network errors or Start instructions; initially blank. Connect bottom left; optional Open bot after link exists; Cancel conditional. No additional setup window.
 
@@ -88,7 +88,7 @@ M Cancel hidden when neither connected nor setting_up. For paired replacement it
 
 M NSUserDefaults: KnownApplications(JSON string), AnimateMenuBar(defaulttrue), MenuShortcut(optional encoded), LaunchAtLoginEnabled plus actual SMAppService status. Legacy domain migration copies missing values once but not OS notification authorization/first-launch results. Setup keeps IntegrationSetup.<agent>, error strings, notification error, FirstLaunchSetupCompleted. Tokens via Security.framework Keychain. Shared domain default loginDisabled, animationtrue, shortcutNone, empty catalog.
 
-G preferences.json under state directory: applications,animation,shortcut; corrupt/missing file falls back to defaults. Login determined by existence of `$XDG_CONFIG_HOME/autostart/ai-agent-monitor.desktop` (default~/.config), created/removed by control. Token via `secret-tool` Secret Service, never JSON; missing/locked keyring yields explicit error. Telegram nonsecret config in state `telegram.json`. State home M `~/Library/Application Support/AI Agent Monitor`; G `$XDG_STATE_HOME/ai-agent-monitor` or `~/.local/state/ai-agent-monitor`. UI updates do not all wait for successful persistence; errors can leave optimistic state (G preference error shown; M app-catalog persistence has no reported failure result).
+G preferences.json under state directory: applications,animation,shortcut; corrupt/missing file falls back to defaults. Login determined by existence of `$XDG_CONFIG_HOME/autostart/engi-airplane.desktop` (default~/.config), created/removed by control. Token via `secret-tool` Secret Service, never JSON; missing/locked keyring yields explicit error. Telegram nonsecret config in state `telegram.json`. State home M `~/Library/Application Support/Engi AIR plane`; G `$XDG_STATE_HOME/engi-airplane` or `~/.local/state/engi-airplane`. UI updates do not all wait for successful persistence; errors can leave optimistic state (G preference error shown; M app-catalog persistence has no reported failure result).
 
 Sources: [M settings](../../../src/macos/settings.rs), [M token helpers](../../../src/macos/telegram_setup.rs), [G settings](../../../src/linux/settings.rs), [M Keychain](../../../src/macos/keychain.rs), [G credentials](../../../src/linux/credentials.rs), [domain preferences](../../../src/domain/preferences.rs).
 
@@ -158,7 +158,7 @@ actual single-use pairing link, generated locally. Copy includes the pairing non
 while the visible URL omits it. Off stops access and leaves re-enabling to the host.
 Settings are available only after browser pairing and exact-Origin validation.
 
-Sources: `AAMLiveSettings` in `src/web/settings.js`, `src/web/server/settings.rs`,
+Sources: `EngiLiveSettings` in `src/web/settings.js`, `src/web/server/settings.rs`,
 `src/actors/human/settings.rs`, `remote.js::send`. Regression:
 `scripts/check-web-live-settings.swift`, `browser_settings_require_pairing_and_route_only_validated_commands`.
 

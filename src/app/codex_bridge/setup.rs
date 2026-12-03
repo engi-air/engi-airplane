@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::Value;
 const KEY: &str = "chatgpt.cliExecutable";
-const SIGNATURE: &str = "# AI Agent Monitor Codex stdio bridge";
+const SIGNATURE: &str = "# Engi AIR plane Codex stdio bridge";
 
 fn skip(source: &[u8], mut i: usize) -> usize {
     loop {
@@ -134,7 +134,7 @@ pub fn install(settings: Option<PathBuf>, executable: Option<PathBuf>) -> Result
         Err(e) => return Err(e.into()),
     };
     let config: Value = json5::from_str(&original)?;
-    let directory = crate::app::core::codex_home().join("ai-agent-monitor");
+    let directory = crate::app::core::codex_home().join("engi-airplane");
     secure_directory(&directory)?;
     let wrapper = directory.join("codex-vscode");
     if let Some(value) = config.get(KEY).filter(|v| !v.is_null()) {

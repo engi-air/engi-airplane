@@ -9,23 +9,23 @@ func webView(_ web:WKWebView,didFinish navigation:WKNavigation!){
 web.callAsyncJavaScript("""
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const assert=(condition,message)=>{if(!condition)throw Error(message);};
- const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+ const root=document.getElementById('engi-ui-preview');window.engi.destroy();
  const session=(id,path,repositoryPath)=>({id,title:id,status:'idle',fullDirectory:path,directory:path,repositoryPath,authoritative:true,history:{messages:[],exhausted:true},activities:[]});
  const entry=(id,repository)=>({id,title:id,repository,repositoryName:repository==='/repo/a'?'Alpha':'Beta',kind:'worktree',directory:repository+'/saved',history:{messages:[],exhausted:true},worktree:{available:true}});
  const data={sessions:[session('active-a','/private/tmp/a-worktree','/repo/a'),session('active-b','/repo/b/src',null),session('other','/other',null)],repositoryEntries:[entry('saved-a','/repo/a'),entry('saved-b','/repo/b')],settings:{repositories:[{path:'/repo/a',name:'Alpha'},{path:'/repo/b',name:'Beta'}]},usage:[{label:'Weekly',remaining:60}]};
- window.aam=window.AAMMonitor.mount(root,()=>true,{preview:true});window.aam.setSnapshot(data);await pause(100);
- const filter=root.querySelector('.aam-repository-filter'),trigger=filter.querySelector('button'),popup=filter.querySelector('[role=dialog]');
+ window.engi=window.EngiMonitor.mount(root,()=>true,{preview:true});window.engi.setSnapshot(data);await pause(100);
+ const filter=root.querySelector('.engi-repository-filter'),trigger=filter.querySelector('button'),popup=filter.querySelector('[role=dialog]');
  const choose=path=>filter.querySelector('[data-repository-choose="'+path+'"]');
  const check=path=>filter.querySelector('[data-repository-check="'+path+'"]');
- const visible=id=>{const node=root.querySelector('.aam-session-rail [data-session="'+id+'"]');return Boolean(node&&!node.hidden);};
- assert(trigger.getBoundingClientRect().right<root.querySelector('.aam-brand .aam-overview').getBoundingClientRect().left,'Filter is not on the left of the counters');
- root.querySelector('.aam-session-rail [data-session="active-a"] .aam-open').click();
- const selectedChat=window.aam.presentation().selectedSession;
+ const visible=id=>{const node=root.querySelector('.engi-session-rail [data-session="'+id+'"]');return Boolean(node&&!node.hidden);};
+ assert(trigger.getBoundingClientRect().right<root.querySelector('.engi-brand .engi-overview').getBoundingClientRect().left,'Filter is not on the left of the counters');
+ root.querySelector('.engi-session-rail [data-session="active-a"] .engi-open').click();
+ const selectedChat=window.engi.presentation().selectedSession;
  const label=filter.querySelector('[data-repository-filter-label]');
  assert(label.scrollWidth<=label.clientWidth+1,'Filter name is unnecessarily truncated');
  assert(label.textContent==='All','Default label should be All');
- assert(getComputedStyle(label).fontSize==='12px'&&filter.querySelector('.aam-icon').getBoundingClientRect().width===15,'Filter label or icons remain too small');
- const percentage=root.querySelector('.aam-usage-percent');
+ assert(getComputedStyle(label).fontSize==='12px'&&filter.querySelector('.engi-icon').getBoundingClientRect().width===15,'Filter label or icons remain too small');
+ const percentage=root.querySelector('.engi-usage-percent');
  for(const property of ['color','fontWeight'])assert(getComputedStyle(label)[property]===getComputedStyle(percentage)[property],'Filter and percentages differ: '+property);
 
  const closedTriggerBox=trigger.getBoundingClientRect();
@@ -36,7 +36,7 @@ web.callAsyncJavaScript("""
  assert(check('/repo/a').getBoundingClientRect().width>=18,'Checkbox remains too small');
  assert(getComputedStyle(check('/repo/a')).appearance==='none'&&getComputedStyle(check('/repo/a')).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(check('/repo/a')).borderTopWidth==='1px','Checkbox is not an unfilled outline');
  assert(getComputedStyle(check('/repo/a'),'::after').content!=='none','Checked outline has no tick');
- for(const button of filter.querySelectorAll('.aam-repository-filter-actions button')) {
+ for(const button of filter.querySelectorAll('.engi-repository-filter-actions button')) {
   const style=getComputedStyle(button);
   assert(style.backgroundImage==='none'&&style.backgroundColor==='rgba(0, 0, 0, 0)'&&style.borderTopWidth==='1px','Actions are not unfilled outlines');
   assert(button.getBoundingClientRect().height===24&&style.borderRadius==='999px','Actions are not compact pills');
@@ -53,10 +53,10 @@ web.callAsyncJavaScript("""
  trigger.click();check('/repo/b').click();assert(!popup.hidden&&visible('active-a')&&!visible('active-b'),'Checkbox applied too early or closed popup');
  assert(label.textContent==='2 of 3','Checkbox draft did not immediately update the header');
  check('/repo/a').click();assert(label.textContent==='Beta','Single draft selection did not immediately show its name');
- const held=check('/repo/b');held.focus();window.aam.setSnapshot({...data,revision:2});await pause(30);
+ const held=check('/repo/b');held.focus();window.engi.setSnapshot({...data,revision:2});await pause(30);
  assert(check('/repo/b')===held&&held.checked&&!check('/repo/a').checked,'Snapshot lost checkbox draft/focus');
  filter.querySelector('[data-repository-apply]').click();assert(popup.hidden&&!visible('active-a')&&visible('active-b')&&visible('saved-b'),'Apply did not use checkbox selection');
- assert(window.aam.presentation().selectedSession===selectedChat,'Filtering changed the selected chat');
+ assert(window.engi.presentation().selectedSession===selectedChat,'Filtering changed the selected chat');
  assert(getComputedStyle(popup).backgroundColor!=='rgba(0, 0, 0, 0)','Dropdown background is transparent');
  trigger.click();filter.querySelector('[data-repository-reset]').click();assert(popup.hidden&&visible('active-a')&&visible('active-b')&&visible('saved-a')&&visible('saved-b')&&visible('other'),'Reset did not restore all repositories');
  trigger.click();choose('/repo/a').click();trigger.click();check('/repo/b').click();
@@ -65,13 +65,13 @@ web.callAsyncJavaScript("""
  trigger.click();choose('/repo/a').click();trigger.click();check('/repo/b').click();
  held.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
  assert(popup.hidden&&visible('active-a')&&!visible('active-b')&&label.textContent==='Alpha','Escape applied an uncommitted draft or kept its label');
- const saved=window.aam.presentation();window.aam.destroy();window.aam=window.AAMMonitor.mount(root,()=>true,{preview:true});window.aam.setSnapshot(data);window.aam.restorePresentation(saved);await pause(30);
- assert(!root.querySelector('.aam-session-rail [data-session="active-a"]').hidden&&root.querySelector('.aam-session-rail [data-session="active-b"]').hidden,'Reload lost repository selection');
- root.querySelector('.aam-repository-filter-trigger').click();
+ const saved=window.engi.presentation();window.engi.destroy();window.engi=window.EngiMonitor.mount(root,()=>true,{preview:true});window.engi.setSnapshot(data);window.engi.restorePresentation(saved);await pause(30);
+ assert(!root.querySelector('.engi-session-rail [data-session="active-a"]').hidden&&root.querySelector('.engi-session-rail [data-session="active-b"]').hidden,'Reload lost repository selection');
+ root.querySelector('.engi-repository-filter-trigger').click();
  return 'PASS: repository filter placement, linked worktree identity, single/multi selection, reset, cancel, snapshot and reload';
  """,arguments:[:],in:nil,in:.page){result in
  switch result {case .success(let value):print(value);web.takeSnapshot(with:nil){image,error in
- if let data=image?.tiffRepresentation,let bitmap=NSBitmapImageRep(data:data),let png=bitmap.representation(using:.png,properties:[:]){try? png.write(to:URL(fileURLWithPath:"/tmp/aam-repository-filter.png"))};exit(error==nil ? 0:1)
+ if let data=image?.tiffRepresentation,let bitmap=NSBitmapImageRep(data:data),let png=bitmap.representation(using:.png,properties:[:]){try? png.write(to:URL(fileURLWithPath:"/tmp/engi-repository-filter.png"))};exit(error==nil ? 0:1)
  };case .failure(let error):print(error);exit(1)}
 }
 }}

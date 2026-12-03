@@ -1,4 +1,4 @@
-# AI Agent Monitor UI/UX specification
+# Engi AIR plane UI/UX specification
 
 <a id="spec-index"></a>
 ## Authority, scope, and evidence
@@ -66,14 +66,14 @@ The content timeline and connection-capability change is documented in [state mo
 
 ## Display name
 
-The user-facing product name is **Engi Airplane**. Repository, executable, bundle
+The user-facing product name is **Engi AIR plane**. Repository, executable, bundle
 identifier, storage directories, protocol names and code symbols retain their
-existing AI Agent Monitor identifiers. Existing session titles and connected bot
+existing Engi AIR plane identifiers. Existing session titles and connected bot
 usernames are user/provider data and are not renamed. New Telegram bot suggestions
-use Engi Airplane with an `engiairplane_` username prefix.
+use Engi AIR plane with an `engiairplane_` username prefix.
 
 The main header wordmark is styled **Engi AIRplane**: only `AIR` uses the
 lavender accent; `Engi ` and `plane` keep the ordinary heading color. Plain-text
-window titles, accessibility names and service messages remain Engi Airplane.
+window titles, accessibility names and service messages remain Engi AIR plane.
 
 An available update uses the text symbol `♨`, followed by `<version> available`.

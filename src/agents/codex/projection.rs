@@ -433,7 +433,7 @@ mod tests {
     #[ignore = "manual peak-memory comparison on a synthetic 160 MiB owner frame"]
     fn decoder_memory_comparison() {
         use std::io::Write;
-        if let Ok(mode) = std::env::var("AAM_DECODER_MEMORY_PROBE") {
+        if let Ok(mode) = std::env::var("ENGI_AIRPLANE_DECODER_MEMORY_PROBE") {
             let mut file = tempfile::tempfile().unwrap();
             let spooled = mode == "spooled";
             if spooled {
@@ -506,7 +506,7 @@ mod tests {
                     "--ignored",
                     "--nocapture",
                 ])
-                .env("AAM_DECODER_MEMORY_PROBE", mode)
+                .env("ENGI_AIRPLANE_DECODER_MEMORY_PROBE", mode)
                 .output()
                 .unwrap();
             assert!(

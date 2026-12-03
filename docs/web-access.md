@@ -63,13 +63,13 @@ Ordinary Cloudflare HTTP proxying terminates TLS at Cloudflare: traffic is encry
 The same resident server is available through local IPC on both supported platforms. The GNOME settings window does not yet expose the Web pane; use the CLI there.
 
 ```sh
-AIAgentMonitor web start --listen 0.0.0.0:8765
-AIAgentMonitor web status
-AIAgentMonitor web pair
-AIAgentMonitor web tunnel-start
-AIAgentMonitor web tunnel-stop
-AIAgentMonitor web revoke DEVICE_ID
-AIAgentMonitor web stop
+engi-airplane web start --listen 0.0.0.0:8765
+engi-airplane web status
+engi-airplane web pair
+engi-airplane web tunnel-start
+engi-airplane web tunnel-stop
+engi-airplane web revoke DEVICE_ID
+engi-airplane web stop
 ```
 
 Without `--listen`, CLI Start binds only `127.0.0.1:8765`. Start and Pair print a terminal QR and pairing links. Status returns addresses, the current unconsumed pairing link and paired device IDs. CLI management commands use the existing same-user Unix socket. Paired browsers can use the limited, authenticated settings API described below. Links are credentials while valid; do not publish their output.
@@ -103,7 +103,7 @@ Embedded assets: `/`, `/monitor.css`, `/monitor.js`, `/settings.js`, `/stream.js
 | `GET /api/image/{session}/{image}` | Authenticated, base64url-encoded IDs into published session/history images |
 | `POST /api/logout` | Revoke the requesting browser cookie |
 
-All API routes except Pair require a valid device session. Mutations and WebSocket upgrades require the matching Origin; the Host must match a listener address. No permissive CORS is configured. Responses use no-store and a restrictive content security policy. Static assets are compiled into the binary; arbitrary paths are not served. Pairing secrets and cookies are excluded from browser state snapshots.
+All API routes except Pair require a valid device session. Mutations and WebSocket upgrades require the matching Origin; the Host must match a listener address. No permissive CORS is configured. HTML and API responses use `no-store`; static assets use `private, no-cache` with content-based `ETag` validation. All responses carry a restrictive content security policy. Static assets are compiled into the binary; arbitrary paths are not served. Pairing secrets and cookies are excluded from browser state snapshots.
 
 Limits: 16 paired browsers, 8 simultaneous WebSockets, 64 KiB incoming JSON/WebSocket frames, 16000 message characters, 32 observed chats per browser. History consumers have independent positions; their saved conversation model is shared by the monitor. Closing the last browser stream releases its chat subscriptions, as do logout, revoke and server stop. The server never loads the whole agent transcript into the UI snapshot.
 
@@ -205,7 +205,7 @@ The running web server can serve the shared frontend directly from a checkout,
 without rebuilding the application after HTML, CSS or JavaScript edits:
 
 ```sh
-"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" web dev --directory "$PWD"
+"build/Engi AIR plane.app/Contents/MacOS/engi-airplane" web dev --directory "$PWD"
 ```
 
 Web access must already be running. `--directory` accepts either the repository
@@ -214,7 +214,7 @@ remote browser API. Existing addresses, tunnels, paired browsers and agent
 connections stay in place. Return to embedded release files with:
 
 ```sh
-"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" web dev --off
+"build/Engi AIR plane.app/Contents/MacOS/engi-airplane" web dev --off
 ```
 
 The source selection is temporary: stopping web access or restarting the monitor
@@ -233,9 +233,13 @@ reports an error through local status and retries on the next poll.
 In development mode the server checks content every 500 ms, off the async runtime
 thread. A SHA-256 revision includes all frontend bytes and the source mode, so
 rewriting identical bytes does not reload clients. Bundled mode does not poll the
-filesystem. HTTP assets retain `Cache-Control: no-store`.
+filesystem. Static HTTP assets use `Cache-Control: private, no-cache` and a
+per-file SHA-256 `ETag`. The browser retains each file but revalidates it using
+`If-None-Match`; unchanged content returns `304` without a body. Validators are
+weak so identity and gzip representations share content identity. Changing one
+file does not invalidate other assets. HTML and API responses remain `no-store`.
 
-The HTML includes its loaded revision in `aam-assets-version`. Full WebSocket
+The HTML includes its loaded revision in `engi-assets-version`. Full WebSocket
 snapshots include `assetsVersion`; changes are announced independently of session
 state as `{"type":"assets","protocol":1,"version":"…"}`. A client reloads
 only when the announced revision differs from its document. The initial snapshot

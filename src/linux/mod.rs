@@ -104,7 +104,7 @@ pub fn run(command: NativeCommand) -> Result<()> {
     gtk::init()
         .map_err(|e| anyhow::anyhow!("Open the monitor in an Ubuntu graphical session: {e}"))?;
     if let Ok(icon) = gtk::gdk_pixbuf::Pixbuf::from_read(std::io::Cursor::new(
-        include_bytes!("../../assets/AppIcon-robots.png").as_slice(),
+        include_bytes!("../../assets/EngiRobot.png").as_slice(),
     )) {
         gtk::Window::set_default_icon(&icon);
     }

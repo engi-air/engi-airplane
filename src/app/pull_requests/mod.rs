@@ -3,15 +3,19 @@ pub(crate) mod github;
 pub(crate) mod graphql;
 #[cfg(test)]
 mod tests;
-use crate::domain::pull_request::{LocalDiff, PullRequest, Repository, Review, Status};
+#[cfg(test)]
+use crate::domain::pull_request::LocalDiff;
+use crate::domain::pull_request::{PullRequest, Repository, Review, Status};
 use anyhow::{Context, Result};
 use serde_json::Value;
+#[cfg(test)]
+use std::path::Path;
 use std::{
     collections::HashMap,
-    path::Path,
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
 fn git(directory: &Path, args: &[&str]) -> Result<String> {
     let mut command = std::process::Command::new("git");
     command
@@ -180,6 +184,7 @@ pub(crate) fn newest_comment(
         )
         .max()
 }
+#[cfg(test)]
 fn rebase_time(log: &str) -> Option<i64> {
     log.lines()
         .filter_map(|line| {
@@ -199,94 +204,15 @@ fn rebase_time(log: &str) -> Option<i64> {
         .max()
 }
 pub(crate) fn last_rebase(repository: &Repository) -> Option<i64> {
-    let reference = format!("refs/heads/{}", repository.branch);
-    let log = git(
-        &repository.directory,
-        &[
-            "reflog",
-            "show",
-            "-n",
-            "128",
-            "--date=raw",
-            "--format=%gD%x00%gs",
-            &reference,
-        ],
-    )
-    .ok()?;
-    rebase_time(&log)
+    super::local_git::last_rebase(&repository.directory, &repository.branch)
 }
+#[cfg(test)]
 fn local(directory: &Path) -> Result<bool> {
-    Ok(!git(
-        directory,
-        &["status", "--porcelain=v1", "--untracked-files=normal"],
-    )?
-    .is_empty())
+    Ok(super::local_git::snapshot(directory)?.dirty)
 }
-/// Compare HEAD with the resulting working tree, including staged, unstaged
-/// and untracked files. Committed work is excluded even before a push.
+#[cfg(test)]
 pub(crate) fn local_diff(directory: &Path) -> Result<LocalDiff> {
-    let mut stats = LocalDiff::default();
-    let numstat = git(
-        directory,
-        &[
-            "diff",
-            "--numstat",
-            "-z",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            "HEAD",
-            "--",
-        ],
-    )?;
-    for record in numstat.split('\0').filter(|record| !record.is_empty()) {
-        let mut fields = record.splitn(3, '\t');
-        let added = fields.next().context("Missing diff additions")?;
-        let removed = fields.next().context("Missing diff deletions")?;
-        if added == "-" || removed == "-" {
-            continue;
-        } // Binary files have no line count.
-        stats.added += added.parse::<u64>()?;
-        stats.removed += removed.parse::<u64>()?;
-    }
-    // Untracked files are absent from git diff. Read only bounded regular files,
-    // never follow symlinks; count a symlink's target as Git's one-line blob.
-    let untracked = git(
-        directory,
-        &["ls-files", "--others", "--exclude-standard", "-z"],
-    )?;
-    let mut remaining = 32 * 1024 * 1024;
-    for file in untracked.split('\0').filter(|file| !file.is_empty()) {
-        let path = directory.join(file);
-        let metadata = std::fs::symlink_metadata(&path)?;
-        if metadata.file_type().is_symlink() {
-            stats.added += 1;
-            continue;
-        }
-        if !metadata.is_file() {
-            continue;
-        }
-        anyhow::ensure!(
-            metadata.len() <= 4 * 1024 * 1024 && metadata.len() <= remaining,
-            "Untracked files exceed the line-count limit"
-        );
-        use std::io::Read;
-        let mut bytes = Vec::new();
-        std::fs::File::open(&path)?
-            .take(4 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
-        anyhow::ensure!(
-            bytes.len() <= 4 * 1024 * 1024 && bytes.len() as u64 <= remaining,
-            "Untracked files exceed the line-count limit"
-        );
-        remaining -= bytes.len() as u64;
-        if bytes.iter().take(8000).any(|byte| *byte == 0) {
-            continue;
-        }
-        stats.added += bytes.iter().filter(|byte| **byte == b'\n').count() as u64
-            + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n"));
-    }
-    Ok(stats)
+    super::local_git::snapshot(directory)?.diff
 }
 fn remote_snapshot(
     api: &mut github::Api,
@@ -417,6 +343,13 @@ pub(crate) struct RemoteDetails {
 }
 /// One fresh GraphQL snapshot supplies both the discussion and its PR indicators.
 pub(crate) fn read_details(url: &str, previous: Option<&PullRequest>) -> Result<RemoteDetails> {
+    read_details_with(None, url, previous)
+}
+pub(crate) fn read_details_with(
+    github: Option<&super::github_auth::GitHub>,
+    url: &str,
+    previous: Option<&PullRequest>,
+) -> Result<RemoteDetails> {
     let url = url::Url::parse(url)?;
     anyhow::ensure!(
         url.scheme() == "https" && url.host_str() == Some("github.com"),
@@ -428,7 +361,7 @@ pub(crate) fn read_details(url: &str, previous: Option<&PullRequest>) -> Result<
         "Invalid pull request URL"
     );
     let repo = format!("{}/{}", parts[0], parts[1]);
-    let mut api = github::Api::new(Instant::now() + Duration::from_secs(55));
+    let mut api = github::Api::new(github, Instant::now() + Duration::from_secs(55));
     let snapshot = graphql::Snapshot::read_details(&api, &repo, parts[3].parse()?)?;
     let conversation = snapshot.conversation();
     anyhow::ensure!(
@@ -447,22 +380,40 @@ pub(crate) fn inspect(
     network: bool,
     now: u64,
 ) -> Status {
+    inspect_impl(repository, previous, network, now, None, None)
+}
+pub(crate) fn inspect_background(
+    github: Option<&super::github_auth::GitHub>,
+    cache: &super::local_git::Cache,
+    repository: Repository,
+    previous: Option<Status>,
+    network: bool,
+    now: u64,
+) -> Status {
+    inspect_impl(repository, previous, network, now, Some(cache), github)
+}
+fn inspect_impl(
+    repository: Repository,
+    previous: Option<Status>,
+    network: bool,
+    now: u64,
+    cache: Option<&super::local_git::Cache>,
+    github: Option<&super::github_auth::GitHub>,
+) -> Status {
     let mut result = previous.unwrap_or_else(|| Status::loading(repository.clone()));
     result.repository = repository.clone();
     result.loading = false;
     let update = || -> Result<Option<PullRequest>> {
         anyhow::ensure!(
-            git(
-                &repository.directory,
-                &["symbolic-ref", "--quiet", "--short", "HEAD"]
-            )? == repository.branch,
+            super::git::branch(&repository.directory).as_deref()
+                == Some(repository.branch.as_str()),
             "The branch changed. Refresh the session."
         );
-        let remote = git(&repository.directory, &["remote", "get-url", "origin"])?;
+        let remote = super::local_git::origin(&repository.directory)?;
         let Some(repo) = slug(&remote) else {
             return Ok(None);
         };
-        let mut api = github::Api::new(Instant::now() + Duration::from_secs(55));
+        let mut api = github::Api::new(github, Instant::now() + Duration::from_secs(55));
         let previous = result.pull_request.as_ref();
         let snapshot = remote_snapshot(&mut api, &repo, &repository.branch, previous)?;
         let Some(snapshot) = snapshot else {
@@ -482,34 +433,43 @@ pub(crate) fn inspect(
             }
         }
     }
-    result.local_error = None;
     if let Some(pr) = &mut result.pull_request {
         if let Some(pushed) = pr.last_push_at {
             let cutoff = last_rebase(&repository).unwrap_or(pushed).max(pushed);
             pr.new_comments = Some(pr.last_comment_at.is_some_and(|time| time > cutoff));
         }
-        pr.local_diff = None;
-        match local(&repository.directory) {
-            Ok(changes) => {
-                pr.local_changes = Some(changes);
-                if changes {
-                    match local_diff(&repository.directory) {
-                        Ok(stats) => pr.local_diff = Some(stats),
-                        Err(_) => {
-                            result.local_error = Some(
-                                "Local changes detected; line and commit counts are unavailable."
-                                    .into(),
-                            )
-                        }
+    }
+    result.local_error = None;
+    result.local_diff = None;
+    result.local_changes = match if let Some(cache) = cache {
+        cache.snapshot(&repository.directory)
+    } else {
+        super::local_git::snapshot(&repository.directory).map(std::sync::Arc::new)
+    } {
+        Ok(snapshot) => {
+            let changes = snapshot.dirty;
+            if changes {
+                match &snapshot.diff {
+                    Ok(stats) => result.local_diff = Some(stats.clone()),
+                    Err(_) => {
+                        result.local_error =
+                            Some("Local changes detected; line counts are unavailable.".into())
                     }
                 }
             }
-            Err(_) => {
-                pr.local_changes = None;
-                result.local_error =
-                    Some("Local changes could not be checked without fetching Git data.".into());
-            }
+            Some(changes)
         }
+        Err(_) => {
+            result.local_error =
+                Some("Local changes could not be checked without fetching Git data.".into());
+            None
+        }
+    };
+    // Preserve the existing PR fields for older/native consumers while local
+    // working-copy state is also available independently of a GitHub request.
+    if let Some(pr) = &mut result.pull_request {
+        pr.local_changes = result.local_changes;
+        pr.local_diff = result.local_diff.clone();
     }
     result
 }

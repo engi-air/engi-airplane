@@ -1,16 +1,16 @@
 (() => {
   'use strict';
 
-  window.AAMViews.createMessage = function createMessage({icon, safeHTML}) {
-    const {equal} = window.AAMViews.core;
+  window.EngiViews.createMessage = function createMessage({icon, safeHTML}) {
+    const {equal} = window.EngiViews.core;
 
     function createReply(reply) {
       const element = document.createElement('div');
-      element.className = 'aam-user-reply';
+      element.className = 'engi-user-reply';
 
       for (const field of ['question', 'answer']) {
         const text = document.createElement('div');
-        text.className = `aam-user-${field}`;
+        text.className = `engi-user-${field}`;
         text.textContent = String(reply[field] ?? '').replace(/^[\r\n]+|[\r\n]+$/g, '');
         element.append(text);
       }
@@ -23,19 +23,19 @@
 
       const user = model.role === 'user';
       if (previous === null || user !== (previous.role === 'user')) {
-        root.className = 'aam-message';
+        root.className = 'engi-message';
         root.innerHTML = `
-          <span class="aam-message-dot" aria-hidden="true"></span>
+          <span class="engi-message-dot" aria-hidden="true"></span>
           ${user ? `
-            <div class="aam-user-layout"><div class="aam-user-card"></div>
-            <span class="aam-user-marker" aria-hidden="true">${icon('person')}</span></div>
+            <div class="engi-user-layout"><div class="engi-user-card"></div>
+            <span class="engi-user-marker" aria-hidden="true">${icon('person')}</span></div>
           ` : '<div data-bind="content" style="display: contents"></div>'}
         `;
         previous = null;
       }
 
-      root.classList.toggle('aam-latest', model.latest);
-      root.classList.toggle('aam-user-message', user);
+      root.classList.toggle('engi-latest', model.latest);
+      root.classList.toggle('engi-user-message', user);
 
       if (model.history && model.id) {
         root.dataset.renderKey = `message:${model.id}`;
@@ -47,7 +47,7 @@
         !equal(model.questionReplies, previous.questionReplies);
       if (!contentChanged) return;
 
-      const content = user ? root.querySelector('.aam-user-card') : root.querySelector('[data-bind="content"]');
+      const content = user ? root.querySelector('.engi-user-card') : root.querySelector('[data-bind="content"]');
       const replies = user && model.questionReplies?.length ? model.questionReplies : null;
       if (replies) {
         content.replaceChildren(...replies.map(createReply));

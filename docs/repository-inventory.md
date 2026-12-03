@@ -49,9 +49,67 @@ reported separately while the in-memory inventory remains available. No credenti
 conversations or tool results are cached by this feature.
 
 Repositories settings show worktree/PR counts and discovery errors. A missing
-GitHub origin or unavailable `gh` authentication does not suppress local rows.
+GitHub origin or unavailable GitHub API authentication does not suppress local rows.
 Only GitHub.com `origin` is supported by this inventory; upstream-only PR discovery
 and other hosts are not implemented. Closed/merged PRs remain associated with local worktrees; they do not become standalone launch candidates.
+
+## Native repository reads and GitHub access
+
+Background Git reads use `git2`/libgit2, including linked worktrees, HEAD, branches,
+upstream counts, reflog and working-copy diffs. They do not invoke Git, register
+external filters, run hooks, write the index, fetch objects or use credential helpers.
+The two monitor readers share a bounded one-second snapshot cache; explicit
+operation refreshes read fresh state and invalidate the affected cached worktree.
+Status, diff, binary detection and upstream counts come from one local snapshot.
+
+GitHub requests use one pooled `octocrab` client for REST and GraphQL, preserving
+the existing batched queries, cursor pagination and CI/review interpretation.
+The monitor owns the client, credentials status and local snapshot cache and
+passes them to workers explicitly. Each logical API refresh retains its client
+when the account changes. Requests have a 12-second total limit, a 2 MiB response
+limit, no automatic redirects or retries, and shared per-connection rate-limit
+backoff. Errors retain the previous snapshot rather than reporting a clean state.
+
+Connect in **Settings → Integrations → GitHub** with a personal access token or
+choose **Import from GitHub CLI**. Import runs `gh auth token --hostname github.com`
+only after that explicit action. The verified token is stored in the host system
+credential store and loaded once at startup; frontends and disk caches receive
+only connection status. On macOS storage uses the Security framework directly.
+An imported token is a copy: expiration or revocation requires reconnection.
+Permissions must cover the selected repositories, PRs/reviews, commit statuses
+and checks; marking a draft ready also needs PR write permission.
+
+Explicit commit, discard, worktree and remote Git operations still use Git CLI;
+they are separate from discovery. Migrating those operations, including SSH-agent
+transport, is a separate step.
+
+Native filesystem scans use bounded worker concurrency and cooperative scan/line
+limits. A four-second deadline is checked after status collection and during diff
+iteration; it cannot forcibly interrupt an individual libgit2/filesystem call.
+No replacement job is spawned while that scheduler still owns its current job.
+
+### Reader measurements
+
+Development-build measurements on 2026-12-03, five fresh local snapshots per
+checkout (the one-second cache is bypassed):
+
+| Checkout | CLI elapsed | Native elapsed | CLI CPU | Native CPU | Child processes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| engi-airplane | 1.137 s | 0.284 s | 0.560 s | 0.284 s | 35 → 0 |
+| acki-nacki | 1.233 s | 0.549 s | 0.854 s | 0.474 s | 35 → 0 |
+
+CLI CPU includes both the reader process and its children. The reference runs
+seven former inspection commands per snapshot using the old timeout wrapper,
+with external fsmonitor disabled. It omits CLI output parsing and untracked-file
+content reads, so it is not an end-to-end UI benchmark. Native measurements
+include status, diff, untracked contents, binary detection and upstream counts.
+These numbers do not estimate the monitor's total CPU consumption.
+
+Reproduce with `cargo test --bin engi-airplane
+app::local_git::tests::benchmark_native_and_cli_readers -- --ignored --nocapture`;
+set `ENGI_AIRPLANE_GIT_BENCH_REPO` to choose another checkout. The probe is read-only and
+makes no network requests. The running 0.4.0+2184 monitor was also observed with
+no direct `git` or `gh` children while background monitoring was active.
 
 ## Saved Codex sessions
 

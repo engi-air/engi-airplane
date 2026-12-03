@@ -1,0 +1,38 @@
+name: Engi AIR plane
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-3-dev libsqlite3-dev
+      - name: Check toolchain
+        run: rustc --version && cargo --version && node --version
+      - name: Test Rust
+        run: cargo test --locked --bin engi-airplane
+      - name: Test history merging
+        run: node tests/chat_history_merge.js
+      - name: Check frontend JavaScript
+        run: find src/web -path src/web/vendor -prune -o -name '*.js' -exec node --check {} \;
+      - name: Check WebKit component updates
+        if: runner.os == 'macOS'
+        run: |
+          swift scripts/check-web-components.swift
+          swift scripts/check-web-new-conversation.swift
+      - name: Build release executable
+        run: cargo build --release --locked --bin engi-airplane

@@ -84,7 +84,7 @@ fn rollout_client(value: &serde_json::Value) -> Client {
         DESKTOP
     } else if matches!(
         meta["originator"].as_str(),
-        Some("codex-tui" | "ai_agent_monitor")
+        Some("codex-tui" | "engi_airplane")
     ) {
         Client::Terminal
     } else {
@@ -829,7 +829,11 @@ impl RolloutReader {
                                 MessageRole::Agent
                             },
                             text,
-                            images: vec![],
+                            images: if payload["role"] == "user" {
+                                images::input_images(&payload["content"])
+                            } else {
+                                vec![]
+                            },
                         }));
                     }
                 }
@@ -1226,7 +1230,7 @@ mod tests {
         for (source, originator, client) in [
             ("cli", "codex-tui", Client::Terminal),
             ("vscode", "codex-tui", Client::Terminal),
-            ("vscode", "ai_agent_monitor", Client::Terminal),
+            ("vscode", "engi_airplane", Client::Terminal),
             ("vscode", "codex_vscode", Client::VSCode),
             ("vscode", "Codex Desktop", DESKTOP),
         ] {

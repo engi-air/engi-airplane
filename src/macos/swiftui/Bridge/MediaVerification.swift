@@ -60,7 +60,7 @@ import SwiftUI
         rootView: ImageGallery(images: images).frame(width: 560).background(rgb(0x14151c)))
     let size = gallery.sizeThatFits(in: CGSize(width: 560, height: 2000))
     guard size.width == 560, size.height > 0, size.height <= 232 else { return false }
-    if let path = ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"] {
+    if let path = ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"] {
         let view = gallery.view
         view.frame = NSRect(origin: .zero, size: size)
         view.layoutSubtreeIfNeeded()

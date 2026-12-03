@@ -13,7 +13,7 @@ M/G/H render one flat session list, ordered first by application and then by nat
 
 **SE-02 (M/H implemented; G differs):** Hiding application headings MUST NOT merge groups, change their ordering, remove robot controls, or add a separate keyboard target for the application icon. Clicking the title still opens that session in its host application. G still displays application name/icon headings; parity is pending. M resolves bundle ID/file icons, G desktop-entry/theme icons, H fixture assets; unresolved native icons use a generic application fallback.
 
-Sources: [M](../../../src/macos/menu.rs) `render_rows`, `client_icon`, `SessionRowView::set_highlight`; [G](../../../src/linux/ui.rs) `refresh`, `Row::update`; [M geometry](../../../src/macos/session_layout.rs); [H](../../../src/web/monitor.js) `sessionMarkup`, `render`, [CSS](../../../src/web/monitor.css) `.aam-open-destination`, `.aam-meta`.
+Sources: [M](../../../src/macos/menu.rs) `render_rows`, `client_icon`, `SessionRowView::set_highlight`; [G](../../../src/linux/ui.rs) `refresh`, `Row::update`; [M geometry](../../../src/macos/session_layout.rs); [H](../../../src/web/monitor.js) `sessionMarkup`, `render`, [CSS](../../../src/web/monitor.css) `.engi-open-destination`, `.engi-meta`.
 
 <a id="sessions-header"></a>
 ## Session header anatomy and targets
@@ -43,7 +43,7 @@ Sources: [M](../../../src/macos/menu.rs) `render_rows`, `client_icon`, `SessionR
 
 **SE-ROBOT-03 (S):** System reduced-motion disables eye animation, leaving both working eyes steadily green. H uses `prefers-reduced-motion`, M uses the workspace accessibility preference, G uses GTK's enable-animations preference. The app's *Menu bar animation* setting does not control session markers. Discovery redraws must not restart eye motion; native frontends use an owner-held monotonic epoch. Artwork, click targets and thread geometry remain fixed; native robot drawing is14×11 centered in the existing button bounds, with no extra vertical offset. The thread starts at the robot's normal contour.
 
-Sources: [shared motion](../../../src/robot_motion.rs) `sample`; [AppKit robot](../../../src/macos/session_robot.rs) `advance`, `draw_robot`, `bottom_contour_in`; [AppKit controller](../../../src/macos/menu.rs) `advance_robot_eyes`; [GTK drawing](../../../src/linux/widgets.rs) `robot`, [GTK owner](../../../src/linux/ui.rs) `robot_epoch`; [HTML](../../../design/previews/monitor-ui.html) `aam-eye-blink`, `status`.
+Sources: [shared motion](../../../src/robot_motion.rs) `sample`; [AppKit robot](../../../src/macos/session_robot.rs) `advance`, `draw_robot`, `bottom_contour_in`; [AppKit controller](../../../src/macos/menu.rs) `advance_robot_eyes`; [GTK drawing](../../../src/linux/widgets.rs) `robot`, [GTK owner](../../../src/linux/ui.rs) `robot_epoch`; [HTML](../../../design/previews/monitor-ui.html) `engi-eye-blink`, `status`.
 
 Acceptance: observe at least two cycles; verify green eyes alternate while head size/body opacity and row geometry/hover target remain fixed. Confirm the green status disc and small solid play triangle remain stationary in both themes, including after an approval resolves to working. Refresh discovery mid-cycle without a restart. Change working to request/idle and verify motion stops with correct eye color. Enable reduced motion and verify normal-sized static robot with both green eyes. Scroll across a group boundary and verify the application heading scrolls with its group and never covers a robot. Source/build checks verify M; GTK runtime and browser visual checks remain required.
 
@@ -57,7 +57,7 @@ M builds earlier chronological labels plus an anchor if the previously-latest me
 Markdown native common source: [parser](../../../src/domain/markdown.rs) `parse`. Supports emphasis,strong,strike,headings,ordered/unordered/task lists,quotes,inline/fenced code,hard breaks and rule text. Soft breaks become spaces. Raw HTML is literal text, not executed. Images are not fetched. Links are only HTTP, HTTPS or mailto; local/command URLs stay text. GFM pipe tables are enabled. The parser preserves table/row/column identity, header state, alignment and inline styles; text-only projections use visible cell separators and row breaks. On macOS, table columns are measured from their unwrapped cell text using the displayed fonts and padding. The table fills at least its message viewport; its document width is the measured content width capped at twice that viewport. Overflow enables a native horizontal scroller; text beyond the cap wraps within its column. Vertical gestures over a table continue scrolling the session list; horizontal gestures and Shift-wheel scroll the table. Each table scrolls independently, without widening adjacent prose. Rebuilding a message (including host width changes) resets that table's horizontal offset. GNOME retains its text projection; this macOS addition does not claim GNOME parity. The current SwiftUI and web syntax-color contract is specified in [SES-SYNTAX](#ses-syntax); legacy renderers described in this paragraph do not consume syntax colors. M uses attributed NSTextField for ordinary messages and a read-only selectable TextKit1 NSTextView per table, with ordinary-width attributed labels for surrounding prose; G renders Pango markup. G preserves textual list/quote projection but does not reproduce M's paragraph indentation; exact typography is platform-specific.
 
 
-Sources: [M markdown](../../../src/macos/markdown.rs) `message`, `attributed`; [G model](../../../src/linux/model.rs) `markup`; [G widgets](../../../src/linux/widgets.rs) `message`; [H CSS/fixtures](../../../design/previews/monitor-ui.html) `.aam-message`, `sessionMarkup`.
+Sources: [M markdown](../../../src/macos/markdown.rs) `message`, `attributed`; [G model](../../../src/linux/model.rs) `markup`; [G widgets](../../../src/linux/widgets.rs) `message`; [H CSS/fixtures](../../../design/previews/monitor-ui.html) `.engi-message`, `sessionMarkup`.
 
 <a id="sessions-images"></a>
 ## Embedded agent images
@@ -162,7 +162,7 @@ Sources: [M control](../../../src/macos/stop_button.rs) `StopButton`, [M host](.
 <a id="sessions-prototype-history-controls"></a>
 ## Header history controls
 
-H preview and the default macOS SwiftUI frontend: an expanded session shows Previous message (up arrow with a dot below) and Latest message only (down arrow with a baseline) immediately before its disclosure button. Collapsing the session hides both controls. Previous loads one older message per activation, retaining the currently displayed history. It is disabled while loading and after history is exhausted. Latest discards displayed history and leaves the current message, request, composer and metadata intact; it is disabled when no older messages are displayed. The preview fixture provides three older messages and resets its history cursor on Latest, so a subsequent Previous starts with the nearest older message again. The previous message control beside the message body is removed in this experiment. The live Web Access renderer and diagnostic AppKit frontend retain their older message-body history controls. Native Latest resets only this session’s window history, advances its request generation, ignores a pending old read, and leaves Telegram/Web histories unchanged. The next Previous starts at the nearest older message again. Sources: `src/web/monitor.js` `sessionMarkup`, click handler (`options.preview`); `design/previews/mock-data.js` history/latest handlers; `src/web/monitor.css` `.aam-history-controls`.
+H preview and the default macOS SwiftUI frontend: an expanded session shows Previous message (up arrow with a dot below) and Latest message only (down arrow with a baseline) immediately before its disclosure button. Collapsing the session hides both controls. Previous loads one older message per activation, retaining the currently displayed history. It is disabled while loading and after history is exhausted. Latest discards displayed history and leaves the current message, request, composer and metadata intact; it is disabled when no older messages are displayed. The preview fixture provides three older messages and resets its history cursor on Latest, so a subsequent Previous starts with the nearest older message again. The previous message control beside the message body is removed in this experiment. The live Web Access renderer and diagnostic AppKit frontend retain their older message-body history controls. Native Latest resets only this session’s window history, advances its request generation, ignores a pending old read, and leaves Telegram/Web histories unchanged. The next Previous starts at the nearest older message again. Sources: `src/web/monitor.js` `sessionMarkup`, click handler (`options.preview`); `design/previews/mock-data.js` history/latest handlers; `src/web/monitor.css` `.engi-history-controls`.
 
 The default macOS SwiftUI frontend displays sending progress on the activated approval, single-question choice, Send answer or composer button. Mouse and keyboard submissions share this target tracking. Progress replaces the label visually while retaining its geometry and accessible name; all request response controls are disabled until delivery settles. A failed send removes progress and preserves the draft/answers for retry. A request initiated elsewhere has no locally activated button; its first approval action or Send answer is used for progress. Native delivery uses actual monitor state, without the prototype's artificial two-second delay. Sources: `State/SessionCommands.swift`, `State/SessionModel.swift`, `Views/Requests.swift`, `Design/SendingLabel.swift`.
 
@@ -210,7 +210,7 @@ Sources: `domain/history.rs` `Message`, `Anchor`; `agents/history.rs`
 `jsonl_from`, `codex_conversation`, `claude_conversation`;
 `actors/monitor/input_history.rs`; `actors/human/swiftui/projection.rs`;
 `State/SessionModel.swift`, `State/SessionCommands.swift`, `Views/UserMessage.swift`,
-`Design/SessionThreadLine.swift`; prototype `recordUserReply` / `.aam-user-card`.
+`Design/SessionThreadLine.swift`; prototype `recordUserReply` / `.engi-user-card`.
 
 The current native working robot uses the prototype's pale mint vertical shell
 gradient, a 3pt near / 9pt soft outer mint halo and a gentle interior reflection.
@@ -297,7 +297,7 @@ Sources: `src/domain/syntax.rs` (`highlight`, `generate`, `Cache`),
 `src/macos/swiftui/Markdown/MarkdownModels.swift` (`MarkdownModel`),
 `src/macos/swiftui/Markdown/RichText.swift` (`SyntaxColors`, `richText`),
 `src/web/server/projection.rs` (`code_html`), `src/web/monitor.js` (`safeHTML`),
-`src/web/monitor.css` (`.aam-code-token`).
+`src/web/monitor.css` (`.engi-code-token`).
 
 
 <a id="ses-list-continuations"></a>
@@ -354,7 +354,7 @@ vertical offset, with the same doubled gradient layer and base color as robots.
 
 Sources: `MessageMarkers`, `MessageMarker`, `SessionThreadLine`,
 `HumanThreadMarker`, `MessageBlock`, `RightAlignedMessageLayout`;
-`src/web/monitor.js` (`layout`), `src/web/monitor.css` (`.aam-user-timeline`).
+`src/web/monitor.js` (`layout`), `src/web/monitor.css` (`.engi-user-timeline`).
 Verification: `verifyMessageGalleries` checks person geometry; the browser fixture
 checks its center against the line and verifies gradient/offset assignment.
 GNOME and Telegram presentation are not changed by this contract.
@@ -498,7 +498,7 @@ Sources: `SessionChatView`, `SessionHeader`, `SessionComposer`,
 `SessionChatScroll::{ChatScrollController,ChatScrollObserver}`,
 `SessionChat::{enterChat,leaveChat}`, `HistoryPaging`, `MonitorStore::{apply,applyDelta}`,
 `monitor.js::{openSession,backToSessions,sessionMarkup,composerMarkup,stopMarkup}`,
-`.aam-session-mode` in shared/remote CSS, `remote.js::{send,present,offline}`,
+`.engi-session-mode` in shared/remote CSS, `remote.js::{send,present,offline}`,
 `web::Input::Interrupt`, `web::projection::session`. Verification:
 `scripts/check-web-session-view.swift`, `scripts/check-web-session-history.swift`,
 `interrupt_is_authenticated_and_revalidates_the_current_session`
@@ -522,11 +522,11 @@ The metadata order is directory, model (when known), branch (last). Below it, an
 
 **SE-PR-03 — Cache and refresh.** The monitor owns a shared cache keyed by working directory and branch. Sessions with the same scope share reads; frontends only project snapshots. The legacy `RefreshPullRequest` command remains supported internally but is not exposed by the panel. Remote data has a five-minute TTL; local changes refresh approximately every 15 seconds for a cached PR, serially in a background worker. Failed remote reads retry on a 60-second schedule. An internal explicit refresh can bypass the TTL and coalesces while loading. Branch changes cannot project the previous branch's result. Only enabled applications are observed. The cache survives restart in `pull-request-cache.json` with mode 0600; it stores PR metadata/flags, not raw comments or credentials. Reads/writes are bounded and serialized; no fetch, push or review mutation is performed.
 
-**SE-PR-04 — Empty/unavailable.** A successful no-PR result hides the footer. First lookup shows `Checking pull request…`; a failed first lookup shows `Pull request unavailable` with an explanatory tooltip. A failed refresh retains cached PR data plus a warning; local Git failure omits the numeric local-change counts and explains that local changes are unknown. GitHub CLI (`gh`) must be installed and authenticated. Discovery currently uses the `origin` GitHub repository and an open PR with `origin-owner:branch`; fork-to-upstream PR discovery, GitHub Enterprise and other hosting providers are not implemented. API pagination caps at 1,000 records per endpoint and each refresh is time bounded; failures never silently report a partial clean state. Local change checks use local HEAD and do not require fetching the PR head.
+**SE-PR-04 — Empty/unavailable.** A successful no-PR result hides the footer. First lookup shows `Checking pull request…`; a failed first lookup shows `Pull request unavailable` with an explanatory tooltip. A failed refresh retains cached PR data plus a warning; local Git failure omits the numeric local-change counts and explains that local changes are unknown. GitHub must be connected in Settings → Integrations; background reads use direct API requests and native Git reads. Discovery currently uses the `origin` GitHub repository and an open PR with `origin-owner:branch`; fork-to-upstream PR discovery, GitHub Enterprise and other hosting providers are not implemented. API pagination caps at 1,000 records per endpoint and each refresh is time bounded; failures never silently report a partial clean state. Local change checks use local HEAD and do not require fetching the PR head.
 
 Acceptance: approved + later comment + dirty files renders three independent indicators; a behind-only clean checkout has no local-change indicator; an author reply leaves the comment dot unchanged; push/rebase invalidates a previous-head approval; a pending requested reviewer shows waiting; switching branches never flashes the former branch's PR; background refresh retains the cached title; a network error preserves the title; a branch without an open PR hides the footer.
 
-Sources: [`domain/pull_request.rs`](../../../src/domain/pull_request.rs), [`app/pull_requests`](../../../src/app/pull_requests/mod.rs) (`summarize`, `last_push`, `local`, `inspect`), [`monitor/pull_requests.rs`](../../../src/actors/monitor/pull_requests.rs) (`Checker`), native [`PullRequestFooter.swift`](../../../src/macos/swiftui/Views/PullRequestFooter.swift), shared [`monitor.js`](../../../src/web/monitor.js) (`pullRequestMarkup`), [`monitor.css`](../../../src/web/monitor.css) (`.aam-pr`). GNOME GTK does not yet render PR metadata; its existing model and branch rows retain their platform presentation, now in model-before-branch order.
+Sources: [`domain/pull_request.rs`](../../../src/domain/pull_request.rs), [`app/pull_requests`](../../../src/app/pull_requests/mod.rs) (`summarize`, `last_push`, `local`, `inspect`), [`monitor/pull_requests.rs`](../../../src/actors/monitor/pull_requests.rs) (`Checker`), native [`PullRequestFooter.swift`](../../../src/macos/swiftui/Views/PullRequestFooter.swift), shared [`monitor.js`](../../../src/web/monitor.js) (`pullRequestMarkup`), [`monitor.css`](../../../src/web/monitor.css) (`.engi-pr`). GNOME GTK does not yet render PR metadata; its existing model and branch rows retain their platform presentation, now in model-before-branch order.
 
 
 <a id="sessions-fixed-list-header"></a>
@@ -544,14 +544,14 @@ or stationary header fill is used. The scroller starts below the header, so sess
 text cannot overlap fixed controls. SwiftUI observes the offset only in the
 artwork view; per-pixel scrolling does not rebuild the header controls. Settings
 and dedicated chat retain their own headers. Source: `MonitorListView`,
-`MonitorDocument::includeHeader`, `MonitorMetrics`, `.aam-list > .aam-brand`.
+`MonitorDocument::includeHeader`, `MonitorMetrics`, `.engi-list > .engi-brand`.
 Regression: `scripts/check-web-session-view.swift` checks the header's viewport
 position after moving the session list's scroll offset.
 
 
 The unfocused message composer shares the human-message card's low-opacity fill,
 thin muted rim and 12pt/px corner radius (SwiftUI `HumanMessageSurface`; web
-`.aam-compose-input:not(:focus)` / `.aam-user-card`). Focus retains the existing
+`.engi-compose-input:not(:focus)` / `.engi-user-card`). Focus retains the existing
 editing surface and keyboard outline. Neither transition changes padding or
 control height; web uses an inset rim to avoid adding border-box height.
 

@@ -12,13 +12,13 @@ import {editorWindowIndex} from './activation.js';
 
 export default class MonitorPanel extends Extension {
     enable() {
-        this._button = new PanelMenu.Button(0.5, 'Engi Airplane', true);
+        this._button = new PanelMenu.Button(0.5, 'Engi AIR plane', true);
         const box = new St.BoxLayout({style_class: 'panel-status-menu-box'});
         this._art = new St.Widget({layout_manager: new Clutter.BinLayout(), width: 22, height: 22, y_align: Clutter.ActorAlign.CENTER});
-        this._baseIcon = this._icon('ai-agent-monitor-symbolic.svg');
+        this._baseIcon = this._icon('engi-airplane-symbolic.svg');
         this._art.add_child(this._baseIcon);
-        this._leftEye = this._icon('ai-agent-monitor-eyes-left-symbolic.svg');
-        this._rightEye = this._icon('ai-agent-monitor-eyes-right-symbolic.svg');
+        this._leftEye = this._icon('engi-airplane-eyes-left-symbolic.svg');
+        this._rightEye = this._icon('engi-airplane-eyes-right-symbolic.svg');
         for (const eye of [this._leftEye, this._rightEye]) {
             eye.set_style('icon-size: 22px; color: #33d17a;');
             this._art.add_child(eye);
@@ -58,17 +58,17 @@ export default class MonitorPanel extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._button, 0, 'right');
         this._button.hide();
         this._activation = Gio.DBusExportedObject.wrapJSObject(
-            '<node><interface name="io.github.melsomino.AIAgentMonitor.Panel">' +
+            '<node><interface name="io.github.melsomino.engi-airplane.Panel">' +
             '<method name="ActivateEditor"><arg type="s" direction="in"/>' +
             '<arg type="u" direction="in"/><arg type="b" direction="out"/>' +
             '</method></interface></node>', this);
-        this._activation.export(Gio.DBus.session, '/io/github/melsomino/AIAgentMonitor/Panel');
+        this._activation.export(Gio.DBus.session, '/io/github/melsomino/engi-airplane/Panel');
         // The Rust window detects this name and enables panel-specific behavior.
         this._panelName = Gio.bus_own_name(Gio.BusType.SESSION,
-            'io.github.melsomino.AIAgentMonitor.Panel', Gio.BusNameOwnerFlags.NONE,
+            'io.github.melsomino.engi-airplane.Panel', Gio.BusNameOwnerFlags.NONE,
             null, null, null);
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION,
-            'io.github.melsomino.AIAgentMonitor', Gio.BusNameWatcherFlags.NONE,
+            'io.github.melsomino.engi-airplane', Gio.BusNameWatcherFlags.NONE,
             (connection, _name, owner) => this._connect(connection, owner),
             () => this._disconnect());
         this._mapId = global.window_manager.connect('map', (_wm, actor) => {
@@ -97,7 +97,7 @@ export default class MonitorPanel extends Extension {
                     this._createProxy(connection, owner, cancellable);
                 } catch (error) {
                     if (!cancellable.is_cancelled())
-                        console.error(`Engi Airplane: ${error.message}`);
+                        console.error(`Engi AIR plane: ${error.message}`);
                 }
             });
     }
@@ -121,7 +121,7 @@ export default class MonitorPanel extends Extension {
 
     _createProxy(connection, owner, cancellable) {
         Gio.DBusProxy.new(connection, Gio.DBusProxyFlags.NONE, null, owner,
-            '/io/github/melsomino/AIAgentMonitor', 'io.github.melsomino.AIAgentMonitor',
+            '/io/github/melsomino/engi-airplane', 'io.github.melsomino.engi-airplane',
             cancellable, (_source, response) => {
                 try {
                     const proxy = Gio.DBusProxy.new_finish(response);
@@ -137,7 +137,7 @@ export default class MonitorPanel extends Extension {
                     }
                 } catch (error) {
                     if (!cancellable.is_cancelled())
-                        console.error(`Engi Airplane: ${error.message}`);
+                        console.error(`Engi AIR plane: ${error.message}`);
                 }
             });
     }
@@ -198,12 +198,12 @@ export default class MonitorPanel extends Extension {
         this._working = count('Working') > 0;
         this._animation = this._proxy?.get_cached_property('Animation')?.deep_unpack() ?? true;
         this._baseIcon.gicon = new Gio.FileIcon({file: this.dir.get_child(
-            this._working ? 'ai-agent-monitor-outline-symbolic.svg' : 'ai-agent-monitor-symbolic.svg')});
+            this._working ? 'engi-airplane-outline-symbolic.svg' : 'engi-airplane-symbolic.svg')});
         if (count('Visible'))
             this._button.add_style_pseudo_class('checked');
         else
             this._button.remove_style_pseudo_class('checked');
-        this._button.set_accessible_name(`Engi Airplane, ${count('Working')} working, ${count('Finished')} finished, ${count('Pending')} requests`);
+        this._button.set_accessible_name(`Engi AIR plane, ${count('Working')} working, ${count('Finished')} finished, ${count('Pending')} requests`);
         this._animateEyes(false);
         const shortcut = this._proxy?.get_cached_property('Shortcut')?.deep_unpack() ?? '';
         if (shortcut !== this._shortcut) {
@@ -233,7 +233,7 @@ export default class MonitorPanel extends Extension {
     }
 
     _isPanel(window) {
-        return window && window.get_pid() === this._pid && window.get_title() === 'Engi Airplane';
+        return window && window.get_pid() === this._pid && window.get_title() === 'Engi AIR plane';
     }
 
     _toggle() {
@@ -249,7 +249,7 @@ export default class MonitorPanel extends Extension {
                     }
                 } catch (error) {
                     if (!this._cancellable?.is_cancelled())
-                        console.error(`Engi Airplane: ${error.message}`);
+                        console.error(`Engi AIR plane: ${error.message}`);
                 }
             });
     }

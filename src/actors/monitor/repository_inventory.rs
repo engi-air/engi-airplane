@@ -1,4 +1,5 @@
 //! Persistent, cancellation-safe background repository inventory scheduler.
+use std::sync::Arc;
 use crate::domain::{repository::Repository, repository_inventory::Inventory};
 use std::{collections::BTreeMap, future::Future, path::Path, pin::Pin, time::Duration};
 const LOCAL_TTL: u64 = 30;
@@ -12,6 +13,8 @@ struct Entry {
 }
 type Job = Pin<Box<dyn Future<Output = (String, Inventory, bool, u64)> + Send>>;
 pub(super) struct Checker {
+    github: Option<crate::app::github_auth::GitHub>,
+    cache: Arc<crate::app::local_git::Cache>,
     entries: BTreeMap<String, Entry>,
     wanted: BTreeMap<String, Repository>,
     job: Option<Job>,
@@ -52,12 +55,18 @@ impl Checker {
             })
             .collect();
         Self {
+            github: None,
+            cache: Arc::new(Default::default()),
             entries,
             wanted: BTreeMap::new(),
             job: None,
             enabled: !cfg!(test),
             sequence: 0,
         }
+    }
+    pub fn configure(&mut self, github: crate::app::github_auth::GitHub, cache: Arc<crate::app::local_git::Cache>) {
+        self.github = Some(github);
+        self.cache = cache;
     }
     pub fn observe(&mut self, repositories: &[Repository]) {
         self.wanted = repositories
@@ -172,11 +181,14 @@ impl Checker {
                 let network = entry.local_due != 0 && entry.remote_due <= super::now();
                 let generation = entry.generation;
                 let cached = self.state();
+                let github = self.github.clone();
+                let cache = self.cache.clone();
                 self.job = Some(Box::pin(async move {
                     let input = repository.clone();
                     let fallback = previous.clone();
                     let mut value = tokio::task::spawn_blocking(move || {
-                        crate::app::repository_inventory::inspect(
+                        crate::app::repository_inventory::inspect_background(
+                            github.as_ref(), &cache,
                             &input,
                             previous,
                             network,
@@ -335,6 +347,9 @@ mod tests {
             name: "Demo".into(),
             path: "/work".into(),
         }]);
+        // Only the stale completion is under test; a due remote refresh is a
+        // different job and can finish immediately with the native reader.
+        checker.entries.get_mut("/work").unwrap().remote_due = super::super::now() + 300;
         let old_generation = checker.entries["/work"].generation;
         let old = checker.entries["/work"].value.clone();
         let mut updated = old.clone();

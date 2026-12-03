@@ -86,7 +86,7 @@ pub fn activate_application(client: crate::domain::session::Client, target: Opti
         return open_target(value);
     }
     let bundle = match client {
-        Client::Monitor => "com.melsomino.ai-agent-monitor",
+        Client::Monitor => "com.melsomino.engi-airplane",
         Client::VSCode => "com.microsoft.VSCode",
         Client::Terminal => "com.apple.Terminal",
         Client::Desktop { app_path, .. } => {
@@ -361,7 +361,7 @@ pub fn notify_passive(message: &core::Notification) {
     let callback = RcBlock::new(|error: *mut NSError| {
         // SAFETY: Valid NSError or null for the lifetime of this callback.
         if let Some(error) = unsafe { error.as_ref() } {
-            eprintln!("ai-agent-monitor: {}", error.localizedDescription());
+            eprintln!("engi-airplane: {}", error.localizedDescription());
         }
     });
     UNUserNotificationCenter::currentNotificationCenter()
@@ -375,7 +375,6 @@ pub fn run(command: NativeCommand) -> Result<()> {
     let app: Retained<MonitorApplication> =
         unsafe { msg_send![MonitorApplication::class(), sharedApplication] };
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    crate::macos::settings::migrate_legacy_preferences();
     if let NativeCommand::OpenTarget(target) = &command {
         if !open_target(target) {
             bail!("VS Code could not open this target");

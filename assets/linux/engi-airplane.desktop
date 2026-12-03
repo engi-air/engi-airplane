@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Engi Airplane
+Name=Engi AIR plane
 Comment=Monitor coding agent sessions and answer requests
-Exec=AIAgentMonitor sessions
-Icon=ai-agent-monitor
+Exec=engi-airplane sessions
+Icon=engi-airplane
 Terminal=false
 Categories=Development;Utility;
 StartupNotify=false

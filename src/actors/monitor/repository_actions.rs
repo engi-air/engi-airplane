@@ -20,15 +20,22 @@ pub(super) enum ResultValue {
     },
 }
 pub(super) struct Actions {
+    github: Option<crate::app::github_auth::GitHub>,
+    cache: Arc<crate::app::local_git::Cache>,
     plan: Option<Plan>,
     jobs: JoinSet<Result<ResultValue, String>>,
 }
 impl Actions {
     pub fn new() -> Self {
         Self {
+            github: None,
+            cache: Arc::new(Default::default()),
             plan: None,
             jobs: JoinSet::new(),
         }
+    }
+    pub fn configure(&mut self, github: crate::app::github_auth::GitHub, cache: Arc<crate::app::local_git::Cache>) {
+        self.github = Some(github); self.cache = cache;
     }
     pub fn busy(&self) -> bool {
         !self.jobs.is_empty()
@@ -129,9 +136,10 @@ impl Actions {
                     state.repository_action = Status {
                         phase: "running".into(), operation_id: Some(id.clone()), ..Default::default()
                     };
-                    self.jobs.spawn(async move {
+                    let github = self.github.clone();
+                self.jobs.spawn(async move {
                         tokio::task::spawn_blocking(move || {
-                            crate::app::pull_requests::github::mark_ready(&url)
+                            crate::app::pull_requests::github::mark_ready(github.as_ref(), &url)
                                 .map_err(|error| format!("{error:#}"))?;
                             Ok(ResultValue::ReadyPullRequest { id, url })
                         }).await.map_err(|_| "Could not mark pull request ready".to_owned())?
@@ -298,9 +306,11 @@ impl Actions {
                         plan: Some(plan.view.clone()),
                         ..Default::default()
                     };
+                    let cache = self.cache.clone();
                     self.jobs.spawn(async move {
                         tokio::task::spawn_blocking(move || {
                             let outcome = worktree_operations::execute(plan, &option, &message);
+                            cache.invalidate(&affected_path);
                             let now = super::now();
                             let inventory =
                                 crate::app::repository_inventory::inspect_after_operation(
@@ -552,7 +562,7 @@ mod tests {
             };
             if target == "terminal" {
                 let parsed = url::Url::parse(&url).unwrap();
-                assert_eq!(parsed.scheme(), "agent-monitor-terminal");
+                assert_eq!(parsed.scheme(), "engi-airplane-terminal");
                 let fields = parsed.query_pairs().into_owned().collect::<std::collections::HashMap<_, _>>();
                 assert_eq!(fields["id"], "managed-thread");
                 assert_eq!(fields["cwd"], directory.path().to_string_lossy());

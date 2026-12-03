@@ -245,10 +245,63 @@ fn detail_snapshot_refreshes_requested_review_even_with_an_old_changes_requested
 #[test]
 #[ignore = "read-only detail probe requiring explicitly supplied GitHub repository and PR"]
 fn live_selected_pull_request_details_refresh_metadata() {
-    let repo = std::env::var("AAM_TEST_PR_REPO").unwrap();
-    let number = std::env::var("AAM_TEST_PR_NUMBER").unwrap();
-    let data = read_details(&format!("https://github.com/{repo}/pull/{number}"), None).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let github = crate::app::github_auth::GitHub::new(runtime.handle().clone());
+    github.load();
+    let repo = std::env::var("ENGI_AIRPLANE_TEST_PR_REPO").unwrap();
+    let number = std::env::var("ENGI_AIRPLANE_TEST_PR_NUMBER").unwrap();
+    let data = read_details_with(Some(&github), &format!("https://github.com/{repo}/pull/{number}"), None).unwrap();
     println!("PR {}: review {:?}, CI {:?}, {} discussion entries, requested reviewers {:?}", data.pull_request.number,
         data.pull_request.review, data.pull_request.ci, data.conversation.comments.len(), data.conversation.requested_reviewers);
     assert!(!data.conversation.created_at.is_empty());
+}
+
+#[test]
+fn inspect_reports_working_copy_changes_without_a_pull_request() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    git(path, &["init", "-b", "feature"]).unwrap();
+    git(path, &["config", "user.name", "Test"]).unwrap();
+    git(path, &["config", "user.email", "test@example.invalid"]).unwrap();
+    std::fs::write(path.join("tracked.txt"), "first\n").unwrap();
+    git(path, &["add", "."]).unwrap();
+    git(
+        path,
+        &["-c", "commit.gpgsign=false", "commit", "-m", "initial"],
+    )
+    .unwrap();
+    std::fs::write(path.join("tracked.txt"), "first\nstaged\n").unwrap();
+    git(path, &["add", "."]).unwrap();
+    std::fs::write(path.join("tracked.txt"), "first\nstaged\nunstaged\n").unwrap();
+    std::fs::write(path.join("untracked.txt"), "new\n").unwrap();
+    let repository = Repository {
+        directory: path.into(),
+        branch: "feature".into(),
+    };
+    let dirty = inspect(repository.clone(), None, false, 1);
+    assert!(dirty.pull_request.is_none());
+    assert_eq!(dirty.local_changes, Some(true));
+    assert_eq!(
+        dirty.local_diff,
+        Some(LocalDiff {
+            added: 3,
+            removed: 0,
+            ahead: 0
+        })
+    );
+    // Missing GitHub/origin metadata does not hide independently available Git data.
+    let unavailable = inspect(repository.clone(), Some(dirty.clone()), true, 2);
+    assert!(unavailable.error.is_some());
+    assert_eq!(unavailable.local_changes, Some(true));
+    assert_eq!(unavailable.local_diff, dirty.local_diff);
+    git(path, &["add", "."]).unwrap();
+    git(
+        path,
+        &["-c", "commit.gpgsign=false", "commit", "-m", "changes"],
+    )
+    .unwrap();
+    let clean = inspect(repository, Some(dirty), false, 3);
+    assert!(clean.pull_request.is_none());
+    assert_eq!(clean.local_changes, Some(false));
+    assert!(clean.local_diff.is_none());
 }

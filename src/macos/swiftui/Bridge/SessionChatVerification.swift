@@ -85,7 +85,7 @@ import SwiftUI
         })
     let size = header.sizeThatFits(in: CGSize(width: 436, height: 1000))
     guard size.width <= 437, size.height <= 60 else { return chatVerificationFailure() }
-    if let path = ProcessInfo.processInfo.environment["AAM_SWIFTUI_SCREENSHOT"] {
+    if let path = ProcessInfo.processInfo.environment["ENGI_AIRPLANE_SWIFTUI_SCREENSHOT"] {
         let preview = NSHostingController(
             rootView: SessionChatView(
                 row: row, store: store,

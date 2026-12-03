@@ -8,27 +8,27 @@ final class Check:NSObject,WKNavigationDelegate {
 func webView(_ web:WKWebView,didFinish navigation:WKNavigation!) {
 web.callAsyncJavaScript("""
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const root=document.getElementById('aam-ui-preview');window.aam.destroy();
+const root=document.getElementById('engi-ui-preview');window.engi.destroy();
 let sizeUpdates=0;
-window.aam=window.AAMMonitor.mount(root,event=>{if(event.type==='size')sizeUpdates++;}, {preview:true});
+window.engi=window.EngiMonitor.mount(root,event=>{if(event.type==='size')sizeUpdates++;}, {preview:true});
 const data={animate:false,sessions:[{id:'stable',title:'Stable geometry',app:'Test',status:'working',expanded:true,directory:'/demo',branch:'main',activities:[{id:'reply',type:'message',role:'agent',html:'<p>Ready.</p>',startedAt:'2026-11-29T00:00:00Z'}]}],usage:[]};
-window.aam.setSnapshot(data);await pause(150);
+window.engi.setSnapshot(data);await pause(150);
 const records=[];
-const observer=new MutationObserver(changes=>records.push(...changes.filter(change=>change.target.matches('.aam-session,.aam-row,.aam-message-dot,.aam-user-marker,.aam-backdrop,.aam-product'))));
+const observer=new MutationObserver(changes=>records.push(...changes.filter(change=>change.target.matches('.engi-session,.engi-row,.engi-message-dot,.engi-user-marker,.engi-backdrop,.engi-product'))));
 observer.observe(root,{subtree:true,attributes:true,attributeFilter:['style']});
-for(let i=0;i<5;i++)window.aam.setSnapshot(data);
+for(let i=0;i<5;i++)window.engi.setSnapshot(data);
 await pause(150);observer.disconnect();
 if(records.length)throw Error('Unchanged geometry was rewritten '+records.length+' times: '+records.map(record=>record.target.className).join(', '));
 const configuration={detached:false,windowControlsInset:78,windowControlsCenterY:22};
-window.aam.configure(configuration);await pause(150);
+window.engi.configure(configuration);await pause(150);
 const previousSizeUpdates=sizeUpdates;
-for(let i=0;i<5;i++)window.aam.configure(configuration);
+for(let i=0;i<5;i++)window.engi.configure(configuration);
 await pause(150);
 if(sizeUpdates!==previousSizeUpdates)throw Error('Unchanged window configuration triggered another layout');
-const before=root.querySelector('.aam-messages').getBoundingClientRect().height;
+const before=root.querySelector('.engi-messages').getBoundingClientRect().height;
 data.sessions[0].activities[0].html='<p>'+('More content. '.repeat(150))+'</p>';
-window.aam.setSnapshot(data);await pause(150);
-if(root.querySelector('.aam-messages').getBoundingClientRect().height<=before)throw Error('Changed content did not update layout');
+window.engi.setSnapshot(data);await pause(150);
+if(root.querySelector('.engi-messages').getBoundingClientRect().height<=before)throw Error('Changed content did not update layout');
 return 'PASS: unchanged snapshots preserve geometry; changed content still relayouts';
 """,arguments:[:],in:nil,in:.page) { result in
 switch result {case .success(let value):print(value);exit(0);case .failure(let error):print(error);exit(1)}

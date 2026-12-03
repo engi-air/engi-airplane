@@ -23,6 +23,15 @@ impl Details {
             reader: Arc::new(crate::app::pull_requests::read_details),
         }
     }
+    pub fn configure(&mut self, github: crate::app::github_auth::GitHub) {
+        self.reader = Arc::new(move |url, previous| crate::app::pull_requests::read_details_with(Some(&github), url, previous));
+    }
+    pub fn reset(&mut self) {
+        self.jobs.abort_all();
+        self.jobs = JoinSet::new();
+        self.pending.clear();
+        self.entries.clear();
+    }
     pub fn state(&self) -> HashMap<String, Arc<ConversationStatus>> {
         self.entries.clone()
     }

@@ -1,21 +1,21 @@
 (() => {
   'use strict';
 
-  window.AAMViews.createComposer = function createComposer({icon}) {
-    const {equal} = window.AAMViews.core;
+  window.EngiViews.createComposer = function createComposer({icon}) {
+    const {equal} = window.EngiViews.core;
 
     return function update(root, model, previous = null) {
       if (equal(model, previous)) return;
 
       if (previous === null) {
-        root.className = 'aam-composer';
+        root.className = 'engi-composer';
         root.innerHTML = `
-          <div class="aam-attachments" hidden></div>
-          <p class="aam-attachment-error" role="status" hidden></p>
-          <div class="aam-compose-field">
-            <textarea class="aam-compose-input" rows="1" aria-label="Message agent"
+          <div class="engi-attachments" hidden></div>
+          <p class="engi-attachment-error" role="status" hidden></p>
+          <div class="engi-compose-field">
+            <textarea class="engi-compose-input" rows="1" aria-label="Message agent"
               placeholder="Message agent…" data-focus="compose" autocomplete="off"></textarea>
-            <button type="submit" tabindex="-1" class="aam-action" data-focus="compose-send"
+            <button type="submit" tabindex="-1" class="engi-action" data-focus="compose-send"
               aria-label="Send message" title="Send message"></button>
           </div>
         `;
@@ -27,17 +27,17 @@
       root.classList.toggle('has-draft', Boolean(model.value.trim() || images.length));
       root.classList.toggle('has-images', images.length > 0);
       if (previous === null || !equal(images, previous.images || [])) {
-        const attachments = root.querySelector('.aam-attachments');
+        const attachments = root.querySelector('.engi-attachments');
         attachments.hidden = images.length === 0;
         attachments.replaceChildren(...images.map(image => {
           const item = document.createElement('div');
-          item.className = 'aam-attachment';
+          item.className = 'engi-attachment';
           const preview = document.createElement('img');
           preview.src = image.src;
           preview.alt = 'Attached image';
           const remove = document.createElement('button');
           remove.type = 'button';
-          remove.className = 'aam-attachment-remove';
+          remove.className = 'engi-attachment-remove';
           remove.dataset.removeImage = image.id;
           remove.setAttribute('aria-label', 'Remove image');
           remove.title = 'Remove image';
@@ -47,7 +47,7 @@
         }));
       }
       for (const remove of root.querySelectorAll('[data-remove-image]')) remove.disabled = model.disabled;
-      const error = root.querySelector('.aam-attachment-error');
+      const error = root.querySelector('.engi-attachment-error');
       const errorText = model.imageError || model.historyError || '';
       error.hidden = !errorText;
       if (error.textContent !== errorText) error.textContent = errorText;
@@ -68,7 +68,7 @@
       root.classList.toggle('is-sending', Boolean(model.sending));
       root.setAttribute('aria-busy', String(running || model.sending));
       button.classList.toggle('is-stop', running);
-      button.classList.toggle('aam-work-stop', running);
+      button.classList.toggle('engi-work-stop', running);
       button.type = running ? 'button' : 'submit';
       if (running) button.dataset.command = 'interrupt';
       else delete button.dataset.command;
@@ -78,8 +78,8 @@
       button.setAttribute('aria-busy', String(Boolean(model.interrupting || model.sending)));
       if (previous === null || running !== Boolean(previous.running) || model.sending !== previous.sending) {
         button.innerHTML = running
-          ? '<span class="aam-stop-mark" aria-hidden="true"></span>'
-          : model.sending ? '<span class="aam-send-spinner" aria-hidden="true"></span>' : icon('arrow-up');
+          ? '<span class="engi-stop-mark" aria-hidden="true"></span>'
+          : model.sending ? '<span class="engi-send-spinner" aria-hidden="true"></span>' : icon('arrow-up');
       }
 
       // Focus events originate in the browser. Never reset an active editor's cursor.

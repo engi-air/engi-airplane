@@ -758,7 +758,7 @@ impl Connection {
         );
         let mut connection = Self::from_socket(UnixStream::connect(path)?)?;
         let reply =
-            connection.request("initialize", json!({"clientType":"agent-monitor"}), 0, None)?;
+            connection.request("initialize", json!({"clientType":"engi-airplane"}), 0, None)?;
         connection.client = reply["result"]["clientId"]
             .as_str()
             .context("IPC initialization failed")?
@@ -776,7 +776,7 @@ impl Connection {
             header_started: None,
             failed: false,
             queued: VecDeque::new(),
-            client: format!("agent-monitor-{}", std::process::id()),
+            client: format!("engi-airplane-{}", std::process::id()),
             next_id: 0,
             follows: HashMap::new(),
         })

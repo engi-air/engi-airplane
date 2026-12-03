@@ -185,7 +185,7 @@ unsafe extern "C" fn native_image(
         objc2::rc::Retained::into_raw(image).cast()
     })
 }
-pub(crate) const LIBRARY: &[u8] = include_bytes!(env!("AAM_SWIFTUI_ARTIFACT"));
+pub(crate) const LIBRARY: &[u8] = include_bytes!(env!("ENGI_AIRPLANE_SWIFTUI_ARTIFACT"));
 pub(crate) fn resources() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap();
     let contents = exe.parent().and_then(|p| p.parent()).unwrap();
@@ -196,7 +196,7 @@ pub(crate) fn resources() -> std::path::PathBuf {
     CACHE
         .get_or_init(|| {
             let dir = tempfile::Builder::new()
-                .prefix("aam-native-ui-")
+                .prefix("engi-native-ui-")
                 .tempdir()
                 .expect("create private UI resources");
             std::fs::write(
@@ -209,7 +209,7 @@ pub(crate) fn resources() -> std::path::PathBuf {
                 include_bytes!("../../assets/github.svg"),
             )
             .expect("write GitHub icon");
-            std::fs::write(dir.path().join("libAAMSwiftUI.dylib"), LIBRARY)
+            std::fs::write(dir.path().join("libEngiSwiftUI.dylib"), LIBRARY)
                 .expect("write SwiftUI library");
             write_web_resources(dir.path()).expect("write WebKit resources");
             dir
@@ -221,9 +221,9 @@ pub(crate) fn library() -> std::path::PathBuf {
     let exe = std::env::current_exe().unwrap();
     let contents = exe.parent().and_then(|p| p.parent()).unwrap();
     if contents.file_name().is_some_and(|n| n == "Contents") {
-        contents.join("Frameworks/libAAMSwiftUI.dylib")
+        contents.join("Frameworks/libEngiSwiftUI.dylib")
     } else {
-        resources().join("libAAMSwiftUI.dylib")
+        resources().join("libEngiSwiftUI.dylib")
     }
 }
 pub(crate) fn installation_notice(_mtm: MainThreadMarker) -> Result<()> {
@@ -234,19 +234,19 @@ pub(crate) fn installation_notice(_mtm: MainThreadMarker) -> Result<()> {
         !image.is_null(),
         "Could not load SwiftUI installation notice"
     );
-    let symbol = unsafe { libc::dlsym(image, c"aam_swiftui_install_notice".as_ptr()) };
+    let symbol = unsafe { libc::dlsym(image, c"engi_swiftui_install_notice".as_ptr()) };
     ensure!(!symbol.is_null(), "Missing SwiftUI installation notice");
     let show: unsafe extern "C" fn() = unsafe { std::mem::transmute(symbol) };
     unsafe { show() };
     Ok(())
 }
 pub(crate) fn using_webkit() -> bool {
-    let mode = std::env::var("AAM_MACOS_FRONTEND").unwrap_or_default();
+    let mode = std::env::var("ENGI_AIRPLANE_MACOS_FRONTEND").unwrap_or_default();
     mode == "webkit" || (!cfg!(test) && mode != "swiftui" && mode != "appkit")
 }
 pub(crate) fn enabled() -> bool {
-    std::env::var("AAM_MACOS_FRONTEND").as_deref() != Ok("appkit")
-        && (!cfg!(test) || std::env::var("AAM_SWIFTUI_TEST").as_deref() == Ok("1"))
+    std::env::var("ENGI_AIRPLANE_MACOS_FRONTEND").as_deref() != Ok("appkit")
+        && (!cfg!(test) || std::env::var("ENGI_AIRPLANE_SWIFTUI_TEST").as_deref() == Ok("1"))
 }
 /// Coalescing is field-wise: replacing a sparse delta would lose changes from
 /// an earlier undelivered delta. Order, nulls, removals and later fields win.
@@ -458,33 +458,33 @@ impl Frontend {
                 symbol::<Create>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_create"
+                        c"engi_webkit_create"
                     } else {
-                        c"aam_swiftui_create"
+                        c"engi_swiftui_create"
                     },
                 )?,
                 symbol::<Update>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_update"
+                        c"engi_webkit_update"
                     } else {
-                        c"aam_swiftui_update"
+                        c"engi_swiftui_update"
                     },
                 )?,
                 symbol::<Destroy>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_destroy"
+                        c"engi_webkit_destroy"
                     } else {
-                        c"aam_swiftui_destroy"
+                        c"engi_swiftui_destroy"
                     },
                 )?,
                 symbol::<Verify>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_verify"
+                        c"engi_webkit_verify"
                     } else {
-                        c"aam_swiftui_verify"
+                        c"engi_swiftui_verify"
                     },
                 )?,
             )
@@ -495,7 +495,7 @@ impl Frontend {
             monitor: monitor.clone(),
         });
         let assets = if using_webkit() {
-            std::env::var_os("AAM_WEB_DEV_DIR")
+            std::env::var_os("ENGI_AIRPLANE_WEB_DEV_DIR")
                 .map(std::path::PathBuf::from)
                 .map(|p| {
                     if p.join("src/web/native.js").is_file() {
@@ -516,41 +516,41 @@ impl Frontend {
                 symbol::<View>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_view"
+                        c"engi_webkit_view"
                     } else {
-                        c"aam_swiftui_view"
+                        c"engi_swiftui_view"
                     },
                 )?,
                 symbol::<Configure>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_configure"
+                        c"engi_webkit_configure"
                     } else {
-                        c"aam_swiftui_configure"
+                        c"engi_swiftui_configure"
                     },
                 )?,
                 symbol::<Save>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_save"
+                        c"engi_webkit_save"
                     } else {
-                        c"aam_swiftui_save"
+                        c"engi_swiftui_save"
                     },
                 )?,
                 symbol::<Key>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_key"
+                        c"engi_webkit_key"
                     } else {
-                        c"aam_swiftui_key"
+                        c"engi_swiftui_key"
                     },
                 )?,
                 symbol::<Measure>(
                     library,
                     if using_webkit() {
-                        c"aam_webkit_measure"
+                        c"engi_webkit_measure"
                     } else {
-                        c"aam_swiftui_measure"
+                        c"engi_swiftui_measure"
                     },
                 )?,
             )
@@ -772,6 +772,13 @@ pub(crate) fn write_web_resources(resources: &std::path::Path) -> std::io::Resul
             include_bytes!("../web/monitor.css").as_slice(),
         ),
         ("monitor.js", include_bytes!("../web/monitor.js").as_slice()),
+        ("components/session-header.js", include_bytes!("../web/components/session-header.js").as_slice()),
+        ("components/session-content.js", include_bytes!("../web/components/session-content.js").as_slice()),
+        ("components/chat.js", include_bytes!("../web/components/chat.js").as_slice()),
+        ("components/session-summary.js", include_bytes!("../web/components/session-summary.js").as_slice()),
+        ("components/pull-request-view.js", include_bytes!("../web/components/pull-request-view.js").as_slice()),
+        ("components/run.js", include_bytes!("../web/components/run.js").as_slice()),
+        ("components/right-panel.js", include_bytes!("../web/components/right-panel.js").as_slice()),
         ("components/terminal.js", include_bytes!("../web/components/terminal.js").as_slice()),
         ("components/script-options.js", include_bytes!("../web/components/script-options.js").as_slice()),
         ("vendor/xterm.js", include_bytes!("../web/vendor/xterm.js").as_slice()),

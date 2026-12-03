@@ -614,8 +614,8 @@ async fn real_browser_pairs_and_submits_over_http() {
                 env!("CARGO_MANIFEST_DIR"),
                 "/scripts/check-web-frontend.swift"
             ))
-            .env("AAM_WEB_TEST_URL", link)
-            .env("AAM_WEB_TEST_DIAGNOSTICS", "1")
+            .env("ENGI_AIRPLANE_WEB_TEST_URL", link)
+            .env("ENGI_AIRPLANE_WEB_TEST_DIAGNOSTICS", "1")
             .output()
             .unwrap();
         if !output.status.success() {
@@ -928,6 +928,169 @@ async fn compression_is_negotiated_and_oversized_inflated_input_is_rejected() {
         .unwrap();
     assert!(closed.is_err() || closed.is_ok_and(|first| first & 15 == 8));
     assert!(rx.try_recv().is_err());
+    controller.control(Control::Stop).await.unwrap();
+}
+
+fn response_header<'a>(response: &'a Http, name: &str) -> Option<&'a str> {
+    response
+        .headers
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+}
+async fn conditional_asset(address: SocketAddr, path: &str, etag: &str, encoding: &str) -> Http {
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nIf-None-Match: {etag}\r\nAccept-Encoding: {encoding}\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut bytes = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), stream.read_to_end(&mut bytes))
+        .await
+        .unwrap()
+        .unwrap();
+    let split = bytes
+        .windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .unwrap();
+    let headers = String::from_utf8_lossy(&bytes[..split]).to_string();
+    Http {
+        status: headers.split_whitespace().nth(1).unwrap().parse().unwrap(),
+        headers,
+        body: bytes[split + 4..].to_vec(),
+    }
+}
+#[tokio::test]
+async fn static_assets_revalidate_without_retransmitting_unchanged_content() {
+    let (controller, address, cookie, _token, _rx, _published) = setup().await;
+    for path in [
+        "/monitor.js",
+        "/monitor.css",
+        "/remote.js",
+        "/remote.css",
+        "/settings.js",
+        "/stream.js",
+        "/components/chat.js",
+        "/vendor/xterm.js",
+        "/vendor/xterm.css",
+    ] {
+        let first = http(address, "GET", path, None, None, None, None).await;
+        assert_eq!(first.status, 200, "{path}");
+        assert!(!first.body.is_empty());
+        let etag = response_header(&first, "etag").unwrap();
+        assert!(etag.starts_with("W/\""));
+        assert_eq!(
+            response_header(&first, "cache-control"),
+            Some("private, no-cache")
+        );
+        assert!(
+            response_header(&first, "vary")
+                .unwrap()
+                .contains("Accept-Encoding")
+        );
+        for condition in [
+            etag.to_owned(),
+            etag.strip_prefix("W/").unwrap().to_owned(),
+            format!("\"different\", {etag}"),
+            "*".to_owned(),
+        ] {
+            let cached = conditional_asset(address, path, &condition, "gzip").await;
+            assert_eq!(cached.status, 304, "{path}: {condition}");
+            assert!(cached.body.is_empty(), "304 retransmitted content: {path}");
+            assert_eq!(response_header(&cached, "etag"), Some(etag));
+            assert_eq!(
+                response_header(&cached, "cache-control"),
+                Some("private, no-cache")
+            );
+        }
+        let different = conditional_asset(address, path, "\"different\"", "identity").await;
+        assert_eq!(different.status, 200);
+        assert_eq!(different.body, first.body);
+        let quoted_wildcard = conditional_asset(address, path, "\",*,\"", "identity").await;
+        assert_eq!(quoted_wildcard.status, 200);
+    }
+    for path in ["/", "/api/snapshot"] {
+        let response = http(address, "GET", path, Some(&cookie), None, None, None).await;
+        assert_eq!(response.status, 200);
+        assert_eq!(
+            response_header(&response, "cache-control"),
+            Some("no-store")
+        );
+        assert_eq!(response_header(&response, "etag"), None);
+    }
+    controller.control(Control::Stop).await.unwrap();
+}
+#[tokio::test]
+async fn asset_etags_change_only_when_that_files_content_changes() {
+    let (controller, address, _cookie, _token, _rx, _published) = setup().await;
+    let css = http(address, "GET", "/monitor.css", None, None, None, None).await;
+    let js = http(
+        address,
+        "GET",
+        "/components/chat.js",
+        None,
+        None,
+        None,
+        None,
+    )
+    .await;
+    let css_tag = response_header(&css, "etag").unwrap();
+    let js_tag = response_header(&js, "etag").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    assets::write_fixture(root.path());
+    controller
+        .control(Control::Dev {
+            directory: Some(root.path().into()),
+            off: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        conditional_asset(address, "/monitor.css", css_tag, "identity")
+            .await
+            .status,
+        304
+    );
+    std::fs::write(root.path().join("monitor.css"), "/* updated CSS */").unwrap();
+    controller
+        .control(Control::Dev {
+            directory: Some(root.path().into()),
+            off: false,
+        })
+        .await
+        .unwrap();
+    let changed = conditional_asset(address, "/monitor.css?v=old", css_tag, "identity").await;
+    assert_eq!(changed.status, 200);
+    assert_eq!(changed.body, b"/* updated CSS */");
+    let changed_tag = response_header(&changed, "etag").unwrap();
+    assert_ne!(changed_tag, css_tag);
+    assert_eq!(
+        conditional_asset(address, "/monitor.css", changed_tag, "gzip")
+            .await
+            .status,
+        304
+    );
+    assert_eq!(
+        conditional_asset(address, "/components/chat.js", js_tag, "identity")
+            .await
+            .status,
+        304
+    );
+    std::fs::write(root.path().join("monitor.css"), "/* updated CSS */").unwrap();
+    controller
+        .control(Control::Dev {
+            directory: Some(root.path().into()),
+            off: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        conditional_asset(address, "/monitor.css", changed_tag, "identity")
+            .await
+            .status,
+        304
+    );
     controller.control(Control::Stop).await.unwrap();
 }
 
@@ -1347,7 +1510,7 @@ async fn simultaneous_tunnels_have_separate_authority_and_provider_restart_prese
         let mut h = HeaderMap::new();
         h.insert(
             header::COOKIE,
-            HeaderValue::from_str(&format!("aam_session={cookie}")).unwrap(),
+            HeaderValue::from_str(&format!("engi_session={cookie}")).unwrap(),
         );
         h
     };
@@ -1379,7 +1542,7 @@ async fn simultaneous_tunnels_have_separate_authority_and_provider_restart_prese
     assert!(
         device(
             &context,
-            &headers(local_cookie.strip_prefix("aam_session=").unwrap()),
+            &headers(local_cookie.strip_prefix("engi_session=").unwrap()),
             Ingress::Local
         )
         .is_some()
@@ -1390,7 +1553,7 @@ async fn simultaneous_tunnels_have_separate_authority_and_provider_restart_prese
     assert!(
         device(
             &context,
-            &headers(local_cookie.strip_prefix("aam_session=").unwrap()),
+            &headers(local_cookie.strip_prefix("engi_session=").unwrap()),
             Ingress::Local
         )
         .is_some()
@@ -1469,7 +1632,7 @@ async fn dev_assets_reload_versions_over_the_existing_authenticated_websocket() 
     assert_ne!(changed["version"], version["version"]);
     let css = http(address, "GET", "/monitor.css?v=old", None, None, None, None).await;
     assert_eq!(css.body, b"/* hot reload fixture */");
-    assert!(css.headers.to_lowercase().contains("no-store"));
+    assert!(css.headers.to_lowercase().contains("private, no-cache"));
     assert_ne!(
         http(address, "GET", "/server/auth.rs", None, None, None, None)
             .await
@@ -1537,8 +1700,8 @@ async fn real_browser_dev_assets_refresh_without_losing_pairing() {
                     env!("CARGO_MANIFEST_DIR"),
                     "/scripts/check-web-dev-reload.swift"
                 ))
-                .env("AAM_WEB_TEST_URL", link)
-                .env("AAM_WEB_READY_FILE", ready)
+                .env("ENGI_AIRPLANE_WEB_TEST_URL", link)
+                .env("ENGI_AIRPLANE_WEB_READY_FILE", ready)
                 .output()
                 .unwrap()
         }
@@ -1557,7 +1720,7 @@ async fn real_browser_dev_assets_refresh_without_losing_pairing() {
         .len();
     let path = web.join("monitor.css");
     let mut text = std::fs::read_to_string(&path).unwrap();
-    text.push_str("\nbody { --aam-dev-reload-test: refreshed; }\n");
+    text.push_str("\nbody { --engi-dev-reload-test: refreshed; }\n");
     std::fs::write(path, text).unwrap();
     let output = browser.await.unwrap();
     assert!(
@@ -1670,9 +1833,9 @@ async fn interrupt_is_authenticated_and_revalidates_the_current_session() {
 
 #[tokio::test]
 async fn auto_allow_consent_and_removal_keep_authenticated_request_validation() {
-    let (controller, address, cookie, _token, mut rx, _published) = setup().await;
+    let (controller, address, cookie, _token, mut rx, published) = setup().await;
     let origin = format!("http://{address}");
-    let session = fixture();
+    let session = published.borrow().sessions[0].clone();
     let key = session.key();
     let context = projection::request_context(&session).unwrap();
     for ticket in ["stale", context.as_str()] {
@@ -2022,5 +2185,23 @@ async fn xterm_assets_are_bundled_and_served_with_explicit_routes() {
         assert!(!response.body.is_empty());
     }
     assert_eq!(http(address, "GET", "/vendor/not-public.js", None, None, None, None).await.status, 404);
+    controller.control(Control::Stop).await.unwrap();
+}
+
+#[tokio::test]
+async fn github_credentials_are_routed_to_the_monitor_and_only_status_is_returned() {
+    let (controller,address,cookie,_,mut commands,_) = setup().await;
+    let origin=format!("http://{address}");
+    let task=tokio::spawn(async move {
+        http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,
+            Some(json!({"type":"settings","setting":{"action":"github","operation":"connect","token":"test-secret"}}))).await
+    });
+    let Some(Command::GitHub { operation,token,reply })=commands.recv().await else { panic!("GitHub action bypassed monitor"); };
+    assert_eq!(operation,"connect");
+    assert_eq!(token.as_deref(),Some("test-secret"));
+    reply.send(Ok(crate::app::github_auth::Status { connected:true,login:Some("tester".into()),error:None })).ok().unwrap();
+    let response=task.await.unwrap();
+    assert_eq!(response.status,200);
+    assert!(!String::from_utf8_lossy(&response.body).contains("test-secret"));
     controller.control(Control::Stop).await.unwrap();
 }

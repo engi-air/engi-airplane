@@ -29,6 +29,10 @@ pub(crate) use command::AgentCommand;
 pub use command::Command;
 pub use updates::{Publisher, StateDiff, StateUpdate, Updates};
 mod command;
+fn publish(publisher: &Publisher, state: &mut State, github: &crate::app::github_auth::GitHub) {
+    state.github = github.status();
+    publisher.send_replace(Arc::new(state.clone()));
+}
 pub(crate) async fn run(
     mut rx: mpsc::Receiver<Command>,
     published: impl Into<Publisher>,
@@ -38,6 +42,15 @@ pub(crate) async fn run(
 ) {
     let published = published.into();
     let mut state = State::default();
+    let github = crate::app::github_auth::GitHub::new(tokio::runtime::Handle::current());
+    #[cfg(not(test))]
+    { let source = github.clone(); let _ = tokio::task::spawn_blocking(move || source.load()).await; }
+    state.github = github.status();
+    let git_cache = Arc::new(crate::app::local_git::Cache::default());
+    type GithubReply = tokio::sync::oneshot::Sender<Result<crate::app::github_auth::Status, String>>;
+    let mut github_settings = tokio::task::JoinSet::<(GithubReply, Result<crate::app::github_auth::Status, String>)>::new();
+    type NewReply = tokio::sync::oneshot::Sender<Result<String, String>>;
+    let mut new_conversations = tokio::task::JoinSet::<(NewReply, Result<String, String>)>::new();
     let mut repositories = crate::app::repositories::Store::load().await;
     state.repositories = repositories.entries.clone();
     state.repositories_error = repositories.error.clone();
@@ -51,10 +64,14 @@ pub(crate) async fn run(
     let mut pulls = pull_requests::Checker::new().await;
     let mut pull_details = pull_request_details::Details::new();
     let mut script_runner = crate::app::script_runner::Runner::default();
+    inventory.configure(github.clone(), git_cache.clone());
+    pulls.configure(github.clone(), git_cache.clone());
+    repository_actions.configure(github.clone(), git_cache.clone());
+    pull_details.configure(github.clone());
     let mut releases = releases::Checker::new().await;
     state.versions = releases.state();
     state.revision = published.borrow().revision + 1;
-    published.send_replace(Arc::new(state.clone()));
+    publish(&published, &mut state, &github);
     let mut usage_resets: tokio::task::JoinSet<anyhow::Result<crate::domain::usage::Resets>> =
         tokio::task::JoinSet::new();
     let mut preferences_loaded = false;
@@ -68,12 +85,32 @@ pub(crate) async fn run(
     loop {
         let command = tokio::select! {
             command=rx.recv()=>match command {Some(command)=>command,None=>break},
+            Some(Ok((reply, result))) = new_conversations.join_next(), if !new_conversations.is_empty() => {
+                if result.is_ok() { if let Some(agent) = agents.get("codex") { let _ = agent.try_send(AgentCommand::Refresh); } }
+                let _ = reply.send(result);
+                continue;
+            },
+            Some(Ok((reply, result))) = github_settings.join_next(), if !github_settings.is_empty() => {
+                if result.is_ok() {
+                    state.github = github.status();
+                    for repository in &state.repositories { inventory.refresh(&repository.path, true); }
+                    pulls.refresh_all();
+                    pull_details.reset();
+                    state.pull_request_details = pull_details.state();
+                    state.repository_inventory = inventory.state();
+                    state.pull_requests = pulls.state();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                let _ = reply.send(result);
+                continue;
+            },
             _=chat_tick.tick(), if !chats.is_empty()=>{
                 chats.reconcile(&mut state);
                 chats.refresh_heads(&mut state);
                 chats.drive(&mut state, &agents);
                 state.revision += 1;
-                published.send_replace(Arc::new(state.clone()));
+                publish(&published, &mut state, &github);
                 continue;
             },
             Some(result)=usage_resets.join_next(), if !usage_resets.is_empty()=>{
@@ -84,7 +121,7 @@ pub(crate) async fn run(
                     Err(_)=>crate::domain::usage::Resets{phase:crate::domain::usage::ResetPhase::Error,error:Some("Codex usage limit resets request failed. Try again.".into()),..Default::default()},
                 };
                 state.usage_resets.generation=generation;
-                state.revision+=1;published.send_replace(Arc::new(state.clone()));continue;
+                state.revision+=1;publish(&published, &mut state, &github);continue;
             },
             result=repository_actions.next(), if repository_actions.busy()=>{
                 if matches!(&result, Ok(repository_actions::ResultValue::Managed | repository_actions::ResultValue::Renamed { .. })) {
@@ -101,10 +138,10 @@ pub(crate) async fn run(
                     state.pull_requests = pulls.state();
                 }
                 repository_actions.complete(&mut state,result,&mut inventory,&ui);
-                state.revision+=1;published.send_replace(Arc::new(state.clone()));continue;
+                state.revision+=1;publish(&published, &mut state, &github);continue;
             },
             snapshot=inventory.next()=>{
-                if state.repository_inventory!=snapshot {state.replace_repository_inventory(snapshot);chats.reconcile(&mut state);chats.drive(&mut state, &agents);state.revision+=1;published.send_replace(Arc::new(state.clone()));}
+                if state.repository_inventory!=snapshot {state.replace_repository_inventory(snapshot);chats.reconcile(&mut state);chats.drive(&mut state, &agents);state.revision+=1;publish(&published, &mut state, &github);}
                 continue;
             },
             (url,snapshot)=pull_details.next()=>{
@@ -118,15 +155,15 @@ pub(crate) async fn run(
                 state.pull_requests=pulls.state();
                 state.replace_repository_inventory(inventory.state());
                 state.pull_request_details=snapshot;state.revision+=1;
-                published.send_replace(Arc::new(state.clone()));continue;
+                publish(&published, &mut state, &github);continue;
             },
             snapshot=pulls.next()=>{
-                if state.pull_requests!=snapshot {state.pull_requests=snapshot;state.revision+=1;published.send_replace(Arc::new(state.clone()));}
+                if state.pull_requests!=snapshot {state.pull_requests=snapshot;state.revision+=1;publish(&published, &mut state, &github);}
                 continue;
             },
             versions=releases.next()=>{
                 state.versions=versions;state.revision+=1;
-                published.send_replace(Arc::new(state.clone()));continue;
+                publish(&published, &mut state, &github);continue;
             }
         };
         let conversation_request = matches!(&command, Command::ConversationHistory { .. });
@@ -217,6 +254,27 @@ pub(crate) async fn run(
         };
         let previous_sessions = state.sessions.clone();
         match command {
+            Command::NewConversation { directory, reply } => {
+                if !new_conversations.is_empty() { let _ = reply.send(Err("A new conversation is already opening".into())); continue; }
+                new_conversations.spawn_blocking(move || {
+                    let result = (|| -> anyhow::Result<String> {
+                        let path = crate::app::repositories::working_directory(&directory, &crate::app::core::home())?;
+                        crate::agents::codex::managed::create(&path)
+                    })().map_err(|error| error.to_string());
+                    (reply, result)
+                });
+            },
+            Command::GitHub { operation, token, reply } => {
+                if !github_settings.is_empty() {
+                    let _ = reply.send(Err("GitHub settings are already being updated".into()));
+                    continue;
+                }
+                let backend = github.clone();
+                github_settings.spawn_blocking(move || {
+                    let result = backend.apply(&operation, token).map_err(|error| error.to_string());
+                    (reply, result)
+                });
+            },
             Command::ObserveChats { client, sessions } => {
                 chats.observe(&mut state, client, sessions);
             }
@@ -693,7 +751,7 @@ pub(crate) async fn run(
                     for hook in state
                         .hooks
                         .values_mut()
-                        .filter(|hook| hook.session.key() == key)
+                        .filter(|hook| hook.session.key() == key && !message.id.starts_with("monitor-auto-allow:"))
                     {
                         hook.session.upsert_activity(
                             crate::domain::session_activity::SessionActivity::Message(
@@ -920,7 +978,7 @@ pub(crate) async fn run(
         state.auto_allow_error = automation.error.clone();
         state.reconcile_finished(&previous_sessions);
         state.revision += 1;
-        published.send_replace(Arc::new(state.clone()));
+        publish(&published, &mut state, &github);
         if state.stopping {
             break;
         }

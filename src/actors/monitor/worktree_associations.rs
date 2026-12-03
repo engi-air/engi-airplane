@@ -134,6 +134,8 @@ pub(super) fn apply(state: &mut State) {
                 inventory.remote_error.clone()
             },
             local_error: None,
+            local_changes: None,
+            local_diff: None,
         };
         session.git_branch = Some(branch.clone());
         state.pull_requests.insert(session.key(), status);

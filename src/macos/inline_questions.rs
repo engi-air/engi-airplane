@@ -131,7 +131,7 @@ struct RadioState {
 define_class!(
     // SAFETY: Decorative NSView, accessed only on the UI thread.
     #[unsafe(super(NSView))]
-    #[name = "AAMQuestionRadioMark"]
+    #[name = "EngiQuestionRadioMark"]
     #[thread_kind = MainThreadOnly]
     #[ivars = RadioState]
     struct RadioMark;
@@ -204,7 +204,7 @@ impl CaretBlink {
 define_class!(
     // SAFETY: Decorative view using AppKit's public focus-ring renderer.
     #[unsafe(super(NSView))]
-    #[name = "AAMQuestionFieldFocusRing"]
+    #[name = "EngiQuestionFieldFocusRing"]
     #[thread_kind = MainThreadOnly]
     #[ivars = FieldFocusState]
     pub(super) struct FieldFocusRing;
@@ -331,7 +331,7 @@ define_class!(
     // SAFETY: UI-only NSObject; the menu owns this controller for the lifetime
     // of its controls' weak target and delegate references.
     #[unsafe(super(NSObject))]
-    #[name = "AAMInlineQuestionPanel"]
+    #[name = "EngiInlineQuestionPanel"]
     #[thread_kind = MainThreadOnly]
     #[ivars = State]
     pub struct Panel;
@@ -379,7 +379,7 @@ define_class!(
 define_class!(
     // SAFETY: Ivar-free NSView with flipped layout coordinates.
     #[unsafe(super(NSView))]
-    #[name = "AAMInlineQuestionDocument"]
+    #[name = "EngiInlineQuestionDocument"]
     #[thread_kind = MainThreadOnly]
     #[derive(Debug)]
     struct Document;

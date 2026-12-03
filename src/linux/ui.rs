@@ -66,8 +66,8 @@ impl Desktop {
         platform: tokio::sync::mpsc::Receiver<platform::Event>,
     ) -> anyhow::Result<Rc<Self>> {
         let window = gtk::Window::new(gtk::WindowType::Toplevel);
-        window.set_title("Engi Airplane");
-        window.set_role("ai-agent-monitor-panel");
+        window.set_title("Engi AIR plane");
+        window.set_role("engi-airplane-panel");
         window.set_decorated(false);
         window.set_resizable(false);
         window.set_skip_taskbar_hint(true);
@@ -169,7 +169,7 @@ impl Desktop {
         version.set_no_show_all(true);
         versions.pack_start(&version, false, false, 0);
         let release = gtk::LinkButton::with_label(
-            "https://github.com/melsomino/ai-agent-monitor/releases",
+            "https://github.com/melsomino/engi-airplane/releases",
             "",
         );
         style::class(&release, "release-link");
@@ -199,7 +199,7 @@ impl Desktop {
         versions.pack_start(&release, false, false, 0);
         bottom.pack_start(&versions, true, true, 0);
         let gear = widgets::icon_button("emblem-system-symbolic", "Settings");
-        let quit = widgets::icon_button("system-shutdown-symbolic", "Quit Engi Airplane");
+        let quit = widgets::icon_button("system-shutdown-symbolic", "Quit Engi AIR plane");
         gear.set_can_focus(false);
         quit.set_can_focus(false);
         bottom.pack_end(&quit, false, false, 0);
@@ -1661,7 +1661,7 @@ mod tests {
         assert_eq!(entry.text(), "Native draft");
         if let Some(window) = ui.window.window() {
             if let Some(pixbuf) = window.pixbuf(0, 0, window.width(), window.height()) {
-                let _ = pixbuf.savev("/tmp/ai-agent-monitor-native.png", "png", &[]);
+                let _ = pixbuf.savev("/tmp/engi-airplane-native.png", "png", &[]);
             }
         }
         let mut multi = request.clone();
@@ -1749,7 +1749,7 @@ mod tests {
             window
                 .pixbuf(0, 0, window.width(), window.height())
                 .unwrap()
-                .savev("/tmp/ai-agent-monitor-multi-question.png", "png", &[])
+                .savev("/tmp/engi-airplane-multi-question.png", "png", &[])
                 .unwrap();
         }
         card.targets

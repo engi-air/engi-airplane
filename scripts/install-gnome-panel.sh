@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-uuid=ai-agent-monitor@melsomino
+uuid=engi-airplane@melsomino
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 cp "$root/src/linux/gnome-extension/"*.js "$root/src/linux/gnome-extension/metadata.json" \

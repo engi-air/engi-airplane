@@ -64,7 +64,7 @@ fn read_directory(root: &Path) -> Vec<Request> {
 }
 fn read_request(directory: &Path) -> Option<Request> {
     let name = directory.file_name()?.to_str()?;
-    if !name.starts_with("codex-approval-") && !name.starts_with("agent-monitor-approval-") {
+    if !name.starts_with("codex-approval-") && !name.starts_with("engi-airplane-approval-") {
         return None;
     }
     let meta = fs::symlink_metadata(directory).ok()?;
@@ -126,7 +126,7 @@ pub fn notification_id(response: &Path) -> Option<String> {
     }
     let name = directory.file_name()?.to_str()?;
     name.strip_prefix("codex-approval-")
-        .or_else(|| name.strip_prefix("agent-monitor-approval-"))
+        .or_else(|| name.strip_prefix("engi-airplane-approval-"))
         .filter(|suffix| !suffix.is_empty())?;
     Some(format!("approval-{name}"))
 }

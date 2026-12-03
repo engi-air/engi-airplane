@@ -25,11 +25,16 @@ fn hash(text: &str) -> u64 {
     hash.finish()
 }
 pub(crate) fn record_hash(record: &Record) -> u64 {
+    let text = if record.role == MessageRole::User {
+        record.text.trim_end()
+    } else {
+        &record.text
+    };
     if record.images.is_empty() {
-        return hash(&record.text);
+        return hash(text);
     }
     let mut hasher = DefaultHasher::new();
-    record.text.hash(&mut hasher);
+    text.hash(&mut hasher);
     for image in &record.images {
         image.id.hash(&mut hasher);
     }
@@ -242,7 +247,7 @@ pub fn codex_conversation(value: &Value) -> Option<Record> {
             ),
             kind: 5,
             role: MessageRole::User,
-            images: vec![],
+            images: crate::agents::codex::images::input_images(&payload["images"]),
         });
     }
     if value["type"] == "response_item" && payload["type"] == "message" && payload["role"] == "user"
@@ -526,6 +531,31 @@ mod image_tests {
 mod conversation_tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn input_image_mirrors_with_trailing_newlines_are_paged_once_and_repeats_survive() {
+        let image = crate::agents::codex::images::fixture()["payload"]["output"][0]["image_url"].clone();
+        let canonical = json!({"type":"response_item","payload":{"type":"message","role":"user",
+            "content":[{"type":"input_text","text":"Same question\n"},{"type":"input_image","image_url":image}]}});
+        let event = json!({"type":"event_msg","payload":{"type":"user_message","message":"Same question","images":[image]}});
+        let canonical_record = codex_conversation(&canonical).unwrap();
+        let event_record = codex_conversation(&event).unwrap();
+        assert_eq!(event_record.images.len(), 1);
+        assert_eq!(record_hash(&canonical_record), record_hash(&event_record));
+        for (first, second) in [(&canonical, &event), (&event, &canonical)] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("rollout.jsonl");
+            std::fs::write(&path, format!("{first}\n{second}\n{first}\n{second}\n")).unwrap();
+            let newest = jsonl_from(&path, None, None, codex_conversation).unwrap().unwrap();
+            assert_eq!(newest.text, "Same question");
+            assert_eq!(newest.images.len(), 1);
+            let older = jsonl_from(&path, Some(&newest.cursor), None, codex_conversation).unwrap().unwrap();
+            assert_eq!(older.text, newest.text);
+            assert_eq!(older.images, newest.images);
+            assert_ne!(older.cursor, newest.cursor);
+            assert!(jsonl_from(&path, Some(&older.cursor), None, codex_conversation).unwrap().is_none());
+        }
+    }
+
     #[test]
     fn conversation_pages_preserve_authors_repeated_inputs_and_role_specific_anchors() {
         let temp = tempfile::tempdir().unwrap();

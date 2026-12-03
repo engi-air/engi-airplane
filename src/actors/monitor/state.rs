@@ -76,6 +76,7 @@ pub struct State {
     pub repository_inventory: Vec<crate::domain::repository_inventory::Inventory>,
     pub repositories: Vec<crate::domain::repository::Repository>,
     pub repositories_error: Option<String>,
+    pub github: crate::app::github_auth::Status,
     pub pull_request_selection: HashMap<HistoryClient, String>,
     pub pull_request_details: HashMap<String, Arc<crate::domain::pull_request::ConversationStatus>>,
     pub pull_requests: HashMap<String, crate::domain::pull_request::Status>,

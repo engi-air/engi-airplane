@@ -1,8 +1,7 @@
 (() => {
   'use strict';
 
-  window.AAMViews.repositoryModel = function repositoryModel(entry, presentation) {
-    const {historyVisible} = presentation;
+  window.EngiViews.repositoryModel = function repositoryModel(entry, presentation) {
     const session = presentation.session;
     const history = presentation.history || entry.history || {};
     const entryError = entry.error === 'Some branch PRs or review details are pending or unavailable. Retrying in the background.'
@@ -10,9 +9,9 @@
     const messages = history.messages || [];
     const start = presentation.hideEarlierMessages
       ? Math.max(0, messages.findIndex(message => message.id === presentation.messageStart)) : 0;
-    const displayed = historyVisible ? messages.slice(start) : messages.slice(-1);
+    const displayed = presentation.selected ? messages.slice(start) : messages.slice(-1);
     const historyError = history.error || presentation.historyError;
-    const model = window.AAMViews.sessionModel(session, {
+    const model = window.EngiViews.sessionModel(session, {
       ...presentation,
       selected: Boolean(presentation.selected),
       history,
@@ -50,12 +49,8 @@
       disabled: Boolean(presentation.opening), sending: Boolean(presentation.opening),
     } : null;
     model.progress = null;
-    model.messages.previous = entry.savedSession ? {
-      repository: true, candidate: entry.id, disabled: Boolean(history.loading || (history.exhausted && !presentation.hideEarlierMessages && historyVisible)),
-    } : null;
-    model.messages.latest = entry.savedSession ? {
-      repository: true, candidate: entry.id, checked: !historyVisible,
-    } : null;
+    model.messages.previous = null;
+    model.messages.latest = null;
     model.messages.items = displayed.map((message, index) => ({
       _key: `message:${message.id || index}`,
       id: message.id || null,
@@ -130,12 +125,12 @@
     return JSON.parse(JSON.stringify(model));
   };
 
-  window.AAMViews.createRepositoryOperations = function createRepositoryOperations({icon}) {
-    const {equal, updateList} = window.AAMViews.core;
+  window.EngiViews.createRepositoryOperations = function createRepositoryOperations({icon}) {
+    const {equal, updateList} = window.EngiViews.core;
 
     function updateRelated(root, model, previous = null) {
       if (previous === null) {
-        root.className = 'aam-pr-title';
+        root.className = 'engi-pr-title';
         root.innerHTML = `${icon('pull')}<span></span>`;
         root.href = model.url;
       }
@@ -143,7 +138,7 @@
     }
 
     function updateNote(root, model, previous = null) {
-      if (previous === null) root.className = 'aam-status-note';
+      if (previous === null) root.className = 'engi-status-note';
       if (previous === null || model.text !== previous.text) root.textContent = model.text;
     }
 

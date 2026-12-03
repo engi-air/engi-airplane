@@ -50,7 +50,7 @@ impl Integration {
                 let Some(script) = read(&self.directory.join(event))? else {
                     return Ok(false);
                 };
-                if !script.starts_with("#!/bin/sh\n# AI Agent Monitor Cline integration\n")
+                if !script.starts_with("#!/bin/sh\n# Engi AIR plane Cline integration\n")
                     || !script.lines().any(|line| {
                         line.strip_prefix("exec ").is_some_and(|command| {
                             matches(command, &["agent-hook", "cline", "--event", event])
@@ -162,7 +162,7 @@ mod tests {
             found.iter().map(|v| v.agent).collect::<Vec<_>>(),
             [Agent::Codex, Agent::Claude, Agent::Cline]
         );
-        let exe = Path::new("/Applications/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor");
+        let exe = Path::new("/Applications/Engi AIR plane.app/Contents/MacOS/engi-airplane");
         for integration in found {
             if integration.agent == Agent::Codex {
                 assert!(integration.installed(exe).unwrap());
@@ -176,7 +176,7 @@ mod tests {
             assert!(
                 !integration
                     .installed(Path::new(
-                        "/moved/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor"
+                        "/moved/Engi AIR plane.app/Contents/MacOS/engi-airplane"
                     ))
                     .unwrap()
             );
@@ -192,7 +192,7 @@ mod tests {
             directory: root.path().join("codex"),
         };
         let executable =
-            Path::new("/Applications/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor");
+            Path::new("/Applications/Engi AIR plane.app/Contents/MacOS/engi-airplane");
         assert!(integration.installed(executable).unwrap());
         assert!(!integration.install(executable).unwrap());
         assert!(!integration.directory.exists());
@@ -226,7 +226,7 @@ mod tests {
             directory: root.path().join("claude"),
         };
         let executable =
-            Path::new("/Applications/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor");
+            Path::new("/Applications/Engi AIR plane.app/Contents/MacOS/engi-airplane");
         assert!(!integration.installed(executable).unwrap());
         integration.install(executable).unwrap();
         assert!(integration.installed(executable).unwrap());

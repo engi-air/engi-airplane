@@ -897,7 +897,7 @@ mod tests {
     #[ignore = "reads a locally specified saved conversation without printing its contents"]
     fn inspect_local_shared_history() {
         use crate::agents::sessions::SessionProvider;
-        let thread = std::env::var("AAM_HISTORY_THREAD_ID").expect("Set AAM_HISTORY_THREAD_ID");
+        let thread = std::env::var("ENGI_AIRPLANE_HISTORY_THREAD_ID").expect("Set ENGI_AIRPLANE_HISTORY_THREAD_ID");
         let provider = crate::agents::codex::Codex::default();
         let mut session = super::super::tests::session("one", "");
         session.id = thread;

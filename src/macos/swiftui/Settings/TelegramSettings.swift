@@ -5,7 +5,7 @@ struct TelegramSettings: View {
     @ObservedObject var store: MonitorStore
     let data: TelegramPreference
     var sectioned = false
-    @State private var name = "Engi Airplane"
+    @State private var name = "Engi AIR plane"
     @State private var username = ""
     @State private var token = ""
     @State private var waiting = false

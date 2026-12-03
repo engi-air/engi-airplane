@@ -6,18 +6,18 @@ use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 const DEFAULT_SIGNING_IDENTITY: &str = "-";
 
 fn sign_app(bundle: &Path) -> Result<()> {
-    let identity = env::var("AI_AGENT_MONITOR_SIGN_IDENTITY")
+    let identity = env::var("ENGI_AIRPLANE_SIGN_IDENTITY")
         .unwrap_or_else(|_| DEFAULT_SIGNING_IDENTITY.into());
     anyhow::ensure!(
         !identity.trim().is_empty(),
-        "AI_AGENT_MONITOR_SIGN_IDENTITY must not be empty"
+        "ENGI_AIRPLANE_SIGN_IDENTITY must not be empty"
     );
     let mut command = Command::new("/usr/bin/codesign");
     command.args(["--force", "--sign", &identity]);
     if identity != "-" {
         command.args(["--options", "runtime", "--timestamp"]);
     }
-    let library = bundle.join("Contents/Frameworks/libAAMSwiftUI.dylib");
+    let library = bundle.join("Contents/Frameworks/libEngiSwiftUI.dylib");
     if library.is_file() {
         let mut inner = Command::new("/usr/bin/codesign");
         inner.args(["--force", "--sign", &identity]);
@@ -54,15 +54,15 @@ pub fn bundle() -> Result<()> {
     );
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let contents = root.join("build").join(core::APP_NAME).join("Contents");
-    let executable = contents.join("MacOS/AIAgentMonitor");
+    let executable = contents.join("MacOS/engi-airplane");
     fs::create_dir_all(executable.parent().unwrap())?;
     fs::create_dir_all(contents.join("Resources"))?;
     let source = env::current_exe()?;
     if source == executable {
-        bail!("Run bundle from target/release/AIAgentMonitor, not from the app being replaced");
+        bail!("Run bundle from target/release/engi-airplane, not from the app being replaced");
     }
     if executable.exists() {
-        let backup = root.join("build/AIAgentMonitor.previous");
+        let backup = root.join("build/engi-airplane.previous");
         // Keep the original sender as a rollback artifact, outside the app bundle.
         if !backup.exists() {
             fs::copy(&executable, backup)?;
@@ -75,19 +75,13 @@ pub fn bundle() -> Result<()> {
     fs::write(
         contents.join("Info.plist"),
         include_str!("../../assets/Info.plist")
-            .replace("@BUILD_NUMBER@", env!("AI_AGENT_MONITOR_BUILD"))
+            .replace("@BUILD_NUMBER@", env!("ENGI_AIRPLANE_BUILD"))
             .replace("@VERSION@", env!("CARGO_PKG_VERSION")),
     )?;
     fs::write(
-        contents.join("Resources/AppIcon-robots.icns"),
-        include_bytes!("../../assets/AppIcon.icns"),
+        contents.join("Resources/EngiRobot.icns"),
+        include_bytes!("../../assets/EngiRobot.icns"),
     )?;
-    // Remove the legacy resource name so Launch Services cannot reuse its old icon.
-    match fs::remove_file(contents.join("Resources/AppIcon.icns")) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
-    }
     #[cfg(target_os = "macos")]
     {
         crate::macos::swiftui::write_web_resources(&contents.join("Resources"))?;
@@ -96,7 +90,7 @@ pub fn bundle() -> Result<()> {
         let temporary = tempfile::NamedTempFile::new_in(&frameworks)?;
         fs::write(temporary.path(), crate::macos::swiftui::LIBRARY)?;
         fs::set_permissions(temporary.path(), fs::Permissions::from_mode(0o755))?;
-        temporary.persist(frameworks.join("libAAMSwiftUI.dylib"))?;
+        temporary.persist(frameworks.join("libEngiSwiftUI.dylib"))?;
         fs::write(
             contents.join("Resources/github.svg"),
             include_bytes!("../../assets/github.svg"),
@@ -132,9 +126,9 @@ pub fn dmg() -> Result<()> {
         "x86_64" => "intel",
         other => bail!("Unsupported macOS architecture: {other}"),
     };
-    let image = output.join(format!("AI-Agent-Monitor-{architecture}.dmg"));
+    let image = output.join(format!("Engi-AIR-plane-{architecture}.dmg"));
     let result = Command::new("/usr/bin/hdiutil")
-        .args(["create", "-volname", "Engi Airplane", "-srcfolder"])
+        .args(["create", "-volname", "Engi AIR plane", "-srcfolder"])
         .arg(stage.path())
         .args(["-fs", "HFS+", "-format", "UDZO", "-ov"])
         .arg(&image)

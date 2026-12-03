@@ -17,7 +17,7 @@ struct Conversation {
 }
 
 fn registry_path() -> PathBuf {
-    crate::app::core::codex_home().join("ai-agent-monitor/managed-sessions.json")
+    crate::app::core::codex_home().join("engi-airplane/managed-sessions.json")
 }
 
 fn read_registry(path: &Path) -> Result<Vec<Conversation>> {
@@ -154,6 +154,12 @@ pub(crate) fn open_with_message(
     open_at_with_images(&registry_path(), cwd, resume, Some(message), images)
 }
 
+/// New → choose a folder creates a fresh, empty conversation. No model turn
+/// starts until the user sends its first message; existing threads are untouched.
+pub(crate) fn create(cwd: &Path) -> Result<String> {
+    open_at_with_images_mode(&registry_path(), cwd, None, None, &[], true)
+}
+
 /// Metadata-only action, also available for another client's saved conversation.
 pub(crate) fn rename(session: &Session, name: &str) -> Result<()> {
     ensure!(
@@ -186,6 +192,16 @@ fn open_at_with_images(
     message: Option<&str>,
     images: &[String],
 ) -> Result<String> {
+    open_at_with_images_mode(path, cwd, resume, message, images, false)
+}
+fn open_at_with_images_mode(
+    path: &Path,
+    cwd: &Path,
+    resume: Option<&str>,
+    message: Option<&str>,
+    images: &[String],
+    fresh: bool,
+) -> Result<String> {
     ensure!(
         cwd.is_absolute() && cwd.is_dir(),
         "Restore the worktree folder first"
@@ -194,16 +210,20 @@ fn open_at_with_images(
         .lock()
         .map_err(|_| anyhow::anyhow!("Conversation registry is busy"))?;
     let mut conversations = read_registry(path)?;
-    let existing = resume
-        .or_else(|| {
-            conversations
-                .iter()
-                .find(|c| c.cwd == cwd)
-                .map(|c| c.id.as_str())
-        })
-        .map(str::to_owned);
+    let existing = if fresh {
+        None
+    } else {
+        resume
+            .or_else(|| {
+                conversations
+                    .iter()
+                    .find(|c| c.cwd == cwd)
+                    .map(|c| c.id.as_str())
+            })
+            .map(str::to_owned)
+    };
     ensure!(
-        existing.is_some() || message.is_some(),
+        fresh || existing.is_some() || message.is_some(),
         "Enter the first message to create a conversation"
     );
     ensure!(

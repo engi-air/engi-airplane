@@ -1,6 +1,6 @@
 {
-  "uuid": "ai-agent-monitor@melsomino",
-  "name": "Engi Airplane",
+  "uuid": "engi-airplane@melsomino",
+  "name": "Engi AIR plane",
   "description": "Theme-aware robot indicator with a directly anchored monitor panel.",
   "shell-version": ["45", "46", "47", "48", "49", "50"],
   "version": 9

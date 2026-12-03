@@ -1,7 +1,7 @@
 //! Asynchronous questions live on agent messages, even after the turn is idle.
 use serde_json::{Value, json};
 
-pub const METHOD: &str = "agent-monitor/asyncUserInput";
+pub const METHOD: &str = "engi-airplane/asyncUserInput";
 /// Normalize generated context and public reply envelopes for conversation history.
 pub fn display_user_text(text: &str) -> String {
     super::user_text::display(text)

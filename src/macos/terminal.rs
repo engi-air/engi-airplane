@@ -7,10 +7,10 @@ use std::{
     time::Duration,
 };
 
-const SCHEME: &str = "agent-monitor-terminal";
+const SCHEME: &str = "engi-airplane-terminal";
 
 pub fn target(session: &Session) -> String {
-    let mut url = url::Url::parse("agent-monitor-terminal://session").unwrap();
+    let mut url = url::Url::parse("engi-airplane-terminal://session").unwrap();
     url.query_pairs_mut()
         .append_pair("agent", session.agent)
         .append_pair("id", &session.id)
@@ -20,7 +20,7 @@ pub fn target(session: &Session) -> String {
 
 /// Explicit inventory action, distinct from focusing an already-live client.
 pub fn launch_target(cwd: &Path, resume: Option<&str>) -> String {
-    let mut url = url::Url::parse("agent-monitor-terminal://launch").unwrap();
+    let mut url = url::Url::parse("engi-airplane-terminal://launch").unwrap();
     url.query_pairs_mut()
         .append_pair("agent", "codex")
         .append_pair("cwd", &cwd.to_string_lossy());
@@ -202,7 +202,7 @@ pub fn open(value: &str) -> Option<bool> {
     if let Some(request) = launch_request(value) {
         std::thread::spawn(move || {
             if let Err(error) = launch(request) {
-                eprintln!("ai-agent-monitor: {error:#}");
+                eprintln!("engi-airplane: {error:#}");
             }
         });
         return Some(true);
@@ -508,19 +508,19 @@ mod tests {
             assert!(super::activation_target(&target).is_none());
         }
         for invalid in [
-            "agent-monitor-terminal://launch?agent=codex&cwd=relative",
-            "agent-monitor-terminal://launch?agent=claude&cwd=/tmp",
-            "agent-monitor-terminal://launch?agent=codex&cwd=/tmp&id=",
+            "engi-airplane-terminal://launch?agent=codex&cwd=relative",
+            "engi-airplane-terminal://launch?agent=claude&cwd=/tmp",
+            "engi-airplane-terminal://launch?agent=codex&cwd=/tmp&id=",
         ] {
             assert!(super::launch_request(invalid).is_none());
         }
         assert!(
-            super::launch_request("agent-monitor-terminal://session?agent=codex&cwd=/tmp&id=live")
+            super::launch_request("engi-airplane-terminal://session?agent=codex&cwd=/tmp&id=live")
                 .is_none()
         );
         assert!(
             super::activation_target(
-                "agent-monitor-terminal://session?agent=codex&cwd=/tmp&id=live"
+                "engi-airplane-terminal://session?agent=codex&cwd=/tmp&id=live"
             )
             .is_some()
         );

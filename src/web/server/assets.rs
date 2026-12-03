@@ -12,7 +12,7 @@ use std::{
 use tokio::sync::{Notify, watch};
 
 pub(super) const BOOTSTRAP: &str = "<script>\n(() =>";
-const FILES: [(&str, &str); 26] = [
+const FILES: [(&str, &str); 33] = [
     ("index.html", include_str!("../index.html")),
     ("monitor.css", include_str!("../monitor.css")),
     ("monitor.js", include_str!("../monitor.js")),
@@ -23,6 +23,13 @@ const FILES: [(&str, &str); 26] = [
     ("vendor/addon-fit.js", include_str!("../vendor/addon-fit.js")),
     ("vendor/xterm.LICENSE", include_str!("../vendor/xterm.LICENSE")),
     ("vendor/addon-fit.LICENSE", include_str!("../vendor/addon-fit.LICENSE")),
+    ("components/session-header.js", include_str!("../components/session-header.js")),
+    ("components/session-content.js", include_str!("../components/session-content.js")),
+    ("components/chat.js", include_str!("../components/chat.js")),
+    ("components/session-summary.js", include_str!("../components/session-summary.js")),
+    ("components/pull-request-view.js", include_str!("../components/pull-request-view.js")),
+    ("components/run.js", include_str!("../components/run.js")),
+    ("components/right-panel.js", include_str!("../components/right-panel.js")),
     ("components/core.js", include_str!("../components/core.js")),
     (
         "components/model.js",
@@ -73,6 +80,7 @@ pub(super) struct Snapshot {
     pub directory: Option<PathBuf>,
     pub version: String,
     files: BTreeMap<&'static str, Cow<'static, str>>,
+    etags: BTreeMap<&'static str, String>,
 }
 impl Snapshot {
     fn new(directory: Option<PathBuf>, files: BTreeMap<&'static str, Cow<'static, str>>) -> Self {
@@ -87,10 +95,17 @@ impl Snapshot {
             hash.update((text.len() as u64).to_le_bytes());
             hash.update(text.as_bytes());
         }
+        let etags = files.iter()
+            .map(|(&name, text)| {
+                // Weak validators describe content across identity and gzip encodings.
+                (name, format!("W/\"{:x}\"", Sha256::digest(text.as_bytes())))
+            })
+            .collect();
         Self {
             directory,
             version: format!("{:x}", hash.finalize()),
             files,
+            etags,
         }
     }
     fn bundled() -> Self {
@@ -143,6 +158,9 @@ impl Snapshot {
             "index.html is missing the shared frontend bootstrap marker"
         );
         Ok(Self::new(Some(directory), files))
+    }
+    pub fn etag(&self, name: &str) -> &str {
+        &self.etags[name]
     }
     pub fn text(&self, name: &str) -> &str {
         self.files[name].as_ref()

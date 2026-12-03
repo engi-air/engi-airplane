@@ -119,7 +119,7 @@ impl ReleaseLink {
             .map(|release| release.url.clone())
             .unwrap_or_else(|| {
                 format!(
-                    "Engi Airplane {} — {}",
+                    "Engi AIR plane {} — {}",
                     versions.current,
                     if versions.checked_at.is_some() {
                         "Up to date"

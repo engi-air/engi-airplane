@@ -5,7 +5,7 @@ Repository rows now support explicit **VS Code**, **Terminal** (macOS),
 thread for a resumable row, or starts a fresh session for a worktree without
 history. Engi also starts and resumes conversations through its standard Codex daemon. Background discovery remains read-only.
 
-The list includes open PRs authored by the account authenticated in `gh`, plus
+The list includes open PRs authored by the GitHub account connected in Settings → Integrations, plus
 PRs linked to local worktrees by both head repository and branch. Closed and
 merged PRs remain attached to their worktrees; unrelated repository PRs and
 history from branches without worktrees are excluded. Legacy cached PRs with
@@ -174,7 +174,7 @@ sandbox, model or approval policy. Terminal and VS Code destinations remain avai
 
 Engi uses `codex app-server daemon start` (idempotent) and the same-user Unix
 control socket. The daemon owns execution and is never stopped when the monitor
-exits. An atomic, owner-only `CODEX_HOME/ai-agent-monitor/managed-sessions.json`
+exits. An atomic, owner-only `CODEX_HOME/engi-airplane/managed-sessions.json`
 registry records conversation IDs and folders before the first turn is submitted.
 A repeated start for an already registered folder reconnects without resending
 its first task. Launch errors retain the browser's first-message draft.

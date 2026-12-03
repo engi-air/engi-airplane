@@ -43,7 +43,7 @@ fn build_swiftui(root: &std::path::Path) {
     sources.sort();
     assert!(!sources.is_empty(), "SwiftUI sources are missing");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let artifact = out.join("libAAMSwiftUI.dylib");
+    let artifact = out.join("libEngiSwiftUI.dylib");
     let digest_file = out.join("swiftui.digest");
     let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
         "aarch64" => "arm64",
@@ -72,11 +72,11 @@ fn build_swiftui(root: &std::path::Path) {
                 "-target",
                 &format!("{arch}-apple-macosx13.0"),
                 "-module-name",
-                "AAMSwiftUI",
+                "EngiSwiftUI",
             ])
             .args([
                 "-file-prefix-map",
-                &format!("{}=/src/ai-agent-monitor", root.display()),
+                &format!("{}=/src/engi-airplane", root.display()),
             ])
             .args(&sources)
             .arg("-o")
@@ -93,7 +93,7 @@ fn build_swiftui(root: &std::path::Path) {
         println!("cargo:rerun-if-changed={}", source.display());
     }
     println!(
-        "cargo:rustc-env=AAM_SWIFTUI_ARTIFACT={}",
+        "cargo:rustc-env=ENGI_AIRPLANE_SWIFTUI_ARTIFACT={}",
         artifact.display()
     );
 }
@@ -143,9 +143,9 @@ fn main() {
         .expect("write build number");
     counter.set_len(data.len() as u64).unwrap();
     counter.sync_data().unwrap();
-    println!("cargo:rustc-env=AI_AGENT_MONITOR_BUILD={number}");
+    println!("cargo:rustc-env=ENGI_AIRPLANE_BUILD={number}");
     println!(
-        "cargo:rustc-env=AI_AGENT_MONITOR_VERSION={}+{number}",
+        "cargo:rustc-env=ENGI_AIRPLANE_VERSION={}+{number}",
         env::var("CARGO_PKG_VERSION").unwrap()
     );
 }

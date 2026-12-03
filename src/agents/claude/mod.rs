@@ -479,10 +479,10 @@ mod tests {
     #[test]
     fn install_migrates_its_moved_hook_and_preserves_unrelated_handlers() {
         let home = tempfile::tempdir().unwrap();
-        let old = "'/old/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor' agent-hook claude";
+        let old = "'/old/Engi AIR plane.app/Contents/MacOS/engi-airplane' agent-hook claude";
         std::fs::write(home.path().join("settings.json"), serde_json::to_vec(&serde_json::json!({"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":old},{"type":"command","command":"echo custom"}]}]}})).unwrap()).unwrap();
         let executable =
-            Path::new("/Applications/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor");
+            Path::new("/Applications/Engi AIR plane.app/Contents/MacOS/engi-airplane");
         assert!(install(home.path(), executable).unwrap());
         assert!(!install(home.path(), executable).unwrap());
         let data = std::fs::read_to_string(home.path().join("settings.json")).unwrap();

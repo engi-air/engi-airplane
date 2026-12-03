@@ -72,13 +72,12 @@ fn dictionary() -> Owned {
 fn query_for(name: &str) -> Result<(Owned, Owned, Owned, Symbols)> {
     let keys = Symbols::load()?;
     let query = dictionary();
-    // Retain the credential namespace across the app's bundle-ID migration.
-    let service = string(if name == "bot-token" {
-        "local.codex.agent-monitor.notify.telegram"
-    } else if name == "tuna-api-key" {
-        "local.codex.agent-monitor.tuna"
-    } else {
-        "local.codex.agent-monitor.ngrok"
+    let service = string(match name {
+        "bot-token" => "com.melsomino.engi-airplane.telegram",
+        "tuna-api-key" => "com.melsomino.engi-airplane.tuna",
+        "ngrok-authtoken" => "com.melsomino.engi-airplane.ngrok",
+        "github-api-token" => "com.melsomino.engi-airplane.github",
+        _ => bail!("Unknown credential account"),
     });
     let account = string(name);
     // The dictionary borrows its values. These owned strings live through each call.

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const components = window.AAMViews = window.AAMViews || {};
+  const components = window.EngiViews = window.EngiViews || {};
 
   function equal(previous, current) {
     if (previous === current) return true;

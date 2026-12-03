@@ -19,12 +19,12 @@ typealias Destroy = @convention(c) (UnsafeMutableRawPointer?) -> Void
 
 let library = dlopen(CommandLine.arguments[1], RTLD_NOW | RTLD_LOCAL)!
 func symbol<T>(_ name: String, _ type: T.Type) -> T { unsafeBitCast(dlsym(library, name)!, to: T.self) }
-let create = symbol("aam_webkit_create", Create.self)
-let view = symbol("aam_webkit_view", View.self)
-let content = symbol("aam_webkit_content", View.self)
-let configure = symbol("aam_webkit_configure", Configure.self)
-let measure = symbol("aam_webkit_measure", Measure.self)
-let destroy = symbol("aam_webkit_destroy", Destroy.self)
+let create = symbol("engi_webkit_create", Create.self)
+let view = symbol("engi_webkit_view", View.self)
+let content = symbol("engi_webkit_content", View.self)
+let configure = symbol("engi_webkit_configure", Configure.self)
+let measure = symbol("engi_webkit_measure", Measure.self)
+let destroy = symbol("engi_webkit_destroy", Destroy.self)
 let directory = Array(CommandLine.arguments[2].utf8)
 let state: [String: Any] = [
     "revision": 1, "version": "0.4.0+1906", "usage": [], "repositoryEntries": [],
@@ -85,29 +85,29 @@ for width in [620.0, 460.0] {
     check("""
     await new Promise(resolve => setTimeout(resolve, 120));
     const assert = (condition, message) => { if (!condition) throw new Error(message); };
-    const root = document.getElementById('aam-ui-preview');
+    const root = document.getElementById('engi-ui-preview');
     const box = selector => root.querySelector(selector).getBoundingClientRect();
-    const name = box('.aam-brand h1');
-    const version = box('.aam-version');
-    const tools = box('.aam-tools');
-    assert(root.classList.contains('aam-preview-detached'), 'Detached mode was not configured');
-    assert(!root.querySelector('.aam-brand-robot').getClientRects().length, 'Detached header still shows the robot');
+    const name = box('.engi-brand h1');
+    const version = box('.engi-version');
+    const tools = box('.engi-tools');
+    assert(root.classList.contains('engi-preview-detached'), 'Detached mode was not configured');
+    assert(!root.querySelector('.engi-brand-robot').getClientRects().length, 'Detached header still shows the robot');
     assert(name.left >= controlsRight + 8, 'Application header overlaps native window buttons');
     assert(Math.abs((name.top + name.bottom) / 2 - controlsCenterY) < 6,
       'Native buttons and application header are not on the same row');
     assert(Math.abs((tools.top + tools.bottom) / 2 - controlsCenterY) < 4,
       'Application actions are not on the native title row');
     assert(version.left >= name.right, 'Header identity order is incorrect');
-    const overview = box('.aam-overview');
+    const overview = box('.engi-overview');
     assert(Math.abs(overview.left - 10) < 1, 'Counters do not start at the left content edge');
     assert(overview.top >= tools.bottom, 'Counters overlap the title row');
     assert(tools.left >= version.right, 'Version overlaps application actions');
     assert(tools.right <= innerWidth && root.scrollWidth <= root.clientWidth, 'Unified header overflows');
     assert(root.querySelector('[aria-label="Pin to menu bar"]')?.getClientRects().length,
       'Pin action is not available in the application toolbar');
-    const pin = root.querySelector('.aam-preview-unpin');
+    const pin = root.querySelector('.engi-preview-unpin');
     const pinBox = pin.getBoundingClientRect();
-    const pinIcon = pin.querySelector('.aam-icon').getBoundingClientRect();
+    const pinIcon = pin.querySelector('.engi-icon').getBoundingClientRect();
     const quitBox = root.querySelector('[data-command="quit"]').getBoundingClientRect();
     assert(Math.abs(pinBox.width - quitBox.width) < 1 && Math.abs(pinBox.height - quitBox.height) < 1,
       'Pin hover target differs from the other toolbar buttons');
@@ -125,7 +125,7 @@ if (!back || back.getBoundingClientRect().left < controlsRight) throw new Error(
 back.click();
 document.querySelector('[data-command="session"]').click();
 await new Promise(resolve => setTimeout(resolve, 80));
-if (document.querySelector('.aam-row .aam-open').getBoundingClientRect().left < controlsRight)
+if (document.querySelector('.engi-row .engi-open').getBoundingClientRect().left < controlsRight)
   throw new Error('Chat header overlaps native buttons');
 document.querySelector('[data-command="session-back"]').click();
 """, arguments: ["controlsRight": web.convert(window.standardWindowButton(.zoomButton)!.bounds,
@@ -134,10 +134,10 @@ window.styleMask = .borderless
 setDetached(false)
 check("""
 await new Promise(resolve => setTimeout(resolve, 80));
-const root = document.getElementById('aam-ui-preview');
-if (root.classList.contains('aam-preview-detached')) throw new Error('Pinned mode was not restored');
+const root = document.getElementById('engi-ui-preview');
+if (root.classList.contains('engi-preview-detached')) throw new Error('Pinned mode was not restored');
 if (!root.querySelector('[aria-label="Detach window from menu bar"]')) throw new Error('Detach action was not restored');
-if (root.querySelector('.aam-brand-robot').getBoundingClientRect().left > 30) throw new Error('Native controls inset leaked into pinned mode');
+if (root.querySelector('.engi-brand-robot').getBoundingClientRect().left > 30) throw new Error('Native controls inset leaked into pinned mode');
 """)
 destroy(host)
 window.contentView = nil

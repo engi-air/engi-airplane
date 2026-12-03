@@ -28,7 +28,7 @@ const MAX_INPUT: usize = 64 * 1024 * 1024;
 const WAIT: Duration = Duration::from_secs(20);
 
 pub fn socket_path() -> PathBuf {
-    crate::app::core::codex_home().join("ai-agent-monitor/vscode.sock")
+    crate::app::core::codex_home().join("engi-airplane/vscode.sock")
 }
 
 pub fn find_codex(home: &Path) -> Result<PathBuf> {

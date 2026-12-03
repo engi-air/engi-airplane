@@ -1,7 +1,7 @@
 /* xterm.js is the terminal screen; the monitor remains the PTY/process owner. */
 (() => {
   'use strict';
-  window.AAMViews.createScriptTerminals = function createScriptTerminals(environment) {
+  window.EngiViews.createScriptTerminals = function createScriptTerminals(environment) {
     const terminals = new Map();
     const theme = () => ({background: '#202026', foreground: '#e5e5e5', cursor: '#e5e5e5',
       selectionBackground: '#8c7ac866'});

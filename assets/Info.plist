@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.melsomino.ai-agent-monitor</string>
-<key>CFBundleName</key><string>Engi Airplane</string>
-<key>CFBundleDisplayName</key><string>Engi Airplane</string>
-<key>CFBundleExecutable</key><string>AIAgentMonitor</string>
+<key>CFBundleIdentifier</key><string>com.melsomino.engi-airplane</string>
+<key>CFBundleName</key><string>Engi AIR plane</string>
+<key>CFBundleDisplayName</key><string>Engi AIR plane</string>
+<key>CFBundleExecutable</key><string>engi-airplane</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>@BUILD_NUMBER@</string>
 <key>CFBundleShortVersionString</key><string>@VERSION@</string>
-<key>CFBundleIconFile</key><string>AppIcon-robots</string>
+<key>CFBundleIconFile</key><string>EngiRobot</string>
 <key>NSAppleEventsUsageDescription</key><string>Select the terminal tab running the agent session you open.</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>

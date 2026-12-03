@@ -15,7 +15,7 @@ struct Header: View {
                         + Text("AIR").foregroundColor(
                             scheme == .dark ? rgb(0xc9b3ff) : rgb(0x7454b6)) + Text("plane"))
                         .font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                        .accessibilityLabel("Engi Airplane")
+                        .accessibilityLabel("Engi AIR plane")
                     version
                 }.frame(height: 35, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,7 +71,7 @@ struct Header: View {
                 store.send(["type": "quit"])
             } label: {
                 toolbarSymbol("power")
-            }.help("Quit Engi Airplane")
+            }.help("Quit Engi AIR plane")
             if !store.detached {
                 FocusButton {
                     store.send(["type": "pin"])

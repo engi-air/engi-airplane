@@ -55,8 +55,8 @@ impl Notifications {
                 },
             )
         });
-        let icon = crate::app::core::state_home().join("AppIcon-robots.png");
-        let _ = std::fs::write(&icon, include_bytes!("../../assets/AppIcon-robots.png"));
+        let icon = crate::app::core::state_home().join("EngiRobot.png");
+        let _ = std::fs::write(&icon, include_bytes!("../../assets/EngiRobot.png"));
         Self {
             connection,
             notices,
@@ -72,7 +72,7 @@ impl Notifications {
             if self.passive_seen.insert(notice.id) {
                 if let Some(bus) = &self.connection {
                     let args = (
-                        "Engi Airplane",
+                        "Engi AIR plane",
                         0u32,
                         self.icon.to_string_lossy().as_ref(),
                         notice.content.title.as_str(),
@@ -184,9 +184,9 @@ impl Notifications {
                 .as_ref()
                 .map(|a| a.body.as_str())
                 .unwrap_or_default();
-            let hints = HashMap::from([("desktop-entry", "ai-agent-monitor".to_variant())]);
+            let hints = HashMap::from([("desktop-entry", "engi-airplane".to_variant())]);
             let args = (
-                "Engi Airplane",
+                "Engi AIR plane",
                 0u32,
                 self.icon.to_string_lossy().as_ref(),
                 session.title.as_str(),

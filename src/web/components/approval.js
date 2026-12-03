@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  window.AAMViews.createApproval = function createApproval({requestMarkup}) {
-    const {equal} = window.AAMViews.core;
+  window.EngiViews.createApproval = function createApproval({requestMarkup}) {
+    const {equal} = window.EngiViews.core;
 
     function initialize(root, model) {
       const template = document.createElement('template');
@@ -26,7 +26,7 @@
       }
       if (!note) {
         note = document.createElement('p');
-        note.className = 'aam-status-note';
+        note.className = 'engi-status-note';
         note.dataset.bind = name;
         note.setAttribute('role', 'status');
         root.append(note);
@@ -43,10 +43,10 @@
       }
       const sending = busy && sendingControl === control;
       setAttribute(button, 'aria-busy', sending);
-      const spinner = button.querySelector('.aam-send-spinner');
+      const spinner = button.querySelector('.engi-send-spinner');
       if (sending && !spinner) {
         const element = document.createElement('span');
-        element.className = 'aam-send-spinner';
+        element.className = 'engi-send-spinner';
         element.setAttribute('aria-hidden', 'true');
         button.prepend(element);
       } else if (!sending) {
@@ -67,7 +67,7 @@
           if (content.hidden === expanded) content.hidden = !expanded;
         } else {
           content.classList.toggle('is-expanded', expanded);
-          const wrapper = content.closest('.aam-command-wrap');
+          const wrapper = content.closest('.engi-command-wrap');
           if (wrapper.hidden === expanded) wrapper.hidden = !expanded;
         }
       }

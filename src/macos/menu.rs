@@ -953,7 +953,7 @@ define_class!(
         #[unsafe(method(copyBotValue:))]
         fn copy_bot_value(&self, sender: &NSButton) {
             let text = if sender.tag() == 0 {
-                NSString::from_str("Engi Airplane")
+                NSString::from_str("Engi AIR plane")
             } else if let Some(field) = self.ivars().telegram_username.get() {
                 field.stringValue()
             } else { return; };
@@ -2476,7 +2476,7 @@ impl MenuController {
         unsafe {
             window.setReleasedWhenClosed(false);
         }
-        window.setTitle(ns_string!("Engi Airplane"));
+        window.setTitle(ns_string!("Engi AIR plane"));
         window.setContentMinSize(NSSize::new(MENU_WIDTH, 200.0));
         // FullSizeContentView changes the frame height. Install the final chrome
         // before restoring saved geometry, otherwise each unpin shrinks it again.
@@ -2980,7 +2980,7 @@ impl MenuController {
             NSApplicationActivationPolicy::Accessory
         };
         if app.activationPolicy() != policy && !app.setActivationPolicy(policy) {
-            eprintln!("ai-agent-monitor: could not update detached-window application policy");
+            eprintln!("engi-airplane: could not update detached-window application policy");
         }
     }
 
@@ -3038,7 +3038,7 @@ impl MenuController {
         this.ivars().snapshot_timer.set(timer).ok();
         *this.ivars().applications.borrow_mut() =
             this.monitor().snapshot().preferences.applications.clone();
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi Airplane"));
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi AIR plane"));
         menu.setAutoenablesItems(false);
         menu.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         add_popup_placeholder(&menu, mtm);
@@ -3056,7 +3056,7 @@ impl MenuController {
                 .addObserver_selector_name_object_suspensionBehavior(
                     &this,
                     sel!(showSessions:),
-                    Some(ns_string!("local.codex.agent-monitor.showSessions")),
+                    Some(ns_string!("com.melsomino.engi-airplane.showSessions")),
                     None,
                     NSNotificationSuspensionBehavior::DeliverImmediately,
                 );
@@ -3075,7 +3075,7 @@ impl MenuController {
                 NSView::initWithFrame(NSView::alloc(self.mtm()), rect(0.0, 0.0, 460.0, 244.0));
             let note = self.label(
                 &view,
-                "Open Engi Airplane automatically",
+                "Open Engi AIR plane automatically",
                 rect(44.0, 190.0, 392.0, 18.0),
                 11.0,
                 0.0,
@@ -3211,7 +3211,7 @@ impl MenuController {
             bot_father.setToolTip(Some(ns_string!("Open Telegram with /newbot ready to send")));
             telegram_view.addSubview(&bot_father);
             self.label(&telegram_view, "2. Choose your bot’s name and username", rect(24.0, 276.0, 412.0, 20.0), 12.0, 0.3, false);
-            for (tag, title, value, y, width) in [(0, "Bot name:", "Engi Airplane".to_owned(), 244.0, 254.0), (1, "Bot username:", crate::macos::telegram_setup::username(false), 212.0, 220.0)] {
+            for (tag, title, value, y, width) in [(0, "Bot name:", "Engi AIR plane".to_owned(), 244.0, 254.0), (1, "Bot username:", crate::macos::telegram_setup::username(false), 212.0, 220.0)] {
                 let label = self.label(&telegram_view, title, rect(24.0, y + 2.0, 82.0, 20.0), 11.0, 0.0, false);
                 center_label(&label, y + 12.0);
                 let field = NSTextField::textFieldWithString(&NSString::from_str(&value), self.mtm());
@@ -3301,7 +3301,7 @@ impl MenuController {
             connected.addSubview(&change);
             let remove = unsafe { NSButton::buttonWithTitle_target_action(ns_string!("Unlink bot"), Some(self), Some(sel!(removeTelegram:)), self.mtm()) };
             remove.setFrame(rect(152.0, 10.0, 116.0, 28.0));
-            remove.setToolTip(Some(ns_string!("Disconnect and remove this bot from Engi Airplane")));
+            remove.setToolTip(Some(ns_string!("Disconnect and remove this bot from Engi AIR plane")));
             connected.addSubview(&remove);
             connected.setAutoresizesSubviews(false);
             telegram_root.addSubview(&connected);
@@ -3314,7 +3314,7 @@ impl MenuController {
             let tabs = NSTabViewController::new(self.mtm());
             state.settings_tabs.set(tabs.clone()).expect("settings tabs initialized once");
             tabs.setTabStyle(NSTabViewControllerTabStyle::Unspecified);
-            tabs.setTitle(Some(ns_string!("Engi Airplane Settings")));
+            tabs.setTitle(Some(ns_string!("Engi AIR plane Settings")));
             for (title, symbol, content) in [
                 ("General", "gearshape", &view),
                 ("Applications", "square.stack.3d.up", &applications_view),
@@ -3821,7 +3821,7 @@ impl MenuController {
         if let Some(note) = state.login_note.get() {
             note.setToolTip(None);
             note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-            note.setStringValue(ns_string!("Open Engi Airplane automatically"));
+            note.setStringValue(ns_string!("Open Engi AIR plane automatically"));
             if status == settings::LoginStatus::RequiresApproval {
                 note.setStringValue(ns_string!("Allow launch at login in macOS settings"));
             } else if status == settings::LoginStatus::Unavailable {
@@ -4403,7 +4403,7 @@ impl MenuController {
         toolbar.addSubview(&hero);
         let title = self.label(
             &toolbar,
-            "Engi Airplane",
+            "Engi AIR plane",
             rect(61.0, 48.0, 158.0, 25.0),
             18.0,
             0.35,
@@ -4448,7 +4448,7 @@ impl MenuController {
                 "Open project on GitHub",
             ),
             ("gearshape", sel!(settings:), 366.0, "Settings"),
-            ("power", sel!(quit:), 399.0, "Quit Engi Airplane"),
+            ("power", sel!(quit:), 399.0, "Quit Engi AIR plane"),
         ] {
             let button = self.action_button(
                 &toolbar,
@@ -4558,7 +4558,7 @@ impl MenuController {
             std::mem::take(&mut *self.ivars().buttons.borrow_mut());
         view.setPostsFrameChangedNotifications(true);
         let menu = self.ivars().menu.get().cloned().unwrap_or_else(|| {
-            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi Airplane"));
+            let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Engi AIR plane"));
             menu.setDelegate(Some(ProtocolObject::from_ref(self)));
             menu
         });
@@ -4920,7 +4920,7 @@ impl MenuController {
         {
             match hotkey::MenuKeyboard::new(self.mtm(), objc2::rc::Weak::new(self)) {
                 Ok(handler) => *state.keyboard_handler.borrow_mut() = Some(handler),
-                Err(error) => eprintln!("ai-agent-monitor: {error:#}"),
+                Err(error) => eprintln!("engi-airplane: {error:#}"),
             }
         }
         // Wait until AppKit has attached and sized the tracking window so that
@@ -8813,7 +8813,7 @@ impl Drop for Resident {
     }
 }
 pub fn start(mtm: MainThreadMarker, show: bool) -> Result<Option<Resident>> {
-    let directory = core::home().join("Library/Application Support/AI Agent Monitor");
+    let directory = core::home().join("Library/Application Support/Engi AIR plane");
     fs::create_dir_all(&directory)?;
     let lock = OpenOptions::new()
         .read(true)
@@ -8835,7 +8835,7 @@ pub fn start(mtm: MainThreadMarker, show: bool) -> Result<Option<Resident>> {
             unsafe {
                 NSDistributedNotificationCenter::defaultCenter()
                     .postNotificationName_object_userInfo_deliverImmediately(
-                        ns_string!("local.codex.agent-monitor.showSessions"),
+                        ns_string!("com.melsomino.engi-airplane.showSessions"),
                         None,
                         None,
                         true,

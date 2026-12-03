@@ -11,7 +11,7 @@ impl Release {
         version(tag, true)?;
         Some(Self {
             version: tag.into(),
-            url: format!("https://github.com/melsomino/ai-agent-monitor/releases/tag/{tag}"),
+            url: format!("https://github.com/melsomino/engi-airplane/releases/tag/{tag}"),
         })
     }
     pub fn newer_than(&self, current: &str) -> bool {
@@ -30,7 +30,7 @@ pub struct Versions {
 impl Default for Versions {
     fn default() -> Self {
         Self {
-            current: env!("AI_AGENT_MONITOR_VERSION").into(),
+            current: env!("ENGI_AIRPLANE_VERSION").into(),
             available: None,
             checked_at: None,
         }

@@ -1,9 +1,9 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const context = {window: {AAMViews: {}}};
+const context = {window: {EngiViews: {}}};
 vm.runInNewContext(fs.readFileSync('src/web/components/script-options.js', 'utf8'), context);
-const build = (schema, state, kind='python') => JSON.parse(JSON.stringify(context.window.AAMViews.scriptLaunchModel({path:'test.py',kind,launch:schema}, state)));
+const build = (schema, state, kind='python') => JSON.parse(JSON.stringify(context.window.EngiViews.scriptLaunchModel({path:'test.py',kind,launch:schema}, state)));
 const value = (id, flags, extra={}) => ({id,flags,name:flags[0]||id,takesValue:true,minValues:1,maxValues:1,command:[],choices:[],...extra});
 const schema = {commandRequired:true,commands:[{path:['db','migrate']}],options:[
  value('mode',['--mode'],{choices:['fast','safe'],defaultValue:'safe'}),

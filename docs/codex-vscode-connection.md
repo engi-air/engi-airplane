@@ -1,6 +1,6 @@
 # Codex connections in VS Code
 
-AI Agent Monitor supports two local transports. Older Codex extensions expose a
+Engi AIR plane supports two local transports. Older Codex extensions expose a
 same-user client IPC router; those sessions keep their existing integration.
 The Codex extension inspected as version 26.1117.31558 (bundled CLI
 0.171.0-alpha.13) no longer contains that router. Its ordinary app-server uses a
@@ -9,11 +9,11 @@ private stdio connection, which another application cannot join.
 For this version, explicitly configure the monitor's local stdio bridge:
 
 ```sh
-"build/AI Agent Monitor.app/Contents/MacOS/AIAgentMonitor" configure-codex-vscode
+"build/Engi AIR plane.app/Contents/MacOS/engi-airplane" configure-codex-vscode
 ```
 
 The command installs a small launcher under
-`$CODEX_HOME/ai-agent-monitor/codex-vscode` (normally `~/.codex/ai-agent-monitor/`)
+`$CODEX_HOME/engi-airplane/codex-vscode` (normally `~/.codex/engi-airplane/`)
 and changes only the root `chatgpt.cliExecutable` VS Code setting. Existing
 comments, formatting and unrelated settings are retained. The original file is
 saved privately as `vscode-settings.before-bridge.jsonc` beside the launcher.
@@ -84,7 +84,7 @@ tickets from being accepted.
   protocol the installed extension no longer provides.
 - `sessions --json` reports `connection.live` and `canSendMessage` per session.
   File discovery alone is not a live approval connection.
-- The new socket is `$CODEX_HOME/ai-agent-monitor/vscode.sock`. Socket and startup
+- The new socket is `$CODEX_HOME/engi-airplane/vscode.sock`. Socket and startup
   files are local. No tunnel, Telegram bot, remote daemon or permission hook is
   involved.
 - To revert, remove the bridge's `chatgpt.cliExecutable` setting and reload the

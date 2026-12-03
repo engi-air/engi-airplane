@@ -1,42 +1,42 @@
 /* Real browser host fills the viewport, including the mobile keyboard viewport. */
 html,body {height:100%;background:#101019;color:#efedf7;color-scheme:light dark;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;}
-#aam-ui-preview .aam-product {max-width:680px;}
-#aam-ui-preview .aam-menu {height:var(--aam-viewport-height,100dvh);max-height:var(--aam-viewport-height,100dvh);border-radius:0;}
-#aam-ui-preview .aam-list {min-height:0;}
-#aam-ui-preview .aam-message img {max-width:100%;height:auto;border-radius:10px;display:block;}
-#aam-ui-preview.aam-preview-stacked-header .aam-brand {padding-top:max(8px,env(safe-area-inset-top));}
-#aam-ui-preview .aam-footer {padding-bottom:max(14px,env(safe-area-inset-bottom));}
-#aam-remote-notice {position:fixed;z-index:100;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;padding:10px 15px;border-radius:12px;background:#302641;color:#fff;box-shadow:0 2px 16px #0005;font-size:13px;}
-#aam-remote-gate {position:fixed;inset:0;z-index:110;background:#171321;color:#eee8fc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;}
-#aam-remote-gate p {max-width:420px;line-height:1.6;}
-#aam-remote-gate button {border:1px solid #c6adfa55;border-radius:12px;padding:10px 24px;background:#4d3d68;color:#fff;}
-#aam-remote-gate[hidden],#aam-remote-notice[hidden] {display:none;}
-@media(max-width:380px){#aam-ui-preview .aam-brand-robot {width:32px;flex-basis:32px;}}
+#engi-ui-preview .engi-product {max-width:680px;}
+#engi-ui-preview .engi-menu {height:var(--engi-viewport-height,100dvh);max-height:var(--engi-viewport-height,100dvh);border-radius:0;}
+#engi-ui-preview .engi-list {min-height:0;}
+#engi-ui-preview .engi-message img {max-width:100%;height:auto;border-radius:10px;display:block;}
+#engi-ui-preview.engi-preview-stacked-header .engi-brand {padding-top:max(8px,env(safe-area-inset-top));}
+#engi-ui-preview .engi-footer {padding-bottom:max(14px,env(safe-area-inset-bottom));}
+#engi-remote-notice {position:fixed;z-index:100;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;padding:10px 15px;border-radius:12px;background:#302641;color:#fff;box-shadow:0 2px 16px #0005;font-size:13px;}
+#engi-remote-gate {position:fixed;inset:0;z-index:110;background:#171321;color:#eee8fc;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center;}
+#engi-remote-gate p {max-width:420px;line-height:1.6;}
+#engi-remote-gate button {border:1px solid #c6adfa55;border-radius:12px;padding:10px 24px;background:#4d3d68;color:#fff;}
+#engi-remote-gate[hidden],#engi-remote-notice[hidden] {display:none;}
+@media(max-width:380px){#engi-ui-preview .engi-brand-robot {width:32px;flex-basis:32px;}}
 
 /* Opt-in, local browser diagnostics: ?diagnostics=1. Keep controls outside the monitor. */
-#aam-diagnostics{position:fixed;inset:0 0 auto;z-index:105;padding:8px 12px;background:#241e33;color:#eee8fa;border-bottom:1px solid #a68bc34d;font-size:11px;line-height:1.4;}
-#aam-diagnostics label{display:inline-flex;align-items:center;gap:6px;}
-#aam-diagnostics :is(select,button){font:inherit;color:inherit;background:#40364f;border:1px solid #a68bc34d;border-radius:7px;padding:4px 8px;}
-#aam-diagnostics button{margin-left:8px;}
-#aam-diagnostics p{margin:4px 0 0;overflow-wrap:anywhere;}
-#aam-diagnostics-stats{font-variant-numeric:tabular-nums;}
-#aam-diagnostics-error{color:#ffc18a;}
-.aam-diagnostics-enabled #aam-ui-preview{padding-top:var(--aam-diagnostics-height,110px);}
-.aam-diagnostics-enabled #aam-ui-preview .aam-menu{height:calc(var(--aam-viewport-height,100dvh) - var(--aam-diagnostics-height,110px));max-height:calc(var(--aam-viewport-height,100dvh) - var(--aam-diagnostics-height,110px));}
-#aam-ui-preview.aam-session-mode .aam-menu {height:var(--aam-viewport-height,100dvh);max-height:var(--aam-viewport-height,100dvh);}
-#aam-ui-preview.aam-session-mode .aam-row {padding-top:max(3px,env(safe-area-inset-top));}
-#aam-ui-preview.aam-session-mode .aam-session-footer {padding-bottom:max(6px,env(safe-area-inset-bottom));}
+#engi-diagnostics{position:fixed;inset:0 0 auto;z-index:105;padding:8px 12px;background:#241e33;color:#eee8fa;border-bottom:1px solid #a68bc34d;font-size:11px;line-height:1.4;}
+#engi-diagnostics label{display:inline-flex;align-items:center;gap:6px;}
+#engi-diagnostics :is(select,button){font:inherit;color:inherit;background:#40364f;border:1px solid #a68bc34d;border-radius:7px;padding:4px 8px;}
+#engi-diagnostics button{margin-left:8px;}
+#engi-diagnostics p{margin:4px 0 0;overflow-wrap:anywhere;}
+#engi-diagnostics-stats{font-variant-numeric:tabular-nums;}
+#engi-diagnostics-error{color:#ffc18a;}
+.engi-diagnostics-enabled #engi-ui-preview{padding-top:var(--engi-diagnostics-height,110px);}
+.engi-diagnostics-enabled #engi-ui-preview .engi-menu{height:calc(var(--engi-viewport-height,100dvh) - var(--engi-diagnostics-height,110px));max-height:calc(var(--engi-viewport-height,100dvh) - var(--engi-diagnostics-height,110px));}
+#engi-ui-preview.engi-session-mode .engi-menu {height:var(--engi-viewport-height,100dvh);max-height:var(--engi-viewport-height,100dvh);}
+#engi-ui-preview.engi-session-mode .engi-row {padding-top:max(3px,env(safe-area-inset-top));}
+#engi-ui-preview.engi-session-mode .engi-session-footer {padding-bottom:max(6px,env(safe-area-inset-bottom));}
 
 /* Anchor the app to the visible area when the keyboard pans the layout viewport. */
 html,body {margin:0;overflow:hidden;overscroll-behavior:none;}
-#aam-ui-preview {position:fixed;top:0;left:0;width:100%;height:var(--aam-viewport-height,100dvh);transform:translateY(var(--aam-viewport-top,0px));}
+#engi-ui-preview {position:fixed;top:0;left:0;width:100%;height:var(--engi-viewport-height,100dvh);transform:translateY(var(--engi-viewport-top,0px));}
 
 /* Keep the last visible session state while the user chooses how to reconnect. */
-#aam-reconnect-dialog { max-width:400px; width:calc(100% - 64px); padding:24px; border:1px solid #c6adfa55; border-radius:20px; background:#211b2e; color:#eee8fc; box-shadow:0 16px 60px #0007; }
-#aam-reconnect-dialog::backdrop { background:#08061099; }
-#aam-reconnect-dialog h2 { margin:0 0 12px; font-size:19px; }
-#aam-reconnect-dialog p { margin:0 0 20px; line-height:1.5; font-size:14px; }
-#aam-reconnect-dialog > div { display:flex; gap:10px; flex-wrap:wrap; }
-#aam-reconnect-dialog button { font:inherit; font-size:13px; cursor:pointer; padding:10px 14px; border-radius:12px; border:1px solid #c6adfa55; background:#4d3d68; color:#fff; }
-#aam-reconnect-dialog button:hover { background:#60507d; }
-#aam-reconnect-dialog button:focus-visible { outline:2px solid #c7b5ff; outline-offset:3px; }
+#engi-reconnect-dialog { max-width:400px; width:calc(100% - 64px); padding:24px; border:1px solid #c6adfa55; border-radius:20px; background:#211b2e; color:#eee8fc; box-shadow:0 16px 60px #0007; }
+#engi-reconnect-dialog::backdrop { background:#08061099; }
+#engi-reconnect-dialog h2 { margin:0 0 12px; font-size:19px; }
+#engi-reconnect-dialog p { margin:0 0 20px; line-height:1.5; font-size:14px; }
+#engi-reconnect-dialog > div { display:flex; gap:10px; flex-wrap:wrap; }
+#engi-reconnect-dialog button { font:inherit; font-size:13px; cursor:pointer; padding:10px 14px; border-radius:12px; border:1px solid #c6adfa55; background:#4d3d68; color:#fff; }
+#engi-reconnect-dialog button:hover { background:#60507d; }
+#engi-reconnect-dialog button:focus-visible { outline:2px solid #c7b5ff; outline-offset:3px; }

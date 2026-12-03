@@ -17,10 +17,10 @@ pub struct Panel {
 impl Panel {
     pub fn new(events: Sender<UiEvent>) -> Result<Self, glib::Error> {
         let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)?;
-        let xml = r#"<node><interface name="io.github.melsomino.AIAgentMonitor"><method name="Toggle"/><method name="Show"/><method name="Hide"/><method name="ShortcutFailed"><arg type="s" direction="in"/></method><property name="Visible" type="b" access="read"/><property name="Working" type="u" access="read"/><property name="Pending" type="u" access="read"/><property name="Finished" type="u" access="read"/><property name="Animation" type="b" access="read"/><property name="Shortcut" type="s" access="read"/></interface></node>"#;
+        let xml = r#"<node><interface name="io.github.melsomino.engi-airplane"><method name="Toggle"/><method name="Show"/><method name="Hide"/><method name="ShortcutFailed"><arg type="s" direction="in"/></method><property name="Visible" type="b" access="read"/><property name="Working" type="u" access="read"/><property name="Pending" type="u" access="read"/><property name="Finished" type="u" access="read"/><property name="Animation" type="b" access="read"/><property name="Shortcut" type="s" access="read"/></interface></node>"#;
         let node = gio::DBusNodeInfo::for_xml(xml)?;
         let interface = node
-            .lookup_interface("io.github.melsomino.AIAgentMonitor")
+            .lookup_interface("io.github.melsomino.engi-airplane")
             .unwrap();
         let values = Arc::new(Mutex::new(HashMap::from([
             ("Visible".into(), false.to_variant()),
@@ -33,7 +33,7 @@ impl Panel {
         let read = values.clone();
         let calls = events.clone();
         let registration = connection.register_object(
-            "/io/github/melsomino/AIAgentMonitor",
+            "/io/github/melsomino/engi-airplane",
             &interface,
             move |_, _, _, _, method, parameters, invocation| {
                 let event = match method {
@@ -48,7 +48,7 @@ impl Panel {
                     ),
                     _ => {
                         invocation.return_dbus_error(
-                            "io.github.melsomino.AIAgentMonitor.UnknownMethod",
+                            "io.github.melsomino.engi-airplane.UnknownMethod",
                             "Unsupported panel command",
                         );
                         return;
@@ -68,7 +68,7 @@ impl Panel {
         )?;
         let owner = gio::bus_own_name_on_connection(
             &connection,
-            "io.github.melsomino.AIAgentMonitor",
+            "io.github.melsomino.engi-airplane",
             gio::BusNameOwnerFlags::NONE,
             |_, _| {},
             |_, _| {},
@@ -76,7 +76,7 @@ impl Panel {
         let appeared = events.clone();
         let watch = gio::bus_watch_name_on_connection(
             &connection,
-            "io.github.melsomino.AIAgentMonitor.Panel",
+            "io.github.melsomino.engi-airplane.Panel",
             gio::BusNameWatcherFlags::NONE,
             move |_, _, _| {
                 let _ = appeared.send(UiEvent::Attached(true));
@@ -99,9 +99,9 @@ impl Panel {
         }
         self.connection
             .call_sync(
-                Some("io.github.melsomino.AIAgentMonitor.Panel"),
-                "/io/github/melsomino/AIAgentMonitor/Panel",
-                "io.github.melsomino.AIAgentMonitor.Panel",
+                Some("io.github.melsomino.engi-airplane.Panel"),
+                "/io/github/melsomino/engi-airplane/Panel",
+                "io.github.melsomino.engi-airplane.Panel",
                 "ActivateEditor",
                 Some(&(target, timestamp).to_variant()),
                 None,
@@ -166,14 +166,14 @@ impl Panel {
         *values = next;
         if !changed.is_empty() {
             let args = (
-                "io.github.melsomino.AIAgentMonitor",
+                "io.github.melsomino.engi-airplane",
                 changed,
                 Vec::<String>::new(),
             )
                 .to_variant();
             let _ = self.connection.emit_signal(
                 None,
-                "/io/github/melsomino/AIAgentMonitor",
+                "/io/github/melsomino/engi-airplane",
                 "org.freedesktop.DBus.Properties",
                 "PropertiesChanged",
                 Some(&args),

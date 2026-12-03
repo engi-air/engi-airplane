@@ -23,6 +23,8 @@ pub(super) enum Action {
         enabled: bool,
     },
     Setup,
+    NewConversation { directory: String },
+    Github { operation: String, token: Option<String> },
     Telegram {
         operation: String,
         token: Option<String>,
@@ -123,6 +125,8 @@ fn command(state: &monitor::State, action: Action) -> Result<Command> {
                 _ => bail!("Unknown Telegram action"),
             })
         }
+        Action::NewConversation { .. } => bail!("New conversations require the monitor worker"),
+        Action::Github { .. } => bail!("GitHub settings require an asynchronous worker"),
         Action::Web { .. } => bail!("Web settings require the resident controller"),
     })
 }
@@ -130,6 +134,21 @@ pub(super) async fn apply(context: &ContextState, action: Action) -> Result<Valu
     apply_monitor(&context.monitor, action).await
 }
 pub(super) async fn apply_monitor(monitor: &monitor::Handle, action: Action) -> Result<Value> {
+    if let Action::NewConversation { directory } = action {
+        anyhow::ensure!(!directory.trim().is_empty() && directory.len() <= 4096 && !directory.contains('\0'), "Choose a valid folder");
+        let (reply, result) = tokio::sync::oneshot::channel();
+        monitor.enqueue(Command::NewConversation { directory, reply }).await.map_err(anyhow::Error::msg)?;
+        let id = result.await.context("Conversation worker stopped")?.map_err(anyhow::Error::msg)?;
+        return Ok(json!({"session": format!("codex:{id}")}));
+    }
+    if let Action::Github { operation, token } = action {
+        anyhow::ensure!(matches!(operation.as_str(), "connect" | "import" | "disconnect"), "Unknown GitHub action");
+        anyhow::ensure!(token.as_ref().is_none_or(|token| token.len() <= 4096), "Invalid GitHub token");
+        let (reply, response) = tokio::sync::oneshot::channel();
+        monitor.enqueue(Command::GitHub { operation, token, reply }).await.map_err(anyhow::Error::msg)?;
+        let status = response.await.context("GitHub settings worker stopped")?.map_err(anyhow::Error::msg)?;
+        return Ok(json!({"github":status}));
+    }
     if let Action::RepositorySuggestions { query } = action {
         let paths = crate::app::repositories::suggestions(query.clone()).await?;
         return Ok(json!({"query":query,"paths":paths}));

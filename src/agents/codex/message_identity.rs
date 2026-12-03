@@ -19,8 +19,8 @@ fn mirrored_user_message(left: &SessionMessage, right: &SessionMessage) -> bool 
     left.role == MessageRole::User
         && right.role == MessageRole::User
         && ((canonical(&left.id) && live(&right.id)) || (live(&left.id) && canonical(&right.id)))
-        && left.text == right.text
-        && left.images == right.images
+        && left.text.trim_end() == right.text.trim_end()
+        && (left.images.is_empty() || right.images.is_empty() || left.images == right.images)
         && (left.started_at - right.started_at)
             .num_milliseconds()
             .abs()
@@ -62,6 +62,9 @@ pub(crate) fn align(
             used.insert(old.id.clone());
             message.id = old.id.clone();
             message.started_at = old.started_at;
+            if message.images.is_empty() {
+                message.images = old.images.clone();
+            }
         }
     }
     incoming
@@ -102,6 +105,31 @@ mod tests {
             activities: Default::default(),
         }
     }
+    #[test]
+    fn input_mirrors_preserve_attachments_when_one_transport_omits_them() {
+        let url = crate::agents::codex::images::fixture()["payload"]["output"][0]["image_url"].clone();
+        let images = crate::agents::codex::images::input_images(&serde_json::json!([url]));
+        for (first, second) in [(CANONICAL, LIVE), (LIVE, CANONICAL)] {
+            let mut session = session();
+            let mut original = message(first, 1000);
+            if let SessionActivity::Message(input) = &mut original {
+                input.text.push('\n');
+                input.images = images.clone();
+            }
+            session.upsert_activity(original);
+            session.observe_activities(align(&session, [message(second, 1002)]));
+            assert_eq!(session.activities.len(), 1);
+            let SessionActivity::Message(input) = &session.activities[0] else { panic!("expected user input") };
+            assert_eq!(input.images, images);
+            let mut distinct = message(second, 1003);
+            if let SessionActivity::Message(input) = &mut distinct {
+                input.images = images.clone();
+                input.images[0].id.push_str("-different");
+            }
+            assert_eq!(align(&session, [distinct])[0].id(), second);
+        }
+    }
+
     #[test]
     fn rollout_and_live_input_keep_one_identity_in_either_arrival_order() {
         for (first, second) in [(CANONICAL, LIVE), (LIVE, CANONICAL)] {

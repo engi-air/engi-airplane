@@ -7,7 +7,7 @@ The [2026-11-07 glass surface revision](glass-surfaces.md) overrides the older H
 
 All measurements below are logical units: CSS px in H, AppKit pt in M, GTK logical px in G. They are not physical pixels and do not establish screenshot equality under scaling. H is the primary design reference; implemented deviations are preserved here. Native font metrics, OS materials and themes can change final rendering. Titles have greater weight than messages; metadata/version have lower contrast and smaller type. Request importance is primarily orange iconography, not an orange-filled form.
 
-Sources: [H CSS](../../../design/previews/monitor-ui.html) `.aam-*`; [shared layout](../../../src/domain/layout.rs); [M menu](../../../src/macos/menu.rs) constants, `render_rows`, `action_button`; [G CSS](../../../src/linux/style.css), [style](../../../src/linux/style.rs), [widgets](../../../src/linux/widgets.rs).
+Sources: [H CSS](../../../design/previews/monitor-ui.html) `.engi-*`; [shared layout](../../../src/domain/layout.rs); [M menu](../../../src/macos/menu.rs) constants, `render_rows`, `action_button`; [G CSS](../../../src/linux/style.css), [style](../../../src/linux/style.rs), [widgets](../../../src/linux/widgets.rs).
 
 <a id="visual-geometry"></a>
 ## Geometry ledger (S)
@@ -75,7 +75,7 @@ Long titles remain one line with truncation. Expanded prose wraps; commands use 
 | Keyboard selection |local #0069DB/#0A84FF |controlAccentColor |theme_selected_bg_color |
 | Focus ink |white |selectedMenuItemTextColor |theme_selected_fg_color |
 
-H contains an `@supports AccentColor` declaration on the root, but `.aam-stage` defines its own `--aam-blue`. The stage-local token wins; do not claim verified system-accent parity. H field ring is #007AFF70/#409CFF85; M uses native keyboard-focus indicator and custom tracking-time decoration; G uses GTK entry styling.
+H contains an `@supports AccentColor` declaration on the root, but `.engi-stage` defines its own `--engi-blue`. The stage-local token wins; do not claim verified system-accent parity. H field ring is #007AFF70/#409CFF85; M uses native keyboard-focus indicator and custom tracking-time decoration; G uses GTK entry styling.
 
 Filled request/finished discs use white ink in light appearance and dark ink in dark appearance in H/M; G draws white foreground. M status viewport18 with disc15; G18 with disc16. This is a visual difference, not an instruction to change either.
 
