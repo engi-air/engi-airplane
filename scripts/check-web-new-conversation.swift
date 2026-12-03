@@ -25,11 +25,16 @@ final class Check: NSObject, WKNavigationDelegate {
         },{live:true,settings:false});
         const old={id:'codex:old',title:'Existing',app:'Engi',appId:'engi',status:'idle',authoritative:true,expanded:true,activities:[],history:{messages:[],exhausted:true}};
         window.engi.setSnapshot({sessions:[old],usage:[]});
+        root.querySelector('.engi-repository-filter-trigger').click();
         root.querySelector('[data-command="new-conversation"]').click();await pause();
         const dialog=root.querySelector('.engi-new-conversation');
+        assert(!root.querySelector('.engi-session-controls [data-command="new-conversation"]'),'New remains in the footer');
+        assert(root.querySelector('.engi-repository-filter-popup').hidden,'New did not close the repository menu');
+        assert(root.querySelector('.engi-repository-filter-actions').lastElementChild.dataset.command==='new-conversation','New is not after Reset/Apply');
         assert(dialog.open&&dialog.textContent.includes('Choose a folder'),'New did not open folder selection');
         assert(!events.some(event=>event.setting?.action==='new_conversation'),'Opening the picker created a conversation');
         dialog.querySelector('[data-new-cancel]').click();assert(!dialog.open,'Cancel did not close the picker');
+        root.querySelector('.engi-repository-filter-trigger').click();
         root.querySelector('[data-command="new-conversation"]').click();await pause();
         dialog.querySelector('[data-new-folder]').click();await pause();
         const creates=events.filter(event=>event.setting?.action==='new_conversation');

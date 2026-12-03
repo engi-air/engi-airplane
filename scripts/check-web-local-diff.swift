@@ -49,6 +49,10 @@ final class Check: NSObject, WKNavigationDelegate {
         const dialog = root.querySelector('.engi-diff-dialog');
         for (let index = 0; index < 60 && !dialog.querySelector('.engi-diff-code > diffs-container')?.shadowRoot; index++) await pause(100);
         assert(dialog.open, 'Diff dialog did not open');
+        const closeButton = dialog.querySelector('[data-diff-close]');
+        assert(document.activeElement !== closeButton, 'Close button receives automatic focus');
+        const closeBox = closeButton.getBoundingClientRect(), dialogBox = dialog.getBoundingClientRect();
+        assert(dialogBox.right - closeBox.right < 12 && closeBox.top - dialogBox.top < 12, 'Close button is too far from the corner');
         assert(dialog.querySelectorAll('[data-diff-file]').length === 2, 'File tree missing');
         assert(events.some(event => event.file === 'src/main.rs'), 'First file was not loaded');
         await pause(500);
@@ -66,12 +70,56 @@ final class Check: NSObject, WKNavigationDelegate {
           if (control.type === 'checkbox') control.checked = value; else control.value = value;
           control.dispatchEvent(new Event('change', {bubbles:true})); await pause(180);
         };
-        await option('diffStyle', 'split');
+        const splitButton = dialog.querySelector('[data-diff-layout="split"]');
+        const unifiedButton = dialog.querySelector('[data-diff-layout="unified"]');
+        assert(dialog.querySelector('[data-diff-option="diffStyle"]').hidden && splitButton.querySelector('svg') && unifiedButton.querySelector('svg'), 'Layouts must be icon toggles');
+        splitButton.click(); await pause(180);
+        assert(splitButton.getAttribute('aria-pressed')==='true' && unifiedButton.getAttribute('aria-pressed')==='false', 'Layout icon selection is incorrect');
+        splitButton.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true})); await pause(180);
+        assert(unifiedButton.getAttribute('aria-pressed')==='true' && host.shadowRoot.querySelector('pre').getAttribute('data-diff-type')==='single', 'Keyboard layout toggle failed: '+JSON.stringify({unified:unifiedButton.getAttribute('aria-pressed'),split:splitButton.getAttribute('aria-pressed'),value:dialog.querySelector('[data-diff-option="diffStyle"]').value,rendered:host.shadowRoot.querySelector('pre').getAttribute('data-diff-type')}));
+        splitButton.click(); await pause(180);
         assert(host.shadowRoot.querySelector('pre').getAttribute('data-diff-type') === 'split', 'Side-by-side mode did not apply');
         await option('overflow', true);
         await option('disableLineNumbers', false);
         assert(host.shadowRoot.querySelector('pre').getAttribute('data-overflow') === 'wrap', 'Wrapping did not apply');
         assert(host.shadowRoot.querySelector('pre').hasAttribute('data-disable-line-numbers'), 'Line numbers did not hide');
+        const themeTrigger = dialog.querySelector('[data-diff-theme-trigger]');
+        const themeMenu = dialog.querySelector('[data-diff-theme-menu]');
+        const appearance = () => getComputedStyle(host.shadowRoot.querySelector('pre')).backgroundColor;
+        const hoverTheme = async value => {
+          const row = themeMenu.querySelector(`[data-theme="${value}"]`);
+          row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'})); await pause(180);
+        };
+        const savedOptions = () => localStorage.getItem('engi.diffViewerOptions.v1');
+        const committedTheme = dialog.querySelector('[data-diff-option="theme"]').value;
+        const originalAppearance=appearance(), persistedBeforePreview=savedOptions();
+        themeTrigger.click();
+        assert(!themeMenu.hidden && themeMenu.querySelectorAll('[role="option"]').length>50, 'Theme preview menu has no catalog');
+        const menuBounds=themeMenu.getBoundingClientRect(), modalBounds=dialog.getBoundingClientRect();
+        assert(menuBounds.left>=modalBounds.left && menuBounds.right<=modalBounds.right && menuBounds.top>=modalBounds.top && menuBounds.bottom<=modalBounds.bottom, 'Theme preview menu is clipped by the dialog');
+        await hoverTheme('github-light'); const lightPreview=appearance();
+        await hoverTheme('github-dark');
+        assert(appearance()!==lightPreview, 'Moving across theme options did not preview immediately');
+        assert(savedOptions()===persistedBeforePreview && dialog.querySelector('[data-diff-option="theme"]').value===committedTheme, 'Hover persisted an uncommitted theme');
+        for (const value of ['github-light','github-dark','github-light']) {
+          themeMenu.querySelector(`[data-theme="${value}"]`).dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        }
+        await pause(180);
+        assert(appearance()===lightPreview, 'Fast pointer movement left a stale theme preview');
+        themeMenu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); await pause(180);
+        assert(themeMenu.hidden && dialog.open && appearance()===originalAppearance, 'Escape must restore the committed theme without closing the diff');
+        themeTrigger.click(); await hoverTheme('github-light');
+        dialog.querySelector('[data-diff-title]').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await pause(180);
+        assert(themeMenu.hidden && appearance()===originalAppearance, 'Clicking outside the menu did not undo preview');
+        themeTrigger.click(); await hoverTheme('github-light');
+        themeMenu.querySelector('[data-theme="github-light"]').click(); await pause(180);
+        assert(themeMenu.hidden && dialog.querySelector('[data-diff-option="theme"]').value==='github-light', 'Click did not commit the previewed theme');
+        assert(JSON.parse(savedOptions()).options.theme==='github-light' && appearance()===lightPreview, 'Committed preview was not saved');
+        themeTrigger.click();
+        themeMenu.querySelector('[aria-selected="true"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true})); await pause(180);
+        assert(themeMenu.querySelector('[data-preview]'), 'Keyboard navigation did not preview themes');
+        dialog.dispatchEvent(new Event('cancel',{cancelable:true})); await pause(180);
+        assert(themeMenu.hidden && dialog.open && appearance()===lightPreview, 'Cancel must dismiss the theme menu and restore the saved theme');
         await option('theme', 'github-light');
         await option('language', 'cpp');
         assert(getComputedStyle(dialog.querySelector('.engi-diff-scroll')).backgroundColor === getComputedStyle(host.shadowRoot.querySelector('pre')).backgroundColor, 'Theme background does not fill the diff panel');
@@ -86,7 +134,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(events.filter(event => event.type === 'local_diff').length === beforeOptions, 'View options reloaded Git data');
         assert(host.shadowRoot.textContent.includes('new'), 'Options erased diff content');
         dialog.querySelector('[data-diff-file="src/new.py"]').click(); await pause(500);
-        assert(dialog.querySelector('[data-diff-path]').textContent === 'src/new.py', 'File selection failed');
+        assert(dialog.querySelector('.engi-diff-file').dataset.path === 'src/new.py', 'File selection failed');
         assert(dialog.querySelector('.engi-diff-code > diffs-container')?.shadowRoot?.textContent.includes('new'), 'File selection detached the renderer');
         const sourcePicker = dialog.querySelector('[data-diff-source]');
         sourcePicker.value = 'staged'; sourcePicker.dispatchEvent(new Event('change', {bubbles:true})); await pause(500);
@@ -98,7 +146,7 @@ final class Check: NSObject, WKNavigationDelegate {
         dialog.querySelector('[data-diff-close]').click();
         assert(!dialog.open, 'Close button failed');
         button.click(); await pause(500);
-        assert(dialog.querySelector('[data-diff-path]').textContent === 'src/new.py', 'Selected file was lost');
+        assert(dialog.querySelector('.engi-diff-file').dataset.path === 'src/new.py', 'Selected file was lost');
         assert(dialog.querySelector('[data-diff-folder]').getAttribute('aria-expanded') === 'false', 'Collapsed tree state was lost');
         assert(separator.getAttribute('aria-valuenow') === width, 'Tree width was lost');
         assert(sourcePicker.value === 'staged', 'Diff source was lost');
@@ -141,7 +189,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(restored.querySelector('.engi-diff-code > diffs-container')?.shadowRoot?.textContent.includes('new'), 'Restored viewer is empty');
         restored.querySelector('[data-diff-close]').click();
         assert(!errors.length, 'Viewer errors: ' + errors.join(';'));
-        return 'PASS: full Pierre catalogs, live view controls, persistent context and dirty-only action. 10,000-line virtualized diff: '+renderTime.toFixed(1)+'ms render call, '+rows+' mounted lines, '+totalHeight+'px total height';
+        return 'PASS: hover/keyboard theme preview, commit/cancel and saved-theme restoration; full Pierre catalogs, live view controls, persistent context and dirty-only action. 10,000-line virtualized diff: '+renderTime.toFixed(1)+'ms render call, '+rows+' mounted lines, '+totalHeight+'px total height';
         """#, arguments: [:], in: nil, in: .page) { result in
             switch result {
             case .success(let value): print(value); exit(0)

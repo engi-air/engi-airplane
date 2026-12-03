@@ -39,6 +39,15 @@ pub(super) async fn execute(
         return handle.script(crate::actors::monitor::HistoryClient::Window, request).await
             .and_then(|reply| serde_json::to_value(reply).map_err(|error| error.to_string()));
     }
+    if kind == "local_diff_contents" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        let file = event["file"].as_str().ok_or("Missing diff file")?.to_owned();
+        let revision = event["revision"].as_str().ok_or("Missing diff revision")?.to_owned();
+        let source = event.get("source").cloned().map(serde_json::from_value)
+            .transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        return handle.local_diff_contents(session, file, source, revision).await
+            .and_then(|files| serde_json::to_value(files).map_err(|error| error.to_string()));
+    }
     if kind == "local_diff" {
         let session = event["session"].as_str().ok_or("Missing session")?;
         let file = match event.get("file") {

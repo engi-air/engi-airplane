@@ -16,7 +16,7 @@ Engi AIR plane keeps track of your coding agent sessions across terminals, VS Co
 
 It shows which agents are working, which are waiting for input, and what they're asking you to approve. You can respond from the monitor, desktop notifications, or Telegram without switching back to the agent's window.
 
-Engi attaches to existing agent sessions and working contexts so you can keep using your terminal or editor. Some integrations require the setup described below. Choose **New → a folder** to open a fresh Codex conversation, then send its first message when ready. You can also resume saved Codex conversations. The Codex daemon owns execution across app restarts. Choosing a folder does not start a model turn or change another conversation.
+Engi attaches to existing agent sessions and working contexts so you can keep using your terminal or editor. Some integrations require the setup described below. Choose **Add → a folder** in the repository filter to open a fresh Codex conversation, then send its first message when ready. You can also resume saved Codex conversations. The Codex daemon owns execution across app restarts. Choosing a folder does not start a model turn or change another conversation.
 
 ## Demo
 
@@ -46,7 +46,7 @@ The GNOME Shell extension provides the panel icon, global shortcut, and Wayland 
 
 ## Features
 
-- **New work.** On macOS and in browser access, choose **New → a folder** to create a fresh Codex conversation. Send its first message to start work.
+- **New work.** On macOS and in browser access, choose **Add → a folder** in the repository filter to create a fresh Codex conversation. Send its first message to start work.
 - **Session monitoring.** See working, waiting, and idle sessions in one place. Sessions are grouped by their host application.
 - **Approvals and questions.** Review commands, permission scopes, and questions. Respond using the actions provided by the agent.
 - **Desktop notifications.** Receive requests and use supported response actions. Available controls depend on the platform and request type.

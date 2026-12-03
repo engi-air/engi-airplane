@@ -29,12 +29,18 @@ impl Handle {
     }
     pub async fn local_diff(&self, session: &str, file: Option<String>, source: crate::app::local_diff::Source) -> Result<crate::app::local_diff::Listing, String> {
         let directory = self.snapshot().script_directory(session).ok_or("Session directory is unavailable")?;
-        static READERS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
-        let permit = READERS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
-            .clone().try_acquire_owned().map_err(|_| "Diff reader is busy. Try again.")?;
+        let permit = diff_reader_permit()?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             crate::app::local_diff::read(&directory, file.as_deref(), source).map_err(|error| error.to_string())
+        }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
+    }
+    pub async fn local_diff_contents(&self, session: &str, file: String, source: crate::app::local_diff::Source, revision: String) -> Result<crate::app::local_diff::FullFiles, String> {
+        let directory = self.snapshot().script_directory(session).ok_or("Session directory is unavailable")?;
+        let permit = diff_reader_permit()?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::app::local_diff::contents(&directory, &file, source, &revision).map_err(|error| error.to_string())
         }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
     }
     pub async fn scripts(&self, session: &str) -> Result<crate::app::session_scripts::Listing, String> {
@@ -84,4 +90,10 @@ impl Handle {
     pub fn open(&self, session: &Session) {
         let _ = self.send(Command::Open(session.key()));
     }
+}
+
+fn diff_reader_permit() -> Result<tokio::sync::OwnedSemaphorePermit, String> {
+    static READERS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    READERS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
+        .clone().try_acquire_owned().map_err(|_| "Diff reader is busy. Try again.".into())
 }

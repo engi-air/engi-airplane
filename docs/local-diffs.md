@@ -11,12 +11,52 @@ the index to the working copy. A staged change undone only in the working copy
 remains in the combined file list, with a note to inspect the separate sources.
 Committed but unpushed changes are not included.
 
-Selected file, diff source, collapsed folders, pane ratio and per-file scroll
+Selected file, diff source, expanded context, collapsed folders, pane ratio and per-file scroll
 positions are saved per session/context in browser/WebKit localStorage. Closing
 the workspace releases the renderer, while retaining this navigation state.
 Ordinary session snapshots do not reload or reset the open diff. Opening or
 refreshing reads the current worktree; a file that disappeared is replaced by the
 first remaining changed file.
+
+Hidden unchanged regions have a flat, full-width row with stacked arrows and a
+hidden-line count in each column, without a filename. Its blue boundaries appear
+on hover in the pointed column only, with the same line during dragging. The top
+boundary appends context to the upper fragment (drag down); the bottom prepends
+context to the lower fragment (drag up). Each boundary spans
+the visible column including its line-number gutter, also after horizontal
+scrolling, wrapping or resizing. Click
+a boundary to reveal a portion or drag toward the hidden region to reveal lines proportionally; reversing the
+drag retracts context, including lines opened by earlier gestures or restored
+from a previous visit. Retraction stops at the original patch context; the
+opposite edge is preserved. Cancelling restores the previous expansion. Both expansion and
+retraction apply signed deltas to the same Pierre renderer; the code surface and
+horizontal scroll remain intact. The boundary stays anchored during movement,
+release and cancellation, without competing browser scroll anchoring. Scroll correction
+runs after Pierre finishes its layout and scroll repair, before the frame is
+painted. During collapse, the adapter reserves enough scroll range to prevent
+browser clamping near the end of short diffs, and reclaims that temporary space
+as the viewport moves back up. Fast multi-line drags and direction changes are
+covered by animation-frame sampling in the WebKit check. Newly
+revealed context has a subtle separate background. The stacked arrows reveal the
+entire hidden region. The **Expand all context** icon reveals all regions;
+**Collapse all context** clears every individual expansion and returns to patch
+context, retaining already-loaded file versions. **Expand by** in View
+options selects the number of lines revealed per boundary click. The initial selected-file response includes the exact remaining EOF line count,
+so its expander never needs speculative text. Zero trailing lines hide that
+expander. Counting uses the verified blob/worktree versions; complete contents
+are still omitted from the initial response. Both complete file versions load
+only when needed and
+stay attached to the same Pierre metadata object while view options change.
+Expansion and scroll position restore when the same file revision is reopened.
+
+Full-file requests carry a SHA-256 revision bound to the patch and complete blob
+IDs. If the file changed after the diff was opened, expansion fails visibly and
+asks for a refresh instead of mixing file versions. HEAD/index blobs are read by
+object ID; worktree bytes are verified against the patch's complete blob ID.
+Directory traversal uses anchored descriptors and does not follow symlink
+components. A changed symlink's text is its target path, not target file contents.
+Neither file contents nor hydrated metadata are written to localStorage; only
+small navigation/expansion settings are persisted.
 
 The native host and authenticated web endpoint both resolve a known, visible
 session or repository candidate through the monitor. Requests cannot supply an
@@ -32,7 +72,8 @@ of the Local changes data source, so later PR, commit or agent-change sources ca
 reuse it. Those additional sources, comments and sending selected lines to an
 agent are not implemented by this change.
 
-The view toolbar switches between unified and side-by-side layouts, line wrapping
+The view toolbar has mutually exclusive icon toggles for unified and side-by-side
+layouts, plus line wrapping
 and line numbers. **View options** opens the full theme and language catalogs,
 appearance (system/light/dark), inline change highlighting (word variants,
 characters or none), change indicators, hunk separators, background coloring and
@@ -50,7 +91,8 @@ older WebKit versions and other browsers have not been independently profiled.
 ## Validation
 
 Run `cargo test --locked --bin engi-airplane`, then on macOS run
-`swift scripts/check-web-local-diff.swift`. The WebKit check uses synthetic files
+`swift scripts/check-web-local-diff.swift` and
+`swift scripts/check-web-diff-context.swift`. The WebKit check uses synthetic files
 and tests lazy loading, source/file selection, close/reopen rendering, retained
 pane/folder state and virtualization. It briefly orders a test window behind
 other windows so WebKit's visibility observers can render virtualized rows.

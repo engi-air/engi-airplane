@@ -2,6 +2,10 @@
 (() => {
   'use strict';
   const paths = {
+    'diff-unified':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/>',
+    'diff-split':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M6 8h3m-3 4h3m6-4h3m-3 4h3"/>',
+    'context-expand':'<path d="M4 3h16M4 21h16M12 5v14m-4-10 4-4 4 4m-8 6 4 4 4-4"/>',
+    'context-collapse':'<path d="M4 12h16M12 3v6m-4-4 4 4 4-4M12 21v-6m-4 4 4-4 4 4"/>',
     diff:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z M14 2v6h6 M8 12h8 M12 9v6 M8 18h8"/>',
     play:'<path d="m8 4 12 8-12 8Z" fill="currentColor" stroke="none"/>',
     'play-options':'<path d="m3 4 10 8-10 8Z" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="16" cy="19" r="1"/><circle cx="19" cy="19" r="1"/><circle cx="22" cy="19" r="1"/></g>',
@@ -308,9 +312,8 @@
     newButton.type = 'button';
     newButton.className = 'engi-action engi-new-button';
     newButton.dataset.command = 'new-conversation';
-    newButton.textContent = 'New';
-    newButton.title = 'New Codex conversation';
-    sessionControls.prepend(newButton);
+    newButton.textContent = 'Add';
+    newButton.title = 'Add Codex conversation';
     list.after(sessionControls);
     const sessionRail = document.createElement('nav');
     sessionRail.className = 'engi-session-rail';
@@ -779,6 +782,7 @@
       }
     }
     newButton.addEventListener('click', () => {
+      closeRepositoryFilter();
       newConversationError(''); newDirectory.value = '~/';
       newDialog.showModal(); newDirectory.focus(); lookupNewFolders();
     });
@@ -1053,6 +1057,12 @@
         <div class="engi-repository-filter-header"><div class="engi-repository-filter-actions"><button type="button" class="engi-action" data-repository-reset>Reset</button><button type="button" class="engi-action" data-repository-apply>Apply</button></div></div>
         <div class="engi-repository-filter-options"></div>
       </div>`;
+    const repositoryActions = repositoryFilter.querySelector('.engi-repository-filter-actions');
+    const newSeparator = document.createElement('span');
+    newSeparator.className = 'engi-repository-action-separator';
+    newSeparator.setAttribute('role', 'separator');
+    newSeparator.setAttribute('aria-orientation', 'vertical');
+    repositoryActions.append(newSeparator, newButton);
     product.querySelector('.engi-brand-status').prepend(repositoryFilter);
     const repositoryTrigger = repositoryFilter.querySelector('.engi-repository-filter-trigger');
     const repositoryPopup = repositoryFilter.querySelector('.engi-repository-filter-popup');

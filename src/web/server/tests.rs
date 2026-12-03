@@ -2208,3 +2208,34 @@ async fn github_credentials_are_routed_to_the_monitor_and_only_status_is_returne
     assert!(!String::from_utf8_lossy(&response.body).contains("test-secret"));
     controller.control(Control::Stop).await.unwrap();
 }
+
+#[tokio::test]
+async fn full_diff_context_requires_a_known_session_and_matching_revision() {
+    let directory = tempfile::tempdir().unwrap();
+    git2::Repository::init(directory.path()).unwrap();
+    std::fs::write(directory.path().join("file.txt"), "full context\n").unwrap();
+    let (controller, address, cookie, _token, _rx, published) = setup().await;
+    let mut state = (**published.borrow()).clone();
+    state.sessions[0].cwd = directory.path().into();
+    let session = state.sessions[0].key();
+    published.send_replace(Arc::new(state));
+    let origin = format!("http://{address}");
+    let patch = http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,
+        Some(json!({"type":"local_diff","session":session,"file":"file.txt"}))).await;
+    assert_eq!(patch.status, 200);
+    let listing: Value = serde_json::from_slice(&patch.body).unwrap();
+    let revision = listing["selected"]["revision"].as_str().unwrap();
+    let command = json!({"type":"local_diff_contents","session":session,"file":"file.txt","revision":revision});
+    let context = http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,Some(command.clone())).await;
+    assert_eq!(context.status, 200);
+    let files: Value = serde_json::from_slice(&context.body).unwrap();
+    assert_eq!(files["newFile"]["contents"], "full context\n");
+    assert!(files["oldFile"].is_null());
+    let unauthorized = http(address,"POST","/api/command",None,Some(&origin),None,Some(command.clone())).await;
+    assert!(unauthorized.status >= 400);
+    std::fs::write(directory.path().join("file.txt"), "changed\n").unwrap();
+    let stale = http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,Some(command)).await;
+    assert!(stale.status >= 400);
+    assert!(!String::from_utf8_lossy(&stale.body).contains("full context"));
+    controller.control(Control::Stop).await.unwrap();
+}

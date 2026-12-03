@@ -1745,6 +1745,11 @@ async fn local_diffs_only_read_directories_of_known_visible_sessions() {
     let result = handle.local_diff(&key, Some("new.txt".into()), crate::app::local_diff::Source::All).await.unwrap();
     let result = serde_json::to_value(result).unwrap();
     assert_eq!(result["files"][0]["path"], "new.txt");
+    let revision = result["selected"]["revision"].as_str().unwrap().to_owned();
+    let full = handle.local_diff_contents(&key, "new.txt".into(), Default::default(), revision.clone()).await.unwrap();
+    assert_eq!(serde_json::to_value(full).unwrap()["newFile"]["contents"], "hello\n");
+    assert!(handle.local_diff_contents("codex:missing", "new.txt".into(), Default::default(), revision.clone()).await.is_err());
+    assert!(handle.local_diff_contents(&key, "../new.txt".into(), Default::default(), revision).await.is_err());
     assert!(handle.local_diff("codex:missing", None, Default::default()).await.is_err());
     assert!(handle.local_diff(directory.path().to_str().unwrap(), None, Default::default()).await.is_err());
 }

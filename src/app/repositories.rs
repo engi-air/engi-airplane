@@ -159,8 +159,18 @@ fn suggest_in(query: &str, home: &std::path::Path) -> Result<Vec<String>> {
         if !path.is_dir() {
             continue;
         }
-        let Some(path) = path.to_str() else { continue };
-        paths.push(format!("{}/", path.trim_end_matches('/')));
+        let display = match path.strip_prefix(home) {
+            Ok(relative) if relative.as_os_str().is_empty() => "~".to_owned(),
+            Ok(relative) => {
+                let Some(relative) = relative.to_str() else { continue };
+                format!("~/{relative}")
+            }
+            Err(_) => {
+                let Some(path) = path.to_str() else { continue };
+                path.to_owned()
+            }
+        };
+        paths.push(format!("{}/", display.trim_end_matches('/')));
         paths.sort_by(|a, b| a.chars().count().cmp(&b.chars().count()).then(a.cmp(b)));
         paths.truncate(10);
     }
@@ -238,6 +248,9 @@ mod tests {
         std::fs::write(home.path().join("file"), "ignored").unwrap();
         let all = suggest_in("~/", home.path()).unwrap();
         assert_eq!(all.len(), 10);
+        assert!(all.iter().all(|path| path.starts_with("~/")));
+        let absolute = suggest_in(home.path().to_str().unwrap(), home.path()).unwrap();
+        assert_eq!(absolute, all);
         assert!(all[0].ends_with("/a/") && all[1].ends_with("/b/"));
         assert!(
             all.windows(2)

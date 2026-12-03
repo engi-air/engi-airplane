@@ -45,7 +45,10 @@ web.callAsyncJavaScript("""
  const reset=filter.querySelector('[data-repository-reset]').getBoundingClientRect(),apply=filter.querySelector('[data-repository-apply]').getBoundingClientRect();
  assert(apply.left>=reset.right&&apply.left-reset.right<=7,'Actions are not adjacent in left-to-right order');
  assert(reset.left>=triggerBox.right&&reset.left-triggerBox.right<=7,'Reset is not immediately after All');
- assert(popupBox.width<260,'Popup still has an unnecessary fixed width');
+ const newButton=filter.querySelector('[data-command="new-conversation"]'),newBox=newButton.getBoundingClientRect();
+ assert(newButton.previousElementSibling.getAttribute('role')==='separator','New has no separator after Apply');
+ assert(newBox.left>apply.right&&Math.abs(newBox.top-reset.top)<1,'New is not after Reset/Apply in the same row');
+ assert(popupBox.width<newBox.right-popupBox.left+16,'Popup still has an unnecessary fixed width');
  assert(Math.abs(reset.top+reset.height/2-triggerBox.top-triggerBox.height/2)<1&&Math.abs(apply.top+apply.height/2-triggerBox.top-triggerBox.height/2)<1,'Actions are not in the All header row');
  assert(choose('/repo/a').getBoundingClientRect().height<=27,'Repository rows remain too tall');
  choose('/repo/a').click();assert(popup.hidden&&visible('active-a')&&visible('saved-a')&&!visible('active-b')&&!visible('saved-b')&&!visible('other'),'Single repository selection is incorrect');
