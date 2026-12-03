@@ -154,7 +154,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(draftButton?.tagName==='BUTTON','Draft indicator is not a button');
         const beforeReady = events.length;
         draftButton.click();
-        const readyDialog=root.querySelector('.engi-repository-operation');
+        const readyDialog=root.querySelector('.engi-repository-operation:not(.engi-new-conversation)');
         assert(readyDialog.open&&readyDialog.textContent.includes('/pull/42'),'Draft confirmation is missing the PR identity');
         assert(events.length===beforeReady,'Opening draft confirmation already sent a command');
         readyDialog.querySelector('[data-ready-cancel]').click();
@@ -189,7 +189,7 @@ final class Check: NSObject, WKNavigationDelegate {
         const renameData = {sessions:[renameSession],usage:[],repositoryAction:{phase:'renamed',operationId:'old-operation'}};
         window.engi.setSnapshot(renameData);await pause();
         root.querySelector('[data-command="rename"]').click();
-        const dialog=root.querySelector('.engi-repository-operation');
+        const dialog=root.querySelector('.engi-repository-operation:not(.engi-new-conversation)');
         let name=dialog.querySelector('[data-rename-name]');
         assert(dialog.open&&name.value==='Before','Rename dialog did not preload current name');
         name.value='New <name> & title';name.dispatchEvent(new Event('input',{bubbles:true}));

@@ -8,7 +8,7 @@
       const changed = state?.local_changes ?? state?.pull_request?.local_changes;
       if (!changed) return null;
       const diff = state.local_diff ?? state.pull_request?.local_diff;
-      return {added: diff?.added || 0, removed: diff?.removed || 0};
+      return {available: Number.isFinite(diff?.added) && Number.isFinite(diff?.removed), added: diff?.added || 0, removed: diff?.removed || 0};
     }
 
     function indicators(state) {
@@ -92,15 +92,20 @@
         `;
       }
       const values = [
-        ['.engi-pr-added', model.added > 0 || model.removed > 0 ? `+${model.added}` : ''],
-        ['.engi-pr-removed', model.added > 0 || model.removed > 0 ? `−${model.removed}` : ''],
-        ['[data-bind="empty"]', model.added > 0 || model.removed > 0 ? '' : 'Local changes'],
+        ['.engi-pr-added', model.available ? `+${model.added}` : ''],
+        ['.engi-pr-removed', model.available ? `−${model.removed}` : ''],
       ];
       for (const [selector, text] of values) {
         const element = root.querySelector(selector);
         if (element.textContent !== text) element.textContent = text;
         element.hidden = text === '';
       }
+      const fallback = root.querySelector('[data-bind="empty"]');
+      fallback.hidden = model.available;
+      if (!model.available) fallback.innerHTML = icon('diff');
+      root.title = model.available
+        ? 'Uncommitted changes: staged, unstaged and untracked files. Binary files have no line counts.'
+        : 'Uncommitted changes. Line counts are unavailable.';
     }
 
     function updateTitle(root, model, previous = null) {
@@ -127,7 +132,7 @@
 
     function updateStatus(root, model, previous = null) {
       if (previous === null || model.error !== previous.error) root.title = model.error || '';
-      const text = model.loading ? 'Checking pull request…' : 'Pull request unavailable';
+      const text = 'Checking pull request…';
       if (root.textContent !== text) root.textContent = text;
     }
 
@@ -172,8 +177,8 @@
       const content = root.firstElementChild;
       const visibleRequest = request?.number ? request : null;
       updatePart(content, 'title', visibleRequest, oldState?.pull_request?.number ? oldState.pull_request : null, updateTitle, 'span');
-      const showStatus = !request && Boolean(state.loading || state.error);
-      const hadStatus = oldState && !oldState.pull_request && Boolean(oldState.loading || oldState.error);
+      const showStatus = !request && Boolean(state.loading);
+      const hadStatus = oldState && !oldState.pull_request && Boolean(oldState.loading);
       updatePart(content, 'status', showStatus ? state : null, hadStatus ? oldState : null, updateStatus, 'span');
       root.hidden = !visibleRequest && !showStatus;
     };

@@ -4,3 +4,5 @@ target/
 
 .DS_Store
 __pycache__/
+
+/tools/diffs/node_modules/

@@ -1730,3 +1730,21 @@ async fn scripts_are_resolved_from_the_selected_session_directory() {
     assert!(handle.scripts("codex:missing").await.is_err());
     assert!(handle.scripts(directory.path().to_str().unwrap()).await.is_err());
 }
+
+#[tokio::test]
+async fn local_diffs_only_read_directories_of_known_visible_sessions() {
+    let directory = tempfile::tempdir().unwrap();
+    git2::Repository::init(directory.path()).unwrap();
+    std::fs::write(directory.path().join("new.txt"), "hello\n").unwrap();
+    let mut source = session("diffs", "approval");
+    source.cwd = directory.path().into();
+    let key = source.key();
+    let state = State { sessions: vec![source], ..Default::default() };
+    let (_, receiver) = tokio::sync::watch::channel(Arc::new(state));
+    let handle = Handle { tx: tokio::sync::mpsc::channel(8).0, updates: None, state: receiver };
+    let result = handle.local_diff(&key, Some("new.txt".into()), crate::app::local_diff::Source::All).await.unwrap();
+    let result = serde_json::to_value(result).unwrap();
+    assert_eq!(result["files"][0]["path"], "new.txt");
+    assert!(handle.local_diff("codex:missing", None, Default::default()).await.is_err());
+    assert!(handle.local_diff(directory.path().to_str().unwrap(), None, Default::default()).await.is_err());
+}

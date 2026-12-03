@@ -801,9 +801,9 @@ async fn vendor_asset(
     headers: HeaderMap,
 ) -> Response {
     let content_type = match name.as_str() {
-        "xterm.js" | "addon-fit.js" => "application/javascript; charset=utf-8",
+        "xterm.js" | "addon-fit.js" | "pierre-diffs.js" => "application/javascript; charset=utf-8",
         "xterm.css" => "text/css; charset=utf-8",
-        "xterm.LICENSE" | "addon-fit.LICENSE" => "text/plain; charset=utf-8",
+        "xterm.LICENSE" | "addon-fit.LICENSE" | "pierre-diffs.LICENSE" => "text/plain; charset=utf-8",
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     frontend_asset(&context, &headers, &format!("vendor/{name}"), content_type)
@@ -827,6 +827,7 @@ async fn component_js(
         | "pull-request-view.js"
         | "run.js"
         | "right-panel.js"
+        | "diff-dialog.js"
         | "approval.js"
         | "pull-request.js"
         | "overview.js"
@@ -1145,6 +1146,7 @@ enum Input {
     },
     #[serde(rename = "reset-credits")]
     UsageResets,
+    LocalDiff { session: String, #[serde(default)] file: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
     Scripts { session: String },
     Script { request: crate::app::script_runner::Request },
     PullRequestDetails { session: String, #[serde(default)] force: bool },
@@ -1240,6 +1242,16 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
             };
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
             return Ok(serde_json::to_value(reply)?);
+        }
+        Input::LocalDiff { session, file, source } => {
+            let listing = context.monitor.local_diff(&session, file, source).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(serde_json::to_value(listing)?);
         }
         Input::Scripts { session } => {
             let listing = context.monitor.scripts(&session).await.map_err(anyhow::Error::msg)?;

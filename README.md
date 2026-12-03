@@ -51,6 +51,7 @@ The GNOME Shell extension provides the panel icon, global shortcut, and Wayland 
 - **Approvals and questions.** Review commands, permission scopes, and questions. Respond using the actions provided by the agent.
 - **Desktop notifications.** Receive requests and use supported response actions. Available controls depend on the platform and request type.
 - **Telegram.** Browse sessions, read messages, answer requests, and send messages to supported live sessions from your phone.
+- **Local changes.** Open a [diff workspace](docs/local-diffs.md) from the chat header: file tree, staged/unstaged changes and a retained navigation context. Available in the shared macOS/browser interface.
 - **Project navigation.** Return to the relevant VS Code workspace. On macOS, Terminal and iTerm also support matching-tab selection.
 - **Local operation.** Session discovery and monitoring run locally on the machine hosting your agents. No monitor account or hosted monitor service is required.
 

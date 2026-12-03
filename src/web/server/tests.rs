@@ -972,6 +972,9 @@ async fn static_assets_revalidate_without_retransmitting_unchanged_content() {
         "/settings.js",
         "/stream.js",
         "/components/chat.js",
+        "/components/diff-dialog.js",
+        "/vendor/pierre-diffs.js",
+        "/vendor/pierre-diffs.LICENSE",
         "/vendor/xterm.js",
         "/vendor/xterm.css",
     ] {

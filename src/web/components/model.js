@@ -113,7 +113,7 @@
 
     const actions = [];
     const commandIcons = {
-      'open-vscode': 'vscode', 'open-terminal': 'terminal',
+      'local-diff': 'diff', 'open-vscode': 'vscode', 'open-terminal': 'terminal',
       session: 'chat', 'session-back': 'arrow-left', rename: 'edit',
       'chat-settings': 'settings', seen: 'check', open: 'arrow-right', 'leave-session': 'log-out',
       'activate-application': session.app === 'Terminal' ? 'terminal' : session.app === 'VS Code' ? 'vscode' : 'arrow-right',
@@ -129,6 +129,9 @@
     if (session.appId === 'engi' && session.directory) {
       actions.push(command('open-vscode', 'Open in VS Code'));
       actions.push(command('open-terminal', 'Resume in Terminal'));
+    }
+    if (selected && (session.pullRequest?.local_changes || session.pullRequest?.pull_request?.local_changes)) {
+      actions.push(command('local-diff', 'Local changes'));
     }
     if (session.canRename) actions.push(command('rename', 'Rename…', {separator: true}));
     if (session.appId === 'engi') actions.push(command('leave-session', 'Leave session', {separator: true}));

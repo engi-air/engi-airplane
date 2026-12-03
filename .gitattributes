@@ -1,0 +1,2 @@
+# Preserve significant whitespace in the generated grammar and theme bundle.
+src/web/vendor/pierre-diffs.js -whitespace

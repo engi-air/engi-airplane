@@ -12,7 +12,8 @@ use std::{
 };
 
 const MAX_FILES: usize = 100_000;
-const FILE_LIMIT: u64 = 4 * 1024 * 1024;
+// Includes large generated text bundles while keeping a bounded total scan.
+const FILE_LIMIT: u64 = 16 * 1024 * 1024;
 const READ_LIMIT: u64 = 32 * 1024 * 1024;
 
 pub(crate) fn open(path: &Path) -> Result<Repository> {
@@ -428,6 +429,19 @@ mod tests {
         assert!(!state.dirty);
         assert_eq!(state.ahead, Some(1));
         assert_eq!(state.diff.unwrap(), LocalDiff::default());
+    }
+
+    #[test]
+    fn large_text_bundle_keeps_actual_line_counts_available() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = Repository::init(tmp.path()).unwrap();
+        commit(&repo, "base");
+        let mut bytes = vec![b'x'; 10 * 1024 * 1024];
+        bytes.extend_from_slice(b"\nsecond line\n");
+        std::fs::write(tmp.path().join("bundle.js"), bytes).unwrap();
+        let state = snapshot(tmp.path()).unwrap();
+        assert!(state.dirty);
+        assert_eq!(state.diff.unwrap().added, 2);
     }
 
     #[test]

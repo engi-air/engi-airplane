@@ -12,7 +12,7 @@ use std::{
 use tokio::sync::{Notify, watch};
 
 pub(super) const BOOTSTRAP: &str = "<script>\n(() =>";
-const FILES: [(&str, &str); 33] = [
+const FILES: [(&str, &str); 36] = [
     ("index.html", include_str!("../index.html")),
     ("monitor.css", include_str!("../monitor.css")),
     ("monitor.js", include_str!("../monitor.js")),
@@ -29,6 +29,9 @@ const FILES: [(&str, &str); 33] = [
     ("components/session-summary.js", include_str!("../components/session-summary.js")),
     ("components/pull-request-view.js", include_str!("../components/pull-request-view.js")),
     ("components/run.js", include_str!("../components/run.js")),
+    ("components/diff-dialog.js", include_str!("../components/diff-dialog.js")),
+    ("vendor/pierre-diffs.LICENSE", include_str!("../vendor/pierre-diffs.LICENSE")),
+    ("vendor/pierre-diffs.js", include_str!("../vendor/pierre-diffs.js")),
     ("components/right-panel.js", include_str!("../components/right-panel.js")),
     ("components/core.js", include_str!("../components/core.js")),
     (
@@ -128,6 +131,9 @@ impl Snapshot {
         };
         let mut files: BTreeMap<&'static str, Cow<'static, str>> = BTreeMap::new();
         for (name, _) in FILES {
+            // Pierre includes the full offline grammar/theme catalogs and is
+            // loaded lazily by the browser. Other frontend files keep their cap.
+            let limit = if name == "vendor/pierre-diffs.js" { 16 * 1024 * 1024 } else { MAX_FILE_BYTES };
             let path = directory.join(name);
             let parent = path.parent().expect("frontend asset has a parent");
             ensure!(
@@ -139,13 +145,13 @@ impl Snapshot {
                 .symlink_metadata()
                 .with_context(|| format!("Cannot read {}", path.display()))?;
             ensure!(
-                metadata.file_type().is_file() && metadata.len() <= MAX_FILE_BYTES,
-                "Frontend asset must be a regular file no larger than 2 MiB: {}",
+                metadata.file_type().is_file() && metadata.len() <= limit,
+                "Frontend asset must be a regular file within its size limit: {}",
                 path.display()
             );
             let bytes = std::fs::read(&path)?;
             ensure!(
-                bytes.len() <= MAX_FILE_BYTES as usize,
+                bytes.len() <= limit as usize,
                 "Frontend asset is too large"
             );
             files.insert(

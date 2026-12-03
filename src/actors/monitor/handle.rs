@@ -27,6 +27,16 @@ impl Handle {
             .map_err(|_| "Sent-message history timed out. Try again.".to_owned())?
             .map_err(|_| "Monitor stopped while reading sent messages".to_owned())?
     }
+    pub async fn local_diff(&self, session: &str, file: Option<String>, source: crate::app::local_diff::Source) -> Result<crate::app::local_diff::Listing, String> {
+        let directory = self.snapshot().script_directory(session).ok_or("Session directory is unavailable")?;
+        static READERS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+        let permit = READERS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
+            .clone().try_acquire_owned().map_err(|_| "Diff reader is busy. Try again.")?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::app::local_diff::read(&directory, file.as_deref(), source).map_err(|error| error.to_string())
+        }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
+    }
     pub async fn scripts(&self, session: &str) -> Result<crate::app::session_scripts::Listing, String> {
         let state = self.snapshot();
         let directory = state.script_directory(session).ok_or("Session directory is unavailable")?;

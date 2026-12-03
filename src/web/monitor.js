@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const paths = {
+    diff:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z M14 2v6h6 M8 12h8 M12 9v6 M8 18h8"/>',
     play:'<path d="m8 4 12 8-12 8Z" fill="currentColor" stroke="none"/>',
     'play-options':'<path d="m3 4 10 8-10 8Z" fill="currentColor" stroke="none"/><g fill="currentColor" stroke="none"><circle cx="16" cy="19" r="1"/><circle cx="19" cy="19" r="1"/><circle cx="22" cy="19" r="1"/></g>',
     stop:'<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -546,6 +547,7 @@
     const scriptTerminals = window.EngiViews.createScriptTerminals({
       input: (id, path, data, binary) => sendScriptInput(path, data, binary, id), resize: resizeScript,
     });
+    const diffDialog = window.EngiViews.createDiffDialog(product, {icon, emit: message => emit(message)});
     const updateRightPanel = window.EngiViews.createRightPanel({icon, safeHTML, terminals: scriptTerminals,
       refreshPullRequest: () => requestPullRequestDetails(true),
       refreshRun: () => requestScripts(true),
@@ -2334,6 +2336,7 @@
         return;
       }
       const session=sessionFor(button), command=button.dataset.command;
+      if (command === 'local-diff') { if (session) diffDialog.open(session); return; }
       if (button.hasAttribute('data-pr-comments')) {
         const url = button.dataset.prUrl;
         if (!splitMode && !compactPullRequest) {
@@ -3070,6 +3073,7 @@
       for (const id of historyLoads.keys()) clearHistoryLoad(id);
       resize.disconnect();
       chatResize.disconnect();
+      diffDialog.destroy();
       settings.destroy();
     }
 

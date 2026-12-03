@@ -227,10 +227,10 @@
     const {control,...command}=event;
     try{await api('/api/command',command);}catch(error){submissions.delete(event.context);if(snapshot)render(snapshot);throw error;}return;
    }
-   if(['sent_messages','scripts','script'].includes(event.type))return await api('/api/command',event);
+   if(['sent_messages','scripts','script','local_diff'].includes(event.type))return await api('/api/command',event);
    if(event.type==='history'){await requestHistory(event.session,event.count,event.anchor);return true;}
    if(['pull_request_details','refresh_pull_request','remove_auto_allow','latest','seen','open','activate-application','interrupt'].includes(event.type))await api('/api/command',event);
-  }catch(error){if(['sent_messages','scripts','script'].includes(event.type))throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
+  }catch(error){if(['sent_messages','scripts','script','local_diff'].includes(event.type))throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
  }
  window.engi=window.EngiMonitor.mount(document.getElementById('engi-ui-preview'),send,{live:true,observeChats:true});
  const quit=document.querySelector('[data-command="quit"]');quit.setAttribute('aria-label','Disconnect this browser');quit.title='Disconnect this browser';
