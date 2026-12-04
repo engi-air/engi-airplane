@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const paths = {
+    'wrap-lines':'<path d="M3 5h18M3 10h13a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M3 15h4"/>',
+    'line-numbers':'<g fill="currentColor" stroke="none" font-size="6" font-family="ui-monospace,monospace"><text x="2" y="7">1</text><text x="2" y="14">2</text><text x="2" y="21">3</text></g><path d="M9 5h12M9 12h12M9 19h12"/>',
     'diff-unified':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/>',
     'diff-split':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M6 8h3m-3 4h3m6-4h3m-3 4h3"/>',
     'context-expand':'<path d="M4 3h16M4 21h16M12 5v14m-4-10 4-4 4 4m-8 6 4 4 4-4"/>',
@@ -351,6 +353,38 @@
     const detailFailures = new Map();
     let rightPanelTab = 'pull-request';
     const scriptListings = new Map();
+    const recentLaunchesKey = 'engi.recentLaunchers.v1';
+    const recentLaunches = new Map();
+    const recentDirectory = directory => directory.replace(/\/+$/, '') || '/';
+    try {
+      const saved = Array.isArray(window.EngiSavedRecentLaunchers) ? window.EngiSavedRecentLaunchers
+        : JSON.parse(localStorage.getItem(recentLaunchesKey)) || [];
+      for (const [directory, entries] of saved) {
+        if (typeof directory !== 'string' || !Array.isArray(entries)) continue;
+        const launches = new Map();
+        for (const entry of entries) {
+          const launch = typeof entry === 'string' ? {path: entry, args: []} : entry;
+          if (typeof launch?.path !== 'string' || !Array.isArray(launch.args) || !launch.args.every(arg => typeof arg === 'string')) continue;
+          if (!launches.has(launch.path)) launches.set(launch.path, {path: launch.path, args: launch.args, state: launch.state && typeof launch.state === 'object' ? launch.state : null});
+        }
+        recentLaunches.set(recentDirectory(directory), [...launches.values()].slice(0, 5));
+      }
+    } catch {}
+    if (options.native && recentLaunches.size && !Array.isArray(window.EngiSavedRecentLaunchers)) {
+      Promise.resolve(emit({type: 'recent-launchers', entries: [...recentLaunches].slice(-50)})).catch(() => {});
+    }
+    function rememberLauncher(directory, path, args, state) {
+      directory = recentDirectory(directory);
+      const launches = [{path, args: [...args], state}, ...(recentLaunches.get(directory) || []).filter(previous => previous.path !== path)].slice(0, 5);
+      recentLaunches.delete(directory);
+      recentLaunches.set(directory, launches);
+      const entries = [...recentLaunches].slice(-50);
+      try { localStorage.setItem(recentLaunchesKey, JSON.stringify(entries)); } catch {}
+      if (options.native) {
+        window.EngiSavedRecentLaunchers = entries;
+        Promise.resolve(emit({type: 'recent-launchers', entries})).catch(() => {});
+      }
+    }
     function scriptSource() {
       const session = snapshot.sessions.find(session => session.id === selectedSession);
       const entry = snapshot.repositoryEntries?.find(entry => entry.id === selectedSession);
@@ -377,25 +411,37 @@
       });
     }
 
-    const scriptRuns = new Map(), scriptInputQueues = new Map();
+    const scriptRuns = new Map(), scriptInputQueues = new Map(), scriptRunSummaries = new Map();
+    let scriptSummaryReadAt = 0, scriptStartSerial = 0;
     let scriptPollTimer = null, scriptPollPending = false, scriptPollEpoch = 0;
     function runsForSession(id) {
       if (!scriptRuns.has(id)) scriptRuns.set(id, new Map());
       return scriptRuns.get(id);
     }
-    function applyScriptRuns(id, reply, complete = false) {
+    function runCounts(id) {
+      const runs = new Map([...(scriptRunSummaries.get(id) || []), ...(scriptRuns.get(id) || [])]);
+      if (!runs.size) return null;
+      const counts = {running: 0, succeeded: 0, failed: 0};
+      for (const run of runs.values()) {
+        const status = run.phase !== 'exited' ? 'running' : run.code === 0 ? 'succeeded' : 'failed';
+        counts[status]++;
+      }
+      return counts;
+    }
+    function applyScriptRuns(id, reply, complete = false, pendingKey = null) {
       if (!reply || !Array.isArray(reply.runs)) throw Error('Could not read the script terminal');
       const runs = runsForSession(id), received = new Set();
       for (const update of reply.runs) {
         received.add(update.id);
-        const previous = runs.get(update.path);
+        const previous = (pendingKey && runs.get(pendingKey)) || runs.get(update.id);
         const raw = ((update.reset || previous?.id !== update.id ? '' : previous.raw || '') + update.output).slice(-131072);
         const outputStart = update.cursor - new TextEncoder().encode(update.output).length;
-        runs.set(update.path, {...update, raw, outputStart});
+        if (pendingKey) runs.delete(pendingKey);
+        runs.set(update.id, {...previous, ...update, key: previous?.key || update.id, raw, outputStart});
       }
-      if (complete) for (const [path, run] of runs) {
+      if (complete) for (const [runId, run] of runs) {
         if (run.phase === 'running' && !received.has(run.id)) {
-          runs.set(path, {...run, phase: 'exited', error: 'The script process is no longer available'});
+          runs.set(runId, {...run, phase: 'exited', error: 'The script process is no longer available'});
         }
       }
     }
@@ -403,39 +449,81 @@
       return !destroyed && (!document.hidden || options.preview) && (splitMode || compactPullRequest) &&
         currentRightPanelModel?.tabs?.some(tab => tab._key === 'scripts' && tab.selected);
     }
+    function scriptPollSessions() {
+      if (destroyed || (document.hidden && !options.preview)) return [];
+      const ids = new Set(scriptsPanelVisible() && selectedSession ? [selectedSession] : []);
+      for (const [id, runs] of scriptRuns) {
+        if ([...runs.values()].some(run => run.phase === 'running')) ids.add(id);
+      }
+      if (!ids.size && (snapshot.sessions.length || snapshot.repositoryEntries?.length)) ids.add(null);
+      return [...ids];
+    }
     function ensureScriptPolling(delay = 0) {
-      if (!scriptsPanelVisible() || scriptPollPending || scriptPollTimer !== null) return;
+      if (!scriptPollSessions().length || scriptPollPending || scriptPollTimer !== null) return;
       scriptPollTimer = setTimeout(pollScriptRuns, delay);
     }
     function pollScriptRuns() {
       scriptPollTimer = null;
-      if (!scriptsPanelVisible() || !selectedSession) return;
-      const id = selectedSession, epoch = scriptPollEpoch;
-      const cursors = Object.fromEntries([...runsForSession(id).values()].filter(run => run.id).map(run => [run.id, run.cursor]));
+      const ids = scriptPollSessions(), epoch = scriptPollEpoch;
+      if (!ids.length) return;
       scriptPollPending = true;
-      Promise.resolve().then(() => emit({type: 'script', request: {action: 'poll', session: id, cursors}})).then(reply => {
-        if (destroyed || epoch !== scriptPollEpoch) return;
-        applyScriptRuns(id, reply, true);
-        if (selectedSession === id) renderRepositoryEntries();
-      }).catch(error => {
-        if (destroyed) return;
-        for (const [path, run] of runsForSession(id)) {
-          if (run.phase === 'running') runsForSession(id).set(path, {...run, error: error.message || String(error)});
+      const readSummaries = async () => {
+        if (Date.now() - scriptSummaryReadAt < 2000) return;
+        scriptSummaryReadAt = Date.now();
+        try {
+          const reply = await emit({type: 'script', request: {action: 'list'}});
+          if (destroyed || epoch !== scriptPollEpoch || !Array.isArray(reply?.runs)) return;
+          scriptRunSummaries.clear();
+          for (const run of reply.runs) {
+            if (!scriptRunSummaries.has(run.session)) scriptRunSummaries.set(run.session, new Map());
+            scriptRunSummaries.get(run.session).set(run.id, run);
+          }
+          for (const [id, runs] of scriptRuns) {
+            const summary = scriptRunSummaries.get(id);
+            for (const [runId, run] of runs) {
+              const current = summary?.get(runId);
+              if (current?.id === run.id) runs.set(runId, {...run, phase: current.phase, code: current.code, error: current.error});
+              else if (!current && run.phase !== 'starting') runs.delete(runId);
+            }
+            if (!runs.size) scriptRuns.delete(id);
+          }
+        } catch { /* Retain the last summary and retry on the next poll. */ }
+      };
+      Promise.all([readSummaries(), ...ids.filter(Boolean).map(async id => {
+        const cursors = Object.fromEntries([...runsForSession(id).values()].filter(run => run.id).map(run => [run.id, run.cursor]));
+        try {
+          const reply = await emit({type: 'script', request: {action: 'poll', session: id, cursors}});
+          if (!destroyed && epoch === scriptPollEpoch) applyScriptRuns(id, reply, true);
+        } catch (error) {
+          if (destroyed || epoch !== scriptPollEpoch) return;
+          for (const [runId, run] of runsForSession(id)) {
+            if (run.phase === 'running') runsForSession(id).set(runId, {...run, error: error.message || String(error)});
+          }
         }
-        if (selectedSession === id) renderRepositoryEntries();
+      })]).then(() => {
+        if (!destroyed && epoch === scriptPollEpoch) renderRepositoryEntries();
       }).finally(() => {
         scriptPollPending = false;
-        if (selectedSession !== id || [...runsForSession(id).values()].some(run => run.phase === 'running')) ensureScriptPolling(250);
+        const active = [...scriptRuns.values()].some(runs => [...runs.values()].some(run => run.phase === 'running'));
+        ensureScriptPolling(active || scriptsPanelVisible() ? 250 : 2000);
       });
     }
-    function scriptAction(action, path, args = []) {
-      const id = selectedSession, runs = runsForSession(id), previous = runs.get(path);
+    function scriptAction(action, target, args = []) {
+      const id = selectedSession, runs = runsForSession(id);
+      const previous = action === 'start' ? null : runs.get(target);
+      const path = action === 'start' ? target : previous?.path;
+      if (!path) return Promise.resolve();
+      const key = action === 'start' ? `pending-${++scriptStartSerial}` : target;
+      const directory = scriptSource();
+      const launchState = scriptLaunchStates.get(launchKey(path)) || {};
+      const savedState = JSON.parse(JSON.stringify({command: launchState.command || '', extra: launchState.extra || '',
+        enabled: launchState.enabled || {}, values: launchState.values || {}}));
       const request = {action, session: id};
       if (action === 'remove') {
-        if (previous?.phase !== 'exited') return Promise.resolve();
+        if (previous.phase !== 'exited') return Promise.resolve();
         scriptPollEpoch++;
         if (!previous.id) {
-          runs.delete(path);
+          runs.delete(key);
           renderRepositoryEntries();
           return Promise.resolve();
         }
@@ -444,30 +532,32 @@
         scriptPollEpoch++;
         request.path = path;
         request.args = args;
-        runs.set(path, {path, phase: 'starting', text: '', raw: ''});
+        runs.set(key, {key, path, args, phase: 'starting', text: '', raw: ''});
         renderRepositoryEntries();
       } else {
-        if (!previous?.id) return Promise.resolve();
+        if (!previous.id) return Promise.resolve();
         request.run = previous.id;
       }
       return Promise.resolve().then(() => emit({type: 'script', request})).then(reply => {
         if (destroyed) return;
-        applyScriptRuns(id, reply);
-        if (action === 'remove' && runs.get(path)?.id === previous.id) {
-          runs.delete(path);
+        applyScriptRuns(id, reply, false, action === 'start' ? key : null);
+        if (action === 'start' && reply.runs.some(run => run.path === path && run.id && !run.error)) rememberLauncher(directory, path, args, savedState);
+        if (action === 'remove' && runs.get(key)?.id === previous.id) {
+          runs.delete(key);
+          scriptRunSummaries.get(id)?.delete(key);
           scriptSizes.delete(previous.id);
         }
         if (selectedSession === id) renderRepositoryEntries();
         ensureScriptPolling(0);
       }).catch(error => {
         if (destroyed) return;
-        const run = runs.get(path) || {};
-        runs.set(path, {...run, phase: action === 'start' ? 'exited' : run.phase, error: error.message || String(error)});
+        const run = runs.get(key) || {key, path};
+        runs.set(key, {...run, phase: action === 'start' ? 'exited' : run.phase, error: error.message || String(error)});
         if (selectedSession === id) renderRepositoryEntries();
       });
     }
-    function sendScriptInput(path, data, binary = false, id = selectedSession) {
-      const run = runsForSession(id).get(path);
+    function sendScriptInput(runId, data, binary = false, id = selectedSession) {
+      const run = runsForSession(id).get(runId);
       if (!run?.id || run.phase !== 'running' || !data) return;
       // Preserve keystroke order even when HTTP responses arrive out of order.
       let queued = scriptInputQueues.get(run.id) || Promise.resolve();
@@ -476,9 +566,9 @@
         queued = queued.then(() => {
           return emit({type: 'script', request: {action: binary ? 'input_bytes' : 'input', session: id, run: run.id, data: value}});
         }).catch(error => {
-          const current = runsForSession(id).get(path);
+          const current = runsForSession(id).get(runId);
           if (!destroyed && current?.id === run.id) {
-            runsForSession(id).set(path, {...current, error: error.message || String(error)});
+            runsForSession(id).set(runId, {...current, error: error.message || String(error)});
             if (selectedSession === id) renderRepositoryEntries();
           }
         });
@@ -496,14 +586,15 @@
 
     const scriptLaunchStates = new Map();
     const launchKey = path => `${selectedSession}\0${path}`;
-    function launchScript(path) {
+    function launchScript(path, recent = null) {
       if (scriptLaunchStates.get(launchKey(path))?.open) {
         confirmScriptLaunch(path);
         return;
       }
       const script = scriptListings.get(selectedSession)?.files.find(script => script.path === path);
-      if (!script?.launch?.hasArguments && !script?.launch?.options?.length && !script?.launch?.commands?.length) return scriptAction('start', path);
-      scriptLaunchStates.set(launchKey(path), {...scriptLaunchStates.get(launchKey(path)), open: true});
+      if (!script?.launch?.hasArguments && !script?.launch?.options?.length && !script?.launch?.commands?.length && !recent?.args?.length) return scriptAction('start', path);
+      const restored = recent ? recent.state || {extra: recent.args.map(arg => JSON.stringify(arg)).join(' ')} : scriptLaunchStates.get(launchKey(path));
+      scriptLaunchStates.set(launchKey(path), {...restored, open: true, origin: recent ? 'recent' : 'list'});
       renderRepositoryEntries();
     }
     function editScriptLaunch(path, change) {
@@ -533,8 +624,8 @@
       scriptAction('start', path, form.argv);
     }
     const scriptSizes = new Map();
-    function resizeScript(id, path, columns, rows) {
-      const run = runsForSession(id).get(path);
+    function resizeScript(id, runId, columns, rows) {
+      const run = runsForSession(id).get(runId);
       if (!run?.id || run.phase !== 'running') return;
       columns = Math.max(2, Math.min(500, columns)); rows = Math.max(2, Math.min(200, rows));
       const key = `${run.id}:${columns}:${rows}`;
@@ -542,13 +633,13 @@
       scriptSizes.set(run.id, key);
       Promise.resolve(emit({type: 'script', request: {action: 'resize', session: id, run: run.id, columns, rows}})).catch(error => {
         scriptSizes.delete(run.id);
-        if (!destroyed && runsForSession(id).get(path)?.id === run.id) {
-          runsForSession(id).set(path, {...runsForSession(id).get(path), error: error.message || String(error)});
+        if (!destroyed && runsForSession(id).get(runId)?.id === run.id) {
+          runsForSession(id).set(runId, {...runsForSession(id).get(runId), error: error.message || String(error)});
         }
       });
     }
     const scriptTerminals = window.EngiViews.createScriptTerminals({
-      input: (id, path, data, binary) => sendScriptInput(path, data, binary, id), resize: resizeScript,
+      input: (id, runId, data, binary) => sendScriptInput(runId, data, binary, id), resize: resizeScript,
     });
     const diffDialog = window.EngiViews.createDiffDialog(product, {icon, emit: message => emit(message)});
     const updateRightPanel = window.EngiViews.createRightPanel({icon, safeHTML, terminals: scriptTerminals,
@@ -1780,6 +1871,7 @@
           counts,
           contexts: [...contexts],
         });
+        model.runCounts = runCounts(session.id);
         const saved = preserve(node);
         if (!node) node = document.createElement('article');
         updateSessionView(node, model, previousSessions.get(session.id) || null);
@@ -1859,6 +1951,12 @@
           local_changes:local?.dirty===true,local_diff:local?{ahead:local.ahead,added:local.added,removed:local.removed}:null}},authoritative:false};
     }
     function renderRepositoryEntries() {
+      viewModel.sessions = viewModel.sessions.map(previous => {
+        const model = {...previous, runCounts: runCounts(previous.id)};
+        const node = sessionNode(model.id);
+        if (node) updateSessionView(node, model, previous);
+        return model;
+      });
       const entries=(snapshot.repositoryEntries||[]).filter(entry => entry.id === selectedSession || matchesRepositoryEntry(entry));
       repositoryRows.hidden = !entries.length || Boolean(selectedSession &&
         !entries.some(entry => entry.id === selectedSession));
@@ -1887,6 +1985,7 @@
         expanded: expandedRepositoryEntries.has(entry.id) || selectedSession === entry.id,
         selected: selectedSession === entry.id,
       }));
+      for (const model of models) model.runCounts = runCounts(model.id);
       const reading = entries.some(entry => entry.id === selectedSession)
         ? readingPosition(sessionNode(selectedSession)) : null;
       const load = historyLoads.get(selectedSession);
@@ -1898,6 +1997,7 @@
         node.hidden = Boolean(selectedSession && node.dataset.session !== selectedSession);
       }
       renderSessionRail();
+      ensureScriptPolling();
       if (splitMode || compactPullRequest) {
         const cachedScripts = scriptListings.get(selectedSession);
         const model = window.EngiViews.rightPanelModel(snapshot, selectedSession, {
@@ -1905,10 +2005,18 @@
           scripts: cachedScripts?.source === scriptSource() ? cachedScripts : undefined,
         });
         model.scripts = {...model.scripts, files: model.scripts.files.map(file => ({
-          ...file, session: selectedSession, run: runsForSession(selectedSession).get(file.path) || null,
+          ...file, session: selectedSession,
+          launchOrigin: scriptLaunchStates.get(launchKey(file.path))?.origin || 'list',
           launchForm: scriptLaunchStates.get(launchKey(file.path))?.open
             ? window.EngiViews.scriptLaunchModel(file, scriptLaunchStates.get(launchKey(file.path))) : null,
         }))};
+        model.scripts.recent = recentLaunches.get(recentDirectory(scriptSource())) || [];
+        const runTab = model.tabs.find(tab => tab._key === 'scripts');
+        if (runTab) runTab.runCounts = runCounts(selectedSession);
+        model.scripts.terminals = [...runsForSession(selectedSession).values()].map(run => ({
+          ...(model.scripts.files.find(file => file.path === run.path) || {path: run.path, kind: run.path.endsWith('.py') ? 'python' : 'shell'}),
+          session: selectedSession, run,
+        }));
         if (model.tabs.some(tab => tab._key === 'scripts' && tab.selected)) queueMicrotask(() => {
           requestScripts();
           ensureScriptPolling();
@@ -1945,7 +2053,7 @@
         _key: model._key, id: model.id, title: model.title, filter: query,
         status: model.status, expanded: true, selected: false,
         repository: model.repository || null, metadata: model.metadata,
-        pullRequest: model.pullRequest, hasDraft: model.hasDraft, unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
+        pullRequest: model.pullRequest, hasDraft: model.hasDraft, runCounts: runCounts(model.id), unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
         approval: model.id === selectedSession ? null : model.approval,
       }));
       window.EngiViews.core.updateList(sessionRail, summaries, railModels, updateSessionSummary, 'article');
@@ -2222,6 +2330,9 @@
         if (node.style.getPropertyValue(name) !== value) writes.push(() => node.style.setProperty(name, value));
       };
       setStyle(product, '--engi-sticky-header-height', product.querySelector('.engi-brand').offsetHeight+'px');
+      // Settle editors before measuring their footers, so the first frame uses
+      // the same message viewport as the swipe preview.
+      for(const input of product.querySelectorAll('.engi-compose-input')) {if(input.getClientRects().length)resizeComposer(input);}
       for(const article of product.querySelectorAll('.engi-session:not([hidden]):not(.engi-session-summary),.engi-repository-entry:not([hidden])')) {
         if(!article.getClientRects().length)continue;
         const row=article.querySelector('.engi-row'), title=row.querySelector('.engi-open'), box=row.getBoundingClientRect();
@@ -2230,7 +2341,6 @@
         const footerHeight=selectedSession===article.dataset.session&&article.querySelector('.engi-composer')?article.querySelector('.engi-session-footer').getBoundingClientRect().height:0;
         setStyle(article, '--engi-session-footer-height',footerHeight+'px');
       }
-      for(const input of product.querySelectorAll('.engi-compose-input')) {if(input.getClientRects().length)resizeComposer(input);}
       // Apply geometry before choosing the final scroll offset.
       for (const write of writes.splice(0)) write();
       if (chatBody) clipChatAtComposer(chatBody);
@@ -2609,6 +2719,7 @@
         Object.assign(screen.style, {width:'100%', height:'100%'});
         const preview = root.cloneNode(false);
         preview.classList.remove('engi-page-dragging', 'engi-page-turning', 'engi-split-mode');
+        preview.classList.add('engi-initial-render');
         preview.classList.toggle('engi-session-mode', target !== 'sessions');
         preview.classList.toggle('engi-pr-mode', target === 'panel');
         Object.assign(preview.style, {width:'100%', height:'100%', minHeight:'0'});
@@ -2657,6 +2768,7 @@
           const model = window.EngiViews.rightPanelModel(snapshot, swipe.session, {
             tab:rightPanelTab, scripts:cached?.source === scriptSource() ? cached : undefined,
           });
+          model.scripts.recent = recentLaunches.get(recentDirectory(scriptSource())) || [];
           window.EngiViews.createRightPanel({icon, safeHTML,
             terminals:{update() {}, prune() {}, remove() {}},
           })(panel, model);
@@ -2664,6 +2776,9 @@
         screen.append(preview);
         shadow.append(styles, screen);
         root.append(host);
+        for (const input of preview.querySelectorAll('.engi-compose-input')) {
+          if (input.getClientRects().length) resizeComposer(input);
+        }
         const previewList = preview.querySelector('.engi-list');
         if (target === 'sessions') previewList.scrollTop = listScroll;
         if (target === 'chat') {
@@ -2672,6 +2787,7 @@
           const footer = article.querySelector('.engi-session-footer');
           article.style.setProperty('--engi-session-footer-height', `${footer.getBoundingClientRect().height}px`);
           const position = chatPositions.get(swipe.session);
+          clipChatAtComposer(body);
           body.scrollTop = position && !position.followsLatest ? position.top : body.scrollHeight;
         }
         layoutBackdrop(previewProduct, target === 'panel');
@@ -2739,6 +2855,7 @@
           // underneath it, without introducing another entry animation.
           animations[0]?.cancel();
           product.style.removeProperty('translate');
+          layout();
           clearTimeout(timeout);
           await new Promise(resolve => {
             timeout = setTimeout(resolve, 80);

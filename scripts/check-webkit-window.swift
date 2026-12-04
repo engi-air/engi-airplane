@@ -33,6 +33,7 @@ for name in [
     "components/session-summary.js",
     "components/pull-request-view.js",
     "components/run.js",
+    "components/diff-dialog.js",
     "components/right-panel.js",
     "components/script-options.js",
     "components/terminal.js",

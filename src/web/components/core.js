@@ -101,5 +101,26 @@
     }
   }
 
+  components.createRunCounts = function createRunCounts(icon, showIcon = false) {
+    return function updateRunCounts(root, model, previous = null) {
+      if (equal(model, previous)) return;
+      if (previous === null) {
+        root.className = 'engi-run-counts';
+        root.innerHTML = `${showIcon ? icon('terminal') : ''}<span data-runs-running></span><span data-runs-divider="succeeded" aria-hidden="true">/</span><span data-runs-succeeded></span><span data-runs-divider="failed" aria-hidden="true">/</span><span data-runs-failed></span>`;
+      }
+      let visible = false;
+      for (const phase of ['running', 'succeeded', 'failed']) {
+        const count = root.querySelector(`[data-runs-${phase}]`);
+        count.textContent = model[phase];
+        count.hidden = !model[phase];
+        const divider = root.querySelector(`[data-runs-divider="${phase}"]`);
+        if (divider) divider.hidden = !visible || !model[phase];
+        visible ||= Boolean(model[phase]);
+      }
+      root.title = `${model.running} running · ${model.succeeded} exited with code 0 · ${model.failed} failed or stopped`;
+      root.setAttribute('aria-label', root.title);
+    };
+  };
+
   components.core = {equal, moveElement, updatePart, updateList};
 })();

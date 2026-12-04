@@ -19,7 +19,10 @@ refreshing reads the current worktree; a file that disappeared is replaced by th
 first remaining changed file.
 
 Hidden unchanged regions have a flat, full-width row with stacked arrows and a
-hidden-line count in each column, without a filename. Its blue boundaries appear
+hidden-line count in each column, without a filename. These rows are 24 px high. A single hidden line is loaded and shown automatically,
+without a folding bar or a fold button.
+A fully expanded region has inward-facing chevrons in the first line’s gutter;
+clicking folds only that region and keeps the others expanded. Its blue boundaries appear
 on hover in the pointed column only, with the same line during dragging. The top
 boundary appends context to the upper fragment (drag down); the bottom prepends
 context to the lower fragment (drag up). Each boundary spans
@@ -72,12 +75,11 @@ of the Local changes data source, so later PR, commit or agent-change sources ca
 reuse it. Those additional sources, comments and sending selected lines to an
 agent are not implemented by this change.
 
-The view toolbar has mutually exclusive icon toggles for unified and side-by-side
-layouts, plus line wrapping
-and line numbers. **View options** opens the full theme and language catalogs,
-appearance (system/light/dark), inline change highlighting (word variants,
+The header omits the title, repository directory and source selector. It always shows all local changes, including staged and unstaged edits, and groups the view controls on the right beside the unlabeled gear, refresh and close buttons. The view toolbar has mutually exclusive icon toggles for unified and side-by-side
+layouts, line wrapping and line numbers. Selected icon toggles use a contrasting
+background. **View options** opens the full theme catalog, inline change highlighting (word variants,
 characters or none), change indicators, hunk separators, background coloring and
-line selection. View preferences are saved globally for this browser/WebKit and
+line selection. Dropdowns use content-sized custom menus; highlighting language is detected automatically. View preferences are saved globally for this browser/WebKit and
 applied immediately without rereading Git or replacing the viewer. They persist
 across closing, file changes and app reloads.
 

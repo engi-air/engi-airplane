@@ -11,6 +11,7 @@ use std::{
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    List,
     Start {
         session: String,
         path: String,
@@ -50,6 +51,7 @@ pub enum Request {
 impl Request {
     pub fn session(&self) -> &str {
         match self {
+            Self::List => "",
             Self::Start { session, .. }
             | Self::Poll { session, .. }
             | Self::Input { session, .. }
@@ -62,6 +64,7 @@ impl Request {
 }
 #[derive(Debug, Serialize)]
 pub struct Snapshot {
+    pub session: String,
     pub id: String,
     pub path: String,
     pub phase: &'static str,
@@ -112,6 +115,20 @@ struct Run {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 impl Run {
+    fn summary(&self) -> Snapshot {
+        let output = self.output.lock().unwrap();
+        Snapshot {
+            session: self.session.clone(),
+            id: self.id.clone(),
+            path: self.path.clone(),
+            phase: if output.finished { "exited" } else { "running" },
+            output: String::new(),
+            cursor: output.base + output.text.len() as u64,
+            reset: false,
+            code: output.code,
+            error: output.error.clone(),
+        }
+    }
     fn snapshot(&self, cursor: Option<u64>) -> Snapshot {
         let output = self.output.lock().unwrap();
         let offset = cursor
@@ -119,6 +136,7 @@ impl Run {
             .and_then(|offset| usize::try_from(offset).ok())
             .filter(|offset| *offset <= output.text.len() && output.text.is_char_boundary(*offset));
         Snapshot {
+            session: self.session.clone(),
             id: self.id.clone(),
             path: self.path.clone(),
             phase: if output.finished { "exited" } else { "running" },
@@ -154,6 +172,14 @@ impl Runner {
             return Err("Invalid session".into());
         }
         match request {
+            Request::List => Ok(Reply {
+                runs: self
+                    .runs
+                    .iter()
+                    .filter(|run| run.owner == owner)
+                    .map(Run::summary)
+                    .collect(),
+            }),
             Request::Start {
                 session,
                 path,
@@ -164,16 +190,6 @@ impl Runner {
                     || args.iter().any(|arg| arg.contains('\0'))
                 {
                     return Err("Invalid script arguments".into());
-                }
-                if let Some(run) = self.runs.iter().find(|run| {
-                    run.owner == owner
-                        && run.session == session
-                        && run.path == path
-                        && !run.output.lock().unwrap().finished
-                }) {
-                    return Ok(Reply {
-                        runs: vec![run.snapshot(None)],
-                    });
                 }
                 let directory = directory.ok_or("Session directory is unavailable")?;
                 let script = launcher(directory, &path)?;
@@ -189,9 +205,6 @@ impl Runner {
                 {
                     return Err("Eight scripts are already running. Stop one first.".into());
                 }
-                self.runs.retain(|run| {
-                    !(run.owner == owner && run.session == session && run.path == path)
-                });
                 if self.runs.len() >= 32 {
                     if let Some(index) = self
                         .runs
@@ -625,6 +638,132 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "Timed out: {run:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+    #[test]
+    fn identical_scripts_have_independent_terminals_and_controls() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::create_dir(directory.path().join("scripts")).unwrap();
+        std::fs::write(
+            directory.path().join("scripts/parallel.py"),
+            "value = input()\nprint('RESULT:' + value, flush=True)\ninput()\n",
+        )
+        .unwrap();
+        let mut runner = Runner::default();
+        let mut start = || {
+            runner
+                .request(
+                    "owner",
+                    Request::Start {
+                        session: "session".into(),
+                        path: "parallel.py".into(),
+                        args: vec![],
+                    },
+                    Some(directory.path()),
+                )
+                .unwrap()
+                .runs
+                .remove(0)
+                .id
+        };
+        let first = start();
+        let second = start();
+        assert_ne!(first, second);
+        assert_eq!(poll(&mut runner, "owner").len(), 2);
+        for (id, text) in [(&first, "first"), (&second, "second")] {
+            runner
+                .request(
+                    "owner",
+                    Request::Input {
+                        session: "session".into(),
+                        run: id.clone(),
+                        data: format!("{text}\n"),
+                    },
+                    None,
+                )
+                .unwrap();
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        loop {
+            let runs = poll(&mut runner, "owner");
+            let a = runs.iter().find(|run| run.id == first).unwrap();
+            let b = runs.iter().find(|run| run.id == second).unwrap();
+            if a.output.contains("RESULT:first") && b.output.contains("RESULT:second") {
+                assert!(!a.output.contains("RESULT:second"));
+                assert!(!b.output.contains("RESULT:first"));
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        runner
+            .request(
+                "owner",
+                Request::Stop {
+                    session: "session".into(),
+                    run: first.clone(),
+                },
+                None,
+            )
+            .unwrap();
+        loop {
+            let runs = poll(&mut runner, "owner");
+            assert_eq!(
+                runs.iter().find(|run| run.id == second).unwrap().phase,
+                "running"
+            );
+            if runs.iter().find(|run| run.id == first).unwrap().phase == "exited" {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        runner
+            .request(
+                "owner",
+                Request::Remove {
+                    session: "session".into(),
+                    run: first,
+                },
+                None,
+            )
+            .unwrap();
+        let remaining = poll(&mut runner, "owner");
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, second);
+    }
+    #[test]
+    fn summaries_include_unopened_sessions_without_terminal_output() {
+        let mut runner = Runner::default();
+        let (control, _) = mpsc::sync_channel(1);
+        runner.runs.push(Run {
+            id: "run".into(),
+            owner: "owner".into(),
+            session: "unopened".into(),
+            path: "hello.sh".into(),
+            output: Arc::new(Mutex::new(Output {
+                text: "private terminal output".into(),
+                ..Output::default()
+            })),
+            control,
+            worker: None,
+        });
+        let listed = runner.request("owner", Request::List, None).unwrap();
+        assert_eq!(listed.runs.len(), 1);
+        assert_eq!(listed.runs[0].session, "unopened");
+        assert_eq!(listed.runs[0].phase, "running");
+        assert!(listed.runs[0].output.is_empty());
+        assert!(
+            runner
+                .request("other", Request::List, None)
+                .unwrap()
+                .runs
+                .is_empty()
+        );
+        runner.runs[0].output.lock().unwrap().finished = true;
+        assert_eq!(
+            runner.request("owner", Request::List, None).unwrap().runs[0].phase,
+            "exited"
+        );
     }
     #[test]
     fn interactive_hello_scripts_accept_lines_and_single_keys() {

@@ -56,6 +56,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(nativeExpand, 'Pierre expansion control is missing');
         const boundary = shadow().querySelector('[data-separator-first] [data-engi-reveal="down"]');
         assert(boundary, 'Blue context boundary is missing');
+        assert(boundary.parentElement.getBoundingClientRect().height===24, 'Context separator must be compact (24px)');
         assert(Number(getComputedStyle(boundary,'::after').opacity) === 0, 'Blue boundary must appear on hover only');
         const gapBar = shadow().querySelector('[data-engi-gap-bar]');
         assert(gapBar?.textContent.includes('46 hidden lines') && !gapBar.textContent.includes('file.txt'), 'Context bar label is incorrect');
@@ -92,7 +93,9 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(bars.length === 2 && bars[0].textContent === bars[1].textContent, 'Split context labels do not match');
         assert(bars.every(bar=>bar.getBoundingClientRect().width>100), 'Context bars do not span their columns');
         const splitBoundaries = [...shadow().querySelectorAll('[data-separator-first] [data-engi-reveal="down"]')];
-        splitBoundaries[0].dispatchEvent(new PointerEvent('pointerover',{bubbles:true,composed:true})); await pause();
+        const hoverBounds=splitBoundaries[0].getBoundingClientRect();
+        const hoverEvent=()=>new PointerEvent('pointerover',{bubbles:true,composed:true,pointerType:'mouse',clientX:hoverBounds.left+10,clientY:hoverBounds.top+7});
+        splitBoundaries[0].dispatchEvent(hoverEvent()); await pause();
         const column = grip => grip.closest('[data-code]');
         const hoveredColumn = column(splitBoundaries[0]);
         const columnBounds = hoveredColumn.getBoundingClientRect();
@@ -107,6 +110,11 @@ final class Check: NSObject, WKNavigationDelegate {
           assert(edgeHit===splitBoundaries[0], 'Reveal edge does not reach column edge at '+x+': '+edgeHit?.outerHTML.slice(0,200)+' clientWidth='+hoveredColumn.clientWidth+' offsetWidth='+hoveredColumn.offsetWidth+' gutter='+getComputedStyle(hoveredColumn).scrollbarGutter);
         }
         assert(splitBoundaries.every(grip=>Number(getComputedStyle(grip,'::after').opacity)===(column(grip)===hoveredColumn?1:0)), 'Hover leaked into the other column');
+        code.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse',clientX:-20,clientY:-20})); await pause();
+        assert(splitBoundaries.every(grip=>Number(getComputedStyle(grip,'::after').opacity)===0), 'Blue hover remains after pointer moves away');
+        splitBoundaries[0].dispatchEvent(hoverEvent());
+        window.dispatchEvent(new Event('blur')); await pause();
+        assert(splitBoundaries.every(grip=>Number(getComputedStyle(grip,'::after').opacity)===0), 'Blue hover remains after losing window focus');
         const hovered = splitBoundaries[0];
         const separatorBounds = hovered.parentElement.getBoundingClientRect();
         assert(Math.abs(hovered.getBoundingClientRect().top+7-separatorBounds.bottom)<1, 'Leading context must expand from the bottom edge of its hidden region');
@@ -243,12 +251,31 @@ final class Check: NSObject, WKNavigationDelegate {
         const allInGap = shadow().querySelector('[data-expand-index="1"] [data-engi-gap-bar]');
         allInGap.click(); await pause(300);
         assert(!shadow().querySelector('[data-expand-index="1"]'), 'Arrow control did not reveal the whole hidden region');
+        style.value='split'; style.dispatchEvent(new Event('change',{bubbles:true})); await pause();
+        const folds=[...shadow().querySelectorAll('[data-engi-collapse-region="1"]')];
+        assert(folds.length===2 && folds.every(button=>button.parentElement.getAttribute('data-column-number')==='54'), 'Fully revealed regions need fold buttons on their first gutter row in both columns');
+        const loadsBeforeFold=loads().length;
+        scroll.scrollTop += folds[0].getBoundingClientRect().top-scroll.getBoundingClientRect().top-80; await pause();
+        const foldTarget=shadow().querySelector('[data-engi-collapse-region="1"]');
+        const foldY=foldTarget.getBoundingClientRect().top;
+        foldTarget.click(); await pause(300);
+        assert(Math.abs(shadow().querySelector('[data-gutter] [data-expand-index="1"]').getBoundingClientRect().top-foldY)<2, 'Folding a region must keep its start in place');
+        assert(shadow().querySelector('[data-expand-index="1"]') && !expandedInColumns(54), 'Gutter fold did not restore the hidden region');
+        assert(loads().length===loadsBeforeFold, 'Gutter folding refetched the file');
+        shadow().querySelector('[data-expand-index="1"] [data-engi-gap-bar]').click(); await pause(300);
+        assert(shadow().querySelectorAll('[data-engi-collapse-region="1"]').length===2, 'Refolding lost the per-region gutter controls');
         const wrap = dialog.querySelector('[data-diff-option="overflow"]'); wrap.checked=true; wrap.dispatchEvent(new Event('change',{bubbles:true})); await pause();
         assert(loads().length === hydratedLoads, 'Changing view options discarded hydrated contents');
         const full = dialog.querySelector('[data-diff-expand-all]'), collapse = dialog.querySelector('[data-diff-collapse-all]');
         assert(!dialog.querySelector('[data-diff-full-context]') && full.querySelector('svg') && collapse.querySelector('svg'), 'Context commands must be icon buttons');
         full.click(); await pause(300);
         assert(loads().length===hydratedLoads && scroll.scrollHeight>2000, 'Full context did not reuse the loaded files');
+        scroll.scrollTop=0; await pause();
+        const foldLeading=shadow().querySelector('[data-engi-collapse-region="0"]');
+        assert(foldLeading && foldLeading.parentElement.getAttribute('data-column-number')==='1', 'Expand all must expose a fold button on the first context line');
+        foldLeading.click(); await pause(300);
+        assert(shadow().querySelector('[data-expand-index="0"]') && expandedInColumns(54), 'Folding one region after Expand all must preserve the other regions');
+        full.click(); await pause(300);
         scroll.scrollTop=scroll.scrollHeight; await pause();
         assert(shadow().textContent.includes('TAIL_MARKER'), 'Trailing context is missing');
         const bottom=scroll.scrollTop;
@@ -272,6 +299,34 @@ final class Check: NSObject, WKNavigationDelegate {
         for (const tail of shadow().querySelectorAll('[data-separator-last]')) {
           assert(getComputedStyle(tail).visibility==='hidden', 'Empty EOF context must not show a speculative expander');
         }
+        // A region's first line can have different old/new line numbers.
+        dialog.querySelector('[data-diff-close]').click(); revision='c'.repeat(64); trailingContextLines=4;
+        oldLines.splice(0,oldLines.length,...Array.from({length:12},(_,i)=>`line ${i+1}\n`));
+        newLines.splice(0,newLines.length,...oldLines);
+        newLines.splice(2,1,'changed 3\n','inserted A\n','inserted B\n'); newLines[9]='changed 8\n';
+        patch='diff --git a/file.txt b/file.txt\nindex 1234567..abcdef0 100644\n--- a/file.txt\n+++ b/file.txt\n@@ -3 +3,3 @@\n-line 3\n+changed 3\n+inserted A\n+inserted B\n@@ -8 +10 @@\n-line 8\n+changed 8\n';
+        await open(); full.click(); await pause(350);
+        const leftFold=shadow().querySelector('[data-deletions] [data-engi-collapse-region="1"]');
+        const rightFold=shadow().querySelector('[data-additions] [data-engi-collapse-region="1"]');
+        assert(leftFold?.parentElement.getAttribute('data-column-number')==='4' && rightFold?.parentElement.getAttribute('data-column-number')==='6', "Fold buttons must follow each side's first unchanged line");
+        style.value='unified'; style.dispatchEvent(new Event('change',{bubbles:true})); await pause();
+        const unifiedFold=shadow().querySelector('[data-engi-collapse-region="1"]');
+        assert(unifiedFold, 'Unified mode is missing its context fold button');
+        unifiedFold.click(); await pause(300);
+        assert(shadow().querySelector('[data-expand-index="1"]'), 'Unified context fold failed');
+        dialog.querySelector('[data-diff-close]').click(); revision='d'.repeat(64); trailingContextLines=7;
+        newLines.splice(0,newLines.length,...oldLines); newLines[2]='changed 3\n'; newLines[4]='changed 5\n';
+        patch='diff --git a/file.txt b/file.txt\nindex 1234567..abcdef0 100644\n--- a/file.txt\n+++ b/file.txt\n@@ -3 +3 @@\n-line 3\n+changed 3\n@@ -5 +5 @@\n-line 5\n+changed 5\n';
+        const beforeSingleLine=loads().length;
+        await open(); await pause(250);
+        assert(loads().length===beforeSingleLine+1, 'A one-line gap must hydrate automatically');
+        assert(shadow().querySelector('[data-content] [data-line="4"][data-line-type="context-expanded"]') && !shadow().querySelector('[data-expand-index="1"]'), 'One unchanged line must be shown instead of a folding bar');
+        assert(!shadow().querySelector('[data-engi-collapse-region="1"]'), 'One-line context must not have a collapse button');
+        dialog.querySelector('[data-diff-close]').click(); revision='e'.repeat(64); trailingContextLines=1;
+        newLines.splice(0,newLines.length,...oldLines); newLines[10]='changed 11\n';
+        patch='diff --git a/file.txt b/file.txt\nindex 1234567..abcdef0 100644\n--- a/file.txt\n+++ b/file.txt\n@@ -11 +11 @@\n-line 11\n+changed 11\n';
+        await open(); await pause(250);
+        assert(shadow().querySelector('[data-content] [data-line="12"][data-line-type="context-expanded"]') && !shadow().querySelector('[data-separator-last]'), 'A single trailing line must appear immediately without a folding bar');
         assert(!errors.length, 'Unhandled context error: '+errors.join(';'));
         return 'PASS: fast-collapse max drift '+fastCollapseDrift.toFixed(2)+'px; stable renderer and pointer anchoring during collapse frames, cross-gesture and reopened-context retraction, cancellation, opposite-edge preservation, proportional drag, context background and full-context expansion, retained hydration/options/scroll, matching revisions and visible stale-file errors';
         """#, arguments: [:], in: nil, in: .page) { result in

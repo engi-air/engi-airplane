@@ -63,6 +63,15 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         super.init()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
+        if let data = UserDefaults.standard.data(forKey: "recentLaunchers.v1"),
+            let entries = try? JSONSerialization.jsonObject(with: data) as? [Any],
+            let encoded = try? JSONSerialization.data(withJSONObject: entries),
+            let json = String(data: encoded, encoding: .utf8)
+        {
+            config.userContentController.addUserScript(WKUserScript(
+                source: "window.EngiSavedRecentLaunchers = \(json);",
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         config.setURLSchemeHandler(self, forURLScheme: "engi-resource")
         config.userContentController.add(self, name: "monitor")
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 460, height: 800), configuration: config)
@@ -150,6 +159,14 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
             javascript("configure", configuration)
             javascript("restore", presentation)
             javascript("update", state)
+            return
+        }
+        if body["native"] as? String == "recent-launchers",
+            let entries = body["value"] as? [Any], entries.count <= 50,
+            let data = try? JSONSerialization.data(withJSONObject: entries), data.count <= 1024 * 1024
+        {
+            UserDefaults.standard.set(data, forKey: "recentLaunchers.v1")
+            UserDefaults.standard.synchronize()
             return
         }
         if body["native"] as? String == "window-drag" {

@@ -27,6 +27,10 @@
     note.textContent=error.message||String(error);
   }
   function send(event){
+    if (event.type === 'recent-launchers') {
+      post({native: 'recent-launchers', value: event.entries});
+      return Promise.resolve(true);
+    }
     if (event.type === 'window-drag') {
       post({native: 'window-drag'});
       return Promise.resolve(true);

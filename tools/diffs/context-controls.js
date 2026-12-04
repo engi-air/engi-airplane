@@ -1,19 +1,21 @@
 // Add draggable reveal boundaries to Pierre's ordinary, virtualized separators.
+export const contextSeparatorHeight = 24;
 export const contextCSS = `
+[data-separator]:not([data-separator="simple"]) { height: ${contextSeparatorHeight}px; }
 [data-separator][data-expand-index] { position: relative; overflow: visible; }
-[data-engi-empty-context] { visibility: hidden; pointer-events: none; }
+[data-engi-empty-context], [data-engi-single-line-context] { visibility: hidden; pointer-events: none; }
 [data-engi-gap] > [data-separator-wrapper] { display: none !important; }
 [data-engi-gap-bar] {
   position: absolute; inset: 0 auto 0 var(--engi-context-left, 0px); width: var(--engi-context-width, 100cqi); z-index: 3;
   display: flex; align-items: center; padding: 0; margin: 0; border: 0;
   border-radius: 0; text-align: left; cursor: pointer; user-select: none;
-  background: color-mix(in srgb, var(--diffs-bg) 94%, #000);
+  background: color-mix(in srgb, var(--diffs-bg) 92%, #fff);
   color: color-mix(in srgb, var(--diffs-fg) 82%, var(--diffs-bg));
   font: 13px/1.3 system-ui, sans-serif; white-space: nowrap;
 }
 [data-engi-gap-bar]:focus-visible { outline: 1px solid #299bff; outline-offset: -1px; }
 [data-engi-gap-icon] { width: 52px; flex: 0 0 52px; display: flex; justify-content: center; }
-[data-engi-gap-icon] svg { width: 16px; height: 24px; }
+[data-engi-gap-icon] svg { width: 16px; height: 20px; }
 [data-engi-gap-label] { overflow: hidden; text-overflow: ellipsis; padding-right: 12px; }
 [data-engi-reveal] {
   position: absolute; left: var(--engi-context-left, 0px); width: var(--engi-context-width, 100cqi); height: 14px; z-index: 4;
@@ -23,17 +25,29 @@ export const contextCSS = `
 [data-engi-edge="bottom"] { bottom: -7px; }
 [data-engi-reveal]::after {
   content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 4px;
-  background: #007acc; opacity: 0; transition: opacity 100ms;
+  background: #007acc; opacity: 0;
 }
-[data-engi-reveal]:hover::after, [data-engi-reveal]:focus-visible::after,
 [data-engi-reveal][data-hover]::after, [data-engi-reveal][data-active]::after { opacity: 1; }
+[data-engi-reveal]:focus-visible { outline: 1px solid #299bff; outline-offset: -1px; }
+[data-column-number] { position: relative; padding-left: calc(1ch + 18px); }
+[data-disable-line-numbers] [data-column-number] { padding-left: 18px; }
+[data-engi-collapse-region] {
+  position: absolute; left: 0; top: 0; width: 18px; height: 20px; z-index: 4;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; padding: 0; border-radius: 3px; cursor: pointer;
+  background: transparent; color: var(--diffs-fg-number);
+}
+[data-engi-collapse-region]:hover, [data-engi-collapse-region]:focus-visible {
+  background: color-mix(in srgb, var(--diffs-bg) 85%, var(--diffs-fg)); color: var(--diffs-fg);
+}
+[data-engi-collapse-region] svg { width: 12px; height: 18px; }
 [data-line-type="context-expanded"] {
   background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 `;
 
 export function createContextControls(container, callbacks) {
-  let gesture, hover, frame, pendingAnchor, geometryFrame, activeShadow, suppressClick = false, clickTimer;
+  let gesture, hover, hoverPoint, frame, pendingAnchor, geometryFrame, activeShadow, suppressClick = false, clickTimer;
   let anchorQueued = false, contextHydrated = false;
   const listeners = [];
   const columns = new Set();
@@ -63,6 +77,7 @@ export function createContextControls(container, callbacks) {
         column.addEventListener('scroll', scheduleGeometry, {passive: true});
       }
     }
+    refreshHover();
     for (const column of columns) if (!column.isConnected) {
       column.removeEventListener('scroll', scheduleGeometry); columns.delete(column);
     }
@@ -98,6 +113,21 @@ export function createContextControls(container, callbacks) {
   function gripFrom(event) {
     return event.composedPath().find(node => node instanceof Element && node.hasAttribute('data-engi-reveal'));
   }
+  function collapseFrom(event) {
+    return event.composedPath().find(node => node instanceof Element && node.hasAttribute('data-engi-collapse-region'));
+  }
+  function clearHover() { hoverPoint = undefined; hover = undefined; paintHover(); }
+  function trackHover(event) {
+    if (gesture || event.pointerType === 'touch') { clearHover(); return; }
+    hoverPoint = {x: event.clientX, y: event.clientY};
+    refreshHover();
+  }
+  function refreshHover() {
+    const hit = hoverPoint && activeShadow?.elementFromPoint(hoverPoint.x, hoverPoint.y);
+    const grip = hit instanceof Element ? hit.closest('[data-engi-reveal]') : null;
+    hover = grip ? {hunk: grip.parentElement.dataset.expandIndex, direction: grip.dataset.engiReveal, column: columnOf(grip)} : undefined;
+    paintHover();
+  }
   function toggleFrom(event) {
     return event.composedPath().find(node => node instanceof Element && node.hasAttribute('data-engi-gap-bar'));
   }
@@ -123,9 +153,9 @@ export function createContextControls(container, callbacks) {
     pendingAnchor = {...gesture};
     callbacks.resize(gesture.baseline, gesture.hunk, gesture.direction, count, previousCount);
   }
-  function finish(event, cancel = false) {
+  function finish(event, cancel = false, intercept = true) {
     if (!gesture || (event.pointerId != null && event.pointerId !== gesture.pointerId)) return;
-    stop(event);
+    if (intercept) stop(event);
     if (frame) { cancelAnimationFrame(frame); frame = undefined; }
     if (cancel) {
       if (gesture.count) {
@@ -138,7 +168,7 @@ export function createContextControls(container, callbacks) {
     else if (gesture.dragged) update();
     else callbacks.expand(gesture.hunk, gesture.direction);
     const pointerId = gesture.pointerId;
-    gesture = undefined;
+    gesture = undefined; clearHover();
     callbacks.endDrag(Boolean(pendingAnchor));
     callbacks.decorate();
     if (container.hasPointerCapture?.(pointerId)) container.releasePointerCapture(pointerId);
@@ -153,17 +183,18 @@ export function createContextControls(container, callbacks) {
       }
     }
   }
-  listen('pointerover', event => {
-    const grip = gripFrom(event);
-    hover = grip ? {hunk: grip.parentElement.dataset.expandIndex, direction: grip.dataset.engiReveal, column: columnOf(grip)} : undefined;
-    paintHover();
-  });
-  listen('pointerout', () => { hover = undefined; paintHover(); });
+  listen('pointerover', trackHover);
+  listen('pointerleave', clearHover);
+  const outsideMove = event => { if (hover && !container.contains(event.target)) clearHover(); };
+  const onBlur = event => { clearHover(); if (gesture) finish(event, true, false); };
+  document.addEventListener('pointermove', outsideMove, true);
+  window.addEventListener('blur', onBlur);
   listen('pointerdown', event => {
+    if (collapseFrom(event)) { stop(event); return; }
     const grip = gripFrom(event);
     if (!grip || event.button !== 0 || gesture) return;
     stop(event);
-    pendingAnchor = undefined;
+    pendingAnchor = undefined; clearHover();
     const separator = grip.parentElement;
     const row = separator.getRootNode().querySelector('[data-line]');
     const lineHeight = row ? parseFloat(getComputedStyle(row).lineHeight) : 20;
@@ -176,7 +207,8 @@ export function createContextControls(container, callbacks) {
     callbacks.decorate();
   });
   listen('pointermove', event => {
-    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    if (!gesture) { trackHover(event); return; }
+    if (event.pointerId !== gesture.pointerId) return;
     stop(event);
     gesture.y = event.clientY;
     if (Math.abs(gesture.y - gesture.startY) >= 4) gesture.dragged = true;
@@ -194,13 +226,38 @@ export function createContextControls(container, callbacks) {
     callbacks.expand(Number(grip.parentElement.dataset.expandIndex), grip.dataset.engiReveal);
   });
   listen('click', event => {
+    const fold = collapseFrom(event);
+    if (fold) { stop(event); clearHover(); callbacks.collapseRegion(Number(fold.dataset.engiCollapseRegion)); return; }
     const grip = gripFrom(event), toggle = toggleFrom(event);
     if (!grip && !toggle && !suppressClick) return;
     stop(event);
     if (toggle && !suppressClick) callbacks.expand(Number(toggle.parentElement.dataset.expandIndex), 'both', Infinity);
     if (grip && !suppressClick) callbacks.expand(Number(grip.parentElement.dataset.expandIndex), grip.dataset.engiReveal);
   });
+  function decorateExpandedRegions(shadow) {
+    const keep = new Set();
+    for (const region of callbacks.expandedRegions()) {
+      for (const column of shadow.querySelectorAll('[data-code]')) {
+        const line = column.hasAttribute('data-deletions') ? region.oldLine : region.newLine;
+        const content = column.querySelector(`[data-content] [data-line="${line}"][data-line-type="context-expanded"]`);
+        if (!content) continue;
+        const row = column.querySelector(`[data-gutter] [data-line-index="${content.dataset.lineIndex}"]`);
+        if (!row) continue;
+        let button = row.querySelector('[data-engi-collapse-region]');
+        if (!button) {
+          button = document.createElement('button'); button.type = 'button';
+          button.innerHTML = '<svg viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 5 4 4 4-4M4 19l4-4 4 4"/></svg>';
+          row.append(button);
+        }
+        button.dataset.engiCollapseRegion = String(region.hunk);
+        const label = `Collapse this context (${region.length} lines)`;
+        button.title = label; button.setAttribute('aria-label', label); keep.add(button);
+      }
+    }
+    for (const button of shadow.querySelectorAll('[data-engi-collapse-region]')) if (!keep.has(button)) button.remove();
+  }
   return {
+    resetHover: clearHover,
     decorate(shadow, hydrated = true, rendered = false) {
       if (!shadow) return;
       activeShadow = shadow; contextHydrated = hydrated;
@@ -208,6 +265,7 @@ export function createContextControls(container, callbacks) {
         if (!/^\d+$/.test(separator.dataset.expandIndex)) continue;
         const trailing = separator.hasAttribute('data-separator-last') ? callbacks.trailingContext?.() : undefined;
         separator.toggleAttribute('data-engi-empty-context', trailing === 0);
+        separator.toggleAttribute('data-engi-single-line-context', callbacks.isSingleLineRegion(Number(separator.dataset.expandIndex)));
         if (['line-info', 'line-info-basic'].includes(separator.dataset.separator)) {
           separator.setAttribute('data-engi-gap', '');
           // The gutter's overlay spans its entire code column. Create it on
@@ -253,7 +311,8 @@ export function createContextControls(container, callbacks) {
           grip.toggleAttribute('data-active', matchesBoundary(gesture, grip));
         }
       }
-      updateGeometry();
+      decorateExpandedRegions(shadow);
+      updateGeometry(); refreshHover();
       if (rendered && hydrated && pendingAnchor) scheduleAnchor();
     },
     destroy() {
@@ -265,6 +324,8 @@ export function createContextControls(container, callbacks) {
       columns.clear(); activeShadow = undefined;
       clearTimeout(clickTimer);
       document.removeEventListener('keydown', cancelOnEscape, true);
+      document.removeEventListener('pointermove', outsideMove, true);
+      window.removeEventListener('blur', onBlur);
       for (const [type, handler] of listeners) container.removeEventListener(type, handler, true);
       gesture = undefined; pendingAnchor = undefined;
     },

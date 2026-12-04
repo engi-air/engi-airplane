@@ -20,77 +20,81 @@
     return library;
   }
 
-  function createThemePicker(dialog, select, {icon, preview}) {
+  function createSelectPicker(dialog, select, {icon, name, preview, beforeOpen}) {
     // Native select menus do not send option-hover events in macOS WebKit.
     // Keep the select as the catalog/settings model, and render its menu here.
     select.hidden = true;
     const trigger = document.createElement('button');
-    trigger.type = 'button'; trigger.className = 'engi-diff-theme-trigger';
-    trigger.dataset.diffThemeTrigger = '';
+    const key = select.dataset.diffOption || 'source';
+    trigger.type = 'button'; trigger.className = 'engi-diff-select-trigger';
+    trigger.dataset.diffSelectTrigger = key;
     trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
     trigger.innerHTML = '<span></span>' + icon('chevron-down');
     select.after(trigger);
     const menu = document.createElement('div');
-    menu.className = 'engi-diff-theme-menu'; menu.dataset.diffThemeMenu = '';
-    menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', 'Diff themes');
+    menu.className = 'engi-diff-select-menu'; menu.dataset.diffSelectMenu = key;
+    menu.setAttribute('role', 'listbox'); menu.setAttribute('aria-label', name);
     menu.hidden = true; dialog.append(menu);
     let previewValue = null;
     function showPreview(value) {
       if (value === previewValue) return;
-      previewValue = value; preview(value);
-      for (const row of menu.children) row.toggleAttribute('data-preview', row.dataset.theme === value);
+      previewValue = value; preview?.(value);
+      for (const row of menu.children) row.toggleAttribute('data-preview', row.dataset.value === value);
     }
     function refresh() {
-      const name = select.selectedOptions[0]?.textContent || 'Automatic';
-      trigger.querySelector('span').textContent = name;
-      trigger.setAttribute('aria-label', 'Theme: ' + name);
+      const caption = select.selectedOptions[0]?.textContent || 'Automatic';
+      trigger.querySelector('span').textContent = caption;
+      trigger.setAttribute('aria-label', name + ': ' + caption);
       trigger.disabled = select.disabled;
     }
     function close(restore = true, focus = false) {
       if (menu.hidden) return false;
       menu.hidden = true; trigger.setAttribute('aria-expanded', 'false');
-      if (restore && previewValue !== null) preview(null);
+      if (restore && previewValue !== null) preview?.(null);
       previewValue = null;
       if (focus) trigger.focus({preventScroll: true});
       return true;
     }
     function open() {
       if (trigger.disabled) return;
+      beforeOpen();
       menu.replaceChildren();
       for (const option of select.options) {
         const row = document.createElement('button');
-        row.type = 'button'; row.tabIndex = -1; row.dataset.theme = option.value;
+        row.type = 'button'; row.tabIndex = -1; row.dataset.value = option.value;
         row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(option.selected));
-        const check = document.createElement('span'); check.className = 'engi-diff-theme-check'; check.textContent = '✓';
+        const check = document.createElement('span'); check.className = 'engi-diff-select-check'; check.textContent = '✓';
         const name = document.createElement('span'); name.textContent = option.textContent;
         row.append(check, name); menu.append(row);
       }
       const box = trigger.getBoundingClientRect(), bounds = dialog.getBoundingClientRect();
-      const width = Math.min(Math.max(box.width, 260), bounds.width - 16);
       const below = bounds.bottom - box.bottom - 12, above = box.top - bounds.top - 12;
       const downward = below >= Math.min(160, above);
-      const height = Math.min(320, Math.max(80, downward ? below : above));
-      menu.style.width = width + 'px'; menu.style.maxHeight = height + 'px';
+      menu.style.width = 'max-content'; menu.style.maxWidth = Math.max(0, bounds.width - 16) + 'px';
+      menu.style.maxHeight = Math.min(320, Math.max(0, downward ? below : above)) + 'px';
+      menu.style.visibility = 'hidden'; menu.hidden = false;
+      const {width, height} = menu.getBoundingClientRect();
       menu.style.left = Math.max(bounds.left + 8, Math.min(box.left, bounds.right - width - 8)) + 'px';
       menu.style.top = (downward ? box.bottom + 4 : box.top - height - 4) + 'px';
-      menu.hidden = false; trigger.setAttribute('aria-expanded', 'true');
+      menu.style.visibility = ''; trigger.setAttribute('aria-expanded', 'true');
       const selected = menu.querySelector('[aria-selected="true"]');
       selected?.focus({preventScroll: true}); selected?.scrollIntoView({block: 'nearest'});
     }
+    select.addEventListener('change', refresh);
     trigger.addEventListener('click', () => { if (!close()) open(); });
     trigger.addEventListener('keydown', event => {
       if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
       event.preventDefault(); open();
     });
     menu.addEventListener('pointerover', event => {
-      const row = event.target.closest('[data-theme]');
-      if (row && event.pointerType !== 'touch') showPreview(row.dataset.theme);
+      const row = event.target.closest('[data-value]');
+      if (row && event.pointerType !== 'touch') showPreview(row.dataset.value);
     });
     menu.addEventListener('pointerleave', () => showPreview(null));
     menu.addEventListener('click', event => {
-      const row = event.target.closest('[data-theme]'); if (!row) return;
+      const row = event.target.closest('[data-value]'); if (!row) return;
       close(false, true);
-      select.value = row.dataset.theme;
+      select.value = row.dataset.value;
       select.dispatchEvent(new Event('change', {bubbles: true}));
     });
     menu.addEventListener('keydown', event => {
@@ -100,7 +104,7 @@
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1
         : Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
       rows[next]?.focus({preventScroll: true}); rows[next]?.scrollIntoView({block: 'nearest'});
-      if (rows[next]) showPreview(rows[next].dataset.theme);
+      if (rows[next]) showPreview(rows[next].dataset.value);
     });
     dialog.addEventListener('pointerdown', event => {
       if (!trigger.contains(event.target) && !menu.contains(event.target)) close();
@@ -113,7 +117,7 @@
     const onResize = () => close();
     window.addEventListener('resize', onResize);
     refresh();
-    return {refresh, close, destroy() { close(); window.removeEventListener('resize', onResize); menu.remove(); }};
+    return {refresh, close, destroy() { close(); window.removeEventListener('resize', onResize); select.removeEventListener('change', refresh); menu.remove(); }};
   }
 
   window.EngiViews.createDiffDialog = function createDiffDialog(parent, {icon, emit}) {
@@ -127,31 +131,37 @@
     const dialog = document.createElement('dialog');
     dialog.className = 'engi-diff-dialog';
     dialog.setAttribute('aria-label', 'Local changes');
+    dialog.tabIndex = -1;
     dialog.innerHTML = `
       <header class="engi-diff-heading">
-        <div><h2 data-diff-title tabindex="-1" autofocus>Local changes</h2><span data-diff-directory></span></div>
-        <select data-diff-source aria-label="Diff source"><option value="all">All changes</option><option value="staged">Staged</option><option value="unstaged">Unstaged</option></select>
-        <button type="button" class="engi-icon-button" data-diff-refresh title="Refresh local changes" aria-label="Refresh local changes">${icon('refresh')}</button>
-        <button type="button" class="engi-icon-button" data-diff-close title="Close local changes" aria-label="Close local changes">${icon('x')}</button>
+        <div class="engi-diff-heading-row">
+          <button type="button" class="engi-icon-button engi-diff-files-toggle" data-diff-files-toggle aria-expanded="false" aria-label="Changed files" title="Changed files">${icon('folder')}</button>
+          <div class="engi-diff-toolbar" aria-label="Diff view">
+            <div class="engi-diff-layout-buttons" role="group" aria-label="Diff layout">
+              <select data-diff-option="diffStyle" hidden><option value="unified">Unified</option><option value="split">Side by side</option></select>
+              <button type="button" class="engi-icon-button" data-diff-layout="unified" aria-label="Unified" title="Unified" aria-pressed="true">${icon('diff-unified')}</button>
+              <button type="button" class="engi-icon-button" data-diff-layout="split" aria-label="Side by side" title="Side by side" aria-pressed="false">${icon('diff-split')}</button>
+            </div>
+            <div class="engi-diff-display-buttons" role="group" aria-label="Diff display">
+              <input type="checkbox" data-diff-option="overflow" data-on="wrap" data-off="scroll" hidden>
+              <button type="button" class="engi-icon-button" data-diff-toggle="overflow" aria-pressed="false" title="Wrap lines" aria-label="Wrap lines">${icon('wrap-lines')}</button>
+              <input type="checkbox" data-diff-option="disableLineNumbers" data-invert checked hidden>
+              <button type="button" class="engi-icon-button" data-diff-toggle="disableLineNumbers" aria-pressed="true" title="Line numbers" aria-label="Line numbers">${icon('line-numbers')}</button>
+            </div>
+            <div class="engi-diff-context-buttons" role="group" aria-label="Diff context">
+              <button type="button" class="engi-icon-button" data-diff-collapse-all disabled title="Collapse all context" aria-label="Collapse all context">${icon('context-collapse')}</button>
+              <button type="button" class="engi-icon-button" data-diff-expand-all disabled title="Expand all context" aria-label="Expand all context">${icon('context-expand')}</button>
+            </div>
+            <button type="button" class="engi-icon-button engi-diff-options-toggle" aria-expanded="false" aria-label="View options" title="View options" data-diff-options-toggle>${icon('settings')}</button>
+          </div>
+          <div class="engi-diff-heading-actions">
+            <button type="button" class="engi-icon-button" data-diff-refresh title="Refresh local changes" aria-label="Refresh local changes">${icon('refresh')}</button>
+            <button type="button" class="engi-icon-button" data-diff-close title="Close local changes" aria-label="Close local changes">${icon('x')}</button>
+          </div>
+        </div>
       </header>
-      <div class="engi-diff-toolbar" aria-label="Diff view">
-        <div class="engi-diff-layout-buttons" role="group" aria-label="Diff layout">
-          <select data-diff-option="diffStyle" hidden><option value="unified">Unified</option><option value="split">Side by side</option></select>
-          <button type="button" class="engi-icon-button" data-diff-layout="unified" aria-label="Unified" title="Unified" aria-pressed="true">${icon('diff-unified')}</button>
-          <button type="button" class="engi-icon-button" data-diff-layout="split" aria-label="Side by side" title="Side by side" aria-pressed="false">${icon('diff-split')}</button>
-        </div>
-        <label class="engi-diff-checkbox"><input type="checkbox" data-diff-option="overflow" data-on="wrap" data-off="scroll">Wrap lines</label>
-        <label class="engi-diff-checkbox"><input type="checkbox" data-diff-option="disableLineNumbers" data-invert checked>Line numbers</label>
-        <div class="engi-diff-context-buttons" role="group" aria-label="Diff context">
-          <button type="button" class="engi-icon-button" data-diff-collapse-all disabled title="Collapse all context" aria-label="Collapse all context">${icon('context-collapse')}</button>
-          <button type="button" class="engi-icon-button" data-diff-expand-all disabled title="Expand all context" aria-label="Expand all context">${icon('context-expand')}</button>
-        </div>
-        <button type="button" class="engi-diff-options-toggle" aria-expanded="false" data-diff-options-toggle>${icon('settings')}View options</button>
-      </div>
       <div class="engi-diff-options" hidden>
         <label>Theme <select data-diff-option="theme" disabled><option value="auto">Automatic</option></select></label>
-        <label>Appearance <select data-diff-option="themeType"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-        <label>Language <select data-diff-option="language" disabled><option value="auto">Automatic</option><option value="text">Plain text</option></select></label>
         <label>Inline changes <select data-diff-option="lineDiffType"><option value="word-alt">Words (alternate)</option><option value="word">Words</option><option value="word-line">Words and lines</option><option value="char">Characters</option><option value="none">None</option></select></label>
         <label>Indicators <select data-diff-option="diffIndicators"><option value="bars">Bars</option><option value="classic">Plus / minus</option><option value="none">None</option></select></label>
         <label>Expand by <select data-diff-option="expansionLineCount"><option value="20">20 lines</option><option value="50">50 lines</option><option value="100">100 lines</option><option value="500">500 lines</option></select></label>
@@ -167,6 +177,16 @@
       </div>`;
     parent.append(dialog);
     const tree = dialog.querySelector('.engi-diff-tree');
+    const filesToggle = dialog.querySelector('[data-diff-files-toggle]');
+    function showFiles(open, focus = false) {
+      dialog.toggleAttribute('data-files-open', open);
+      filesToggle.setAttribute('aria-expanded', String(open));
+      if (focus) filesToggle.focus({preventScroll: true});
+    }
+    filesToggle.addEventListener('click', () => showFiles(!dialog.hasAttribute('data-files-open')));
+    dialog.addEventListener('pointerdown', event => {
+      if (!tree.contains(event.target) && !filesToggle.contains(event.target)) showFiles(false);
+    }, true);
     const scroll = dialog.querySelector('.engi-diff-scroll');
     const code = dialog.querySelector('.engi-diff-code');
     const notice = dialog.querySelector('.engi-diff-notice');
@@ -177,6 +197,7 @@
     const contextButtons = [...dialog.querySelectorAll('[data-diff-collapse-all], [data-diff-expand-all]')];
     const layoutControl = dialog.querySelector('[data-diff-option="diffStyle"]');
     const layoutButtons = [...dialog.querySelectorAll('[data-diff-layout]')];
+    const displayButtons = [...dialog.querySelectorAll('[data-diff-toggle]')];
     const contextStatus = dialog.querySelector('[data-diff-context-status]');
     let session, context, viewer, request = 0, saveTimer;
     let renderedPath = null;
@@ -185,9 +206,22 @@
     const optionsPanel = dialog.querySelector('.engi-diff-options');
     const optionsToggle = dialog.querySelector('[data-diff-options-toggle]');
     let settings = {}, optionsExpanded = false, viewerOptionsRequest = 0;
-    const themePicker = createThemePicker(dialog, dialog.querySelector('[data-diff-option="theme"]'), {
-      icon, preview: theme => applyViewerOptions(theme === null ? settings : {...settings, theme}),
-    });
+    const selectPickers = [];
+    function closeSelectMenus(focus = false) {
+      let closed = false;
+      for (const picker of selectPickers) closed = picker.close(true, focus) || closed;
+      return closed;
+    }
+    for (const select of dialog.querySelectorAll('select:not([hidden])')) {
+      const key = select.dataset.diffOption;
+      const name = select.closest('label')?.firstChild?.textContent.trim() || select.getAttribute('aria-label') || 'Choose';
+      selectPickers.push(createSelectPicker(dialog, select, {
+        icon, name, beforeOpen: () => closeSelectMenus(),
+        preview: key ? value => applyViewerOptions(value === null ? settings : {
+          ...settings, [key]: key === 'expansionLineCount' ? Number(value) : value,
+        }) : undefined,
+      }));
+    }
     try {
       const saved = JSON.parse(localStorage.getItem(optionsKey));
       if (saved?.options && typeof saved.options === 'object') {
@@ -205,17 +239,17 @@
     function restoreControls() {
       for (const control of optionControls) {
         const value = settings[control.dataset.diffOption];
-        if (value === undefined || (control.disabled && ['theme', 'language'].includes(control.dataset.diffOption))) continue;
+        if (value === undefined || (control.disabled && control.dataset.diffOption === 'theme')) continue;
         if (control.type === 'checkbox') {
           if (control.dataset.on) control.checked = value === control.dataset.on;
           else if (typeof value === 'boolean') control.checked = control.hasAttribute('data-invert') ? !value : value;
         } else if ([...control.options].some(option => option.value === String(value))) control.value = value;
       }
-      const appearance = dialog.querySelector('[data-diff-option="themeType"]');
-      appearance.disabled = Boolean(settings.theme && settings.theme !== 'auto');
-      appearance.title = appearance.disabled ? 'This theme has its own appearance. Choose Automatic to follow light/dark mode.' : '';
       for (const button of layoutButtons) button.setAttribute('aria-pressed', String(button.dataset.diffLayout === layoutControl.value));
-      themePicker.refresh();
+      for (const button of displayButtons) {
+        button.setAttribute('aria-pressed', String(dialog.querySelector(`[data-diff-option="${button.dataset.diffToggle}"]`).checked));
+      }
+      for (const picker of selectPickers) picker.refresh();
       optionsPanel.hidden = !optionsExpanded;
       optionsToggle.setAttribute('aria-expanded', String(optionsExpanded));
     }
@@ -223,7 +257,7 @@
       try { localStorage.setItem(optionsKey, JSON.stringify({options: settings, expanded: optionsExpanded})); } catch {}
     }
     function fillCatalogs(library) {
-      for (const [name, entries] of [['theme', library.themes], ['language', library.languages]]) {
+      for (const [name, entries] of [['theme', library.themes]]) {
         const select = dialog.querySelector(`[data-diff-option="${name}"]`);
         if (select.dataset.loaded) continue;
         for (const entry of [...entries].sort((a, b) => a.name.localeCompare(b.name))) {
@@ -341,7 +375,6 @@
         const listing = await emit({type: 'local_diff', session: session.id, file: file || null, source: context.source});
         if (serial !== request || !dialog.open) return;
         if (!Array.isArray(listing?.files)) throw Error('Could not read local changes.');
-        dialog.querySelector('[data-diff-directory]').textContent = listing.directory || '';
         renderTree(listing.files);
         if (!listing.files.some(item => item.path === file)) {
           context.selected = listing.files[0]?.path || null;
@@ -378,8 +411,7 @@
               owner.expansions = Object.fromEntries(Object.entries(owner.expansions).slice(-64));
               persist();
             },
-            async loadFiles() {
-              if (!revision) throw Error('Refresh local changes before expanding context.');
+            loadFiles: revision ? async () => {
               if (serial === request) { contextStatus.textContent = 'Loading context…'; contextStatus.hidden = false; }
               try {
                 return await emit({type:'local_diff_contents',session:sessionId,file,source,revision});
@@ -389,7 +421,7 @@
               } finally {
                 if (serial === request) contextStatus.hidden = true;
               }
-            },
+            } : undefined,
           });
           viewer.render(listing.selected.patch);
           for (const button of contextButtons) button.disabled = !revision;
@@ -409,7 +441,8 @@
       }
     }
     function close() {
-      themePicker.close();
+      closeSelectMenus();
+      showFiles(false);
       saveScroll(); ++request;
       viewer?.destroy(); viewer = null;
       renderedPath = null;
@@ -417,7 +450,10 @@
     }
     tree.addEventListener('click', event => {
       const file = event.target.closest('[data-diff-file]');
-      if (file) { read(file.dataset.diffFile); return; }
+      if (file) {
+        if (dialog.hasAttribute('data-files-open')) showFiles(false, true);
+        read(file.dataset.diffFile); return;
+      }
       const folder = event.target.closest('[data-diff-folder]');
       if (!folder) return;
       const path = folder.dataset.diffFolder;
@@ -447,9 +483,6 @@
       event.preventDefault(); resize(context.ratio + (event.key === 'ArrowLeft' ? -0.02 : 0.02)); persist();
     });
     dialog.querySelector('[data-diff-close]').addEventListener('click', close);
-    dialog.querySelector('[data-diff-source]').addEventListener('change', event => {
-      saveScroll(); context.source = event.target.value; persist(); read(context.selected, false);
-    });
     dialog.querySelector('[data-diff-expand-all]').addEventListener('click', () => viewer?.setFullContext(true));
     dialog.querySelector('[data-diff-collapse-all]').addEventListener('click', () => viewer?.collapseAllContext());
     for (const button of layoutButtons) {
@@ -464,21 +497,28 @@
         next.focus({preventScroll: true}); next.click();
       });
     }
+    for (const button of displayButtons) button.addEventListener('click', () => {
+      const control = dialog.querySelector(`[data-diff-option="${button.dataset.diffToggle}"]`);
+      control.checked = !control.checked;
+      control.dispatchEvent(new Event('change', {bubbles: true}));
+    });
     refresh.addEventListener('click', () => read());
     dialog.addEventListener('cancel', event => {
       event.preventDefault(); event.stopPropagation();
-      if (!themePicker.close(true, true)) close();
+      if (dialog.hasAttribute('data-files-open')) showFiles(false, true);
+      else if (!closeSelectMenus(true)) close();
     });
     dialog.addEventListener('keydown', event => event.stopPropagation());
     return {
       open(source) {
-        themePicker.close();
+        closeSelectMenus();
+        showFiles(false);
         if (dialog.open) saveScroll();
         session = source;
         const key = source.id + '|' + (source.fullDirectory || source.directory || '');
         context = contexts.get(key) || {};
-        context.source = ['all', 'staged', 'unstaged'].includes(context.source) ? context.source : 'all';
-        dialog.querySelector('[data-diff-source]').value = context.source;
+        context.source = 'all';
+        for (const picker of selectPickers) picker.refresh();
         context.selected = typeof context.selected === 'string' ? context.selected : null;
         context.collapsed = Array.isArray(context.collapsed) ? context.collapsed : [];
         context.scrolls = context.scrolls && typeof context.scrolls === 'object' ? context.scrolls : {};
@@ -491,11 +531,11 @@
         dialog.querySelector('.engi-diff-file').dataset.path = context.selected || '';
         if (!dialog.open) {
           dialog.showModal();
-          dialog.querySelector('[data-diff-title]').focus({preventScroll: true});
+          dialog.focus({preventScroll: true});
         }
         read(context.selected, false);
       },
-      destroy() { themePicker.destroy(); saveScroll(); clearTimeout(saveTimer); ++request; viewer?.destroy(); dialog.remove(); },
+      destroy() { for (const picker of selectPickers) picker.destroy(); saveScroll(); clearTimeout(saveTimer); ++request; viewer?.destroy(); dialog.remove(); },
     };
   };
 })();

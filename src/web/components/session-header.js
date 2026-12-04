@@ -4,6 +4,7 @@
   window.EngiViews.createSessionHeader = function createSessionHeader(environment, {summary = false} = {}) {
     const {icon, statusMarkup, highlight} = environment;
     const {equal, updatePart, updateList} = window.EngiViews.core;
+    const updateRunCounts = window.EngiViews.createRunCounts(icon, true);
     const updatePullRequest = window.EngiViews.createPullRequest(environment);
     const updateHeaderPullRequest = window.EngiViews.createPullRequest({
       ...environment, hideComments: true, hideOpen: true,
@@ -191,6 +192,7 @@
               <span class="engi-open-title" data-bind="title"></span>
             </button>
             <template data-slot="status"></template>
+            <template data-slot="runs"></template>
             <template data-slot="draft"></template>
             <template data-slot="unread"></template>
             <template data-slot="actions"></template>
@@ -258,6 +260,8 @@
       const hadStatus = previous && !summary;
       updatePart(row, 'status', showStatus ? {status: model.status} : null,
         hadStatus ? {status: previous.status} : null, updateStatus, 'span');
+      updatePart(row, 'runs', !model.selected ? model.runCounts || null : null,
+        previous && !previous.selected ? previous.runCounts || null : null, updateRunCounts, 'span');
       updatePart(row, 'draft', !model.selected && model.hasDraft ? {} : null,
         previous && !previous.selected && previous.hasDraft ? {} : null, updateDraft, 'span');
       updatePart(row, 'unread', summary && model.unreadCount ? model.unreadCount : null,

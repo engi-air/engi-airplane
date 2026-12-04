@@ -37,7 +37,9 @@
         root.innerHTML = '<summary><h3><span data-group-icon></span><span data-group-name></span></h3><span data-group-chevron></span></summary><div class="engi-scripts-list"></div>';
         root.querySelector('[data-group-chevron]').innerHTML = environment.icon('chevron-down');
       }
-      root.querySelector('[data-group-icon]').innerHTML = environment.icon(model.make ? 'code' : 'folder');
+      root.classList.toggle('engi-run-recent', Boolean(model.recent));
+      root.querySelector('[data-group-icon]').hidden = Boolean(model.recent);
+      root.querySelector('[data-group-icon]').innerHTML = model.recent ? '' : environment.icon(model.make ? 'code' : 'folder');
       root.querySelector('[data-group-name]').textContent = model.name;
       updateList(root.querySelector('.engi-scripts-list'), model.items, previous?.items, updateScript, 'div');
     }
@@ -50,26 +52,16 @@
           <div class="engi-script-title"><span data-script-path></span>
             <button type="button" class="engi-icon-button" data-script-start title="Run script" aria-label="Run script">${environment.icon('play')}</button>
             <button type="button" class="engi-icon-button" data-script-cancel title="Cancel" aria-label="Cancel" hidden>${environment.icon('x')}</button>
-            <button type="button" class="engi-icon-button" data-script-stop title="Stop script" aria-label="Stop script" hidden>${environment.icon('stop')}</button>
           </div>
           <p data-script-description></p>
+          <p data-script-arguments hidden></p>
           <template data-slot="launch-options"></template>
-          <div class="engi-script-terminal" hidden>
-            <div class="engi-script-xterm" data-script-output aria-label="Script terminal"></div>
-            <div class="engi-script-terminal-footer">
-              <p data-script-status role="status"></p>
-              <button type="button" class="engi-icon-button" data-script-remove title="Remove terminal" aria-label="Remove terminal" hidden>${environment.icon('x')}</button>
-            </div>
-          </div>
         </div>`;
-        root.querySelector('[data-script-start]').addEventListener('click', () => environment.runScript(root.dataset.scriptPath));
         root.querySelector('[data-script-cancel]').addEventListener('click', () => environment.cancelScriptLaunch(root.dataset.scriptPath));
-        root.querySelector('[data-script-stop]').addEventListener('click', () => environment.stopScript(root.dataset.scriptPath));
-        root.querySelector('[data-script-remove]').addEventListener('click', () => environment.removeTerminal(root.dataset.scriptPath));
-
       }
       root.dataset.scriptPath = model.path;
-      const hasParameters = script => Boolean(script?.launch?.hasArguments || script?.launch?.options?.length || script?.launch?.commands?.length);
+      root.querySelector('[data-script-start]').onclick = () => environment.runScript(model.path, model.recentLaunch);
+      const hasParameters = script => Boolean(script?.launch?.hasArguments || script?.launch?.options?.length || script?.launch?.commands?.length || script?.recentArgs?.length);
       if (!previous || hasParameters(model) !== hasParameters(previous) || Boolean(model.launchForm) !== Boolean(previous.launchForm)) {
         const start = root.querySelector('[data-script-start]');
         const parameterized = hasParameters(model);
@@ -83,6 +75,9 @@
       const description = root.querySelector('[data-script-description]');
       description.textContent = model.description || '';
       description.hidden = !model.description;
+      const argumentsLabel = root.querySelector('[data-script-arguments]');
+      argumentsLabel.textContent = (model.recentArgs || []).map(arg => /^[a-zA-Z0-9_./:=+-]+$/.test(arg) ? arg : JSON.stringify(arg)).join(' ');
+      argumentsLabel.hidden = !argumentsLabel.textContent;
       if (!previous || model.kind !== previous.kind) {
         const typeIcon = root.querySelector('[data-script-icon]');
         typeIcon.hidden = model.kind === 'make';
@@ -94,23 +89,38 @@
       }
       updatePart(root.querySelector('.engi-script-info'), 'launch-options', model.launchForm || null,
         previous?.launchForm || null, updateScriptOptions, 'form');
-      const run = model.run;
-      const running = run && ['starting', 'running'].includes(run.phase);
-      root.querySelector('[data-script-start]').hidden = Boolean(running);
-      root.querySelector('[data-script-stop]').hidden = !running;
-      root.querySelector('[data-script-stop]').disabled = !run?.id;
-      const terminal = root.querySelector('.engi-script-terminal');
-      terminal.hidden = !run;
-      root.querySelector('[data-script-remove]').hidden = run?.phase !== 'exited';
-      if (!run && previous?.run) environment.terminals.remove(root.querySelector('[data-script-output]'));
-      if (run) {
-        environment.terminals.update(root.querySelector('[data-script-output]'), model, previous);
-        const status = root.querySelector('[data-script-status]');
-        status.textContent = run.error || (run.phase === 'starting' ? 'Starting…' : run.phase === 'exited'
-          ? run.code == null ? 'Stopped' : `Exited · ${run.code}` : '');
-        status.hidden = !status.textContent;
-        root.querySelector('.engi-script-terminal-footer').hidden = !status.textContent && run.phase !== 'exited';
+    }
+
+    function updateTerminal(root, model, previous = null) {
+      if (equal(model, previous)) return;
+      if (previous === null) {
+        root.className = 'engi-script-run';
+        root.innerHTML = `<div class="engi-script-run-heading">
+          <span data-script-icon></span><span data-script-path></span>
+          <button type="button" class="engi-icon-button" data-script-stop title="Stop script" aria-label="Stop script">${environment.icon('stop')}</button>
+          <button type="button" class="engi-icon-button" data-script-remove title="Remove terminal" aria-label="Remove terminal">${environment.icon('x')}</button>
+        </div>
+        <div class="engi-script-terminal">
+          <div class="engi-script-xterm" data-script-output aria-label="Script terminal"></div>
+          <p data-script-status role="status" hidden></p>
+        </div>`;
+        root.querySelector('[data-script-stop]').addEventListener('click', () => environment.stopScript(root.dataset.runId));
+        root.querySelector('[data-script-remove]').addEventListener('click', () => environment.removeTerminal(root.dataset.runId));
       }
+      root.dataset.scriptPath = model.path;
+      root.querySelector('[data-script-icon]').innerHTML = environment.icon(model.kind === 'make' ? 'code' : model.kind === 'python' ? 'python' : 'terminal');
+      root.querySelector('[data-script-path]').textContent = model.label || model.path;
+      const run = model.run;
+      root.dataset.runId = run.id || run.key || model.path;
+      const exited = run.phase === 'exited';
+      root.querySelector('[data-script-stop]').hidden = exited;
+      root.querySelector('[data-script-stop]').disabled = !run.id;
+      root.querySelector('[data-script-remove]').hidden = !exited;
+      environment.terminals.update(root.querySelector('[data-script-output]'), model, previous);
+      const status = root.querySelector('[data-script-status]');
+      status.textContent = run.error || (run.phase === 'starting' ? 'Starting…' : exited
+        ? run.code == null ? 'Stopped' : `Exited · ${run.code}` : '');
+      status.hidden = !status.textContent;
     }
 
     return function update(root, model, previous = null) {
@@ -125,6 +135,8 @@
             </div>
           </header>
           <section class="engi-scripts-panel">
+            <div class="engi-script-runs"></div>
+            <template data-slot="recent"></template>
             <p class="engi-scripts-note" role="status"></p>
             <div class="engi-run-groups"></div>
           </section>`;
@@ -132,6 +144,17 @@
       }
       const scripts = model;
       const oldScripts = previous;
+      const recentGroup = scripts => {
+        const files = new Map((scripts?.files || []).map(file => [file.path, file]));
+        const items = (scripts?.recent || []).filter(launch => files.has(launch.path))
+          .map(launch => ({...files.get(launch.path), _key: launch.path, recentArgs: launch.args, recentLaunch: launch, launchForm: files.get(launch.path).launchOrigin === 'recent' ? files.get(launch.path).launchForm : null}));
+        return items.length ? {name: 'Recent', recent: true, items} : null;
+      };
+      updatePart(root.querySelector('.engi-scripts-panel'), 'recent', recentGroup(scripts),
+        recentGroup(oldScripts), updateRunGroup, 'details');
+      const terminals = scripts => scripts?.terminals || (scripts?.files || []).filter(file => file.run);
+      updateList(root.querySelector('.engi-script-runs'), terminals(scripts).map(file => ({...file, _key: file.run.key || file.run.id || file.path})),
+        terminals(oldScripts).map(file => ({...file, _key: file.run.key || file.run.id || file.path})), updateTerminal, 'div');
       const directory = root.querySelector('.engi-scripts-directory');
       directory.textContent = scripts.displayDirectory || scripts.directory || '';
       directory.title = scripts.directory || '';
@@ -144,7 +167,7 @@
         for (const file of files || []) {
           const name = file.group || 'scripts/';
           if (!grouped.has(name)) grouped.set(name, {_key: name, name, make: file.kind === 'make', items: []});
-          grouped.get(name).items.push({...file, _key: file.path});
+          grouped.get(name).items.push({...file, _key: file.path, launchForm: file.launchOrigin === 'recent' ? null : file.launchForm});
         }
         return [...grouped.values()].sort((a, b) => Number(a.make) - Number(b.make));
       };

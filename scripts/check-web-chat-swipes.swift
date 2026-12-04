@@ -32,6 +32,7 @@ final class Check: NSObject, WKNavigationDelegate {
           id:'other-'+index,title:'Other session '+index,status:'idle',activities:[],
         })));
         window.engi.setSnapshot(data);
+        window.engi.restorePresentation({...window.engi.presentation(),expanded:data.sessions.map(session=>session.id)});
         await pause();
         root.querySelector('.engi-list').scrollTop = 140;
         const initialListScroll = root.querySelector('.engi-list').scrollTop;
@@ -71,7 +72,8 @@ final class Check: NSObject, WKNavigationDelegate {
         await open();
         const body = root.querySelector('.engi-session-body');
         const input = root.querySelector('.engi-compose-input');
-        input.value = 'Keep draft'; input.dispatchEvent(new Event('input',{bubbles:true}));
+        const draftText = ['Keep draft','Second line','Third line'].join(String.fromCharCode(10));
+        input.value = draftText; input.dispatchEvent(new Event('input',{bubbles:true}));
         swipe(body,-100,150);
         assert(root.classList.contains('engi-session-mode'), 'Vertical scrolling navigated away');
         swipe(body,-25,0);await finishPaging();
@@ -87,22 +89,30 @@ final class Check: NSObject, WKNavigationDelegate {
         touch(body,'touchstart',180,200);touch(body,'touchmove',280,200);
         const listPreview = root.querySelector('.engi-page-preview').shadowRoot;
         const listBackdrop = backdropGeometry(listPreview.querySelector('.engi-product'));
+        const listCardHeights = [...listPreview.querySelectorAll('.engi-list .engi-session')].map(card => [card.dataset.session, card.getBoundingClientRect().height]);
         assert(listPreview.querySelector('.engi-list').scrollTop > 0, 'Scrolled list fixture was not restored: ' + JSON.stringify({initialListScroll,height:listPreview.querySelector('.engi-list').scrollHeight,viewport:listPreview.querySelector('.engi-list').clientHeight,cards:listPreview.querySelectorAll('.engi-session').length,menuHeight:listPreview.querySelector('.engi-menu').clientHeight,menuDisplay:getComputedStyle(listPreview.querySelector('.engi-menu')).display,menuMax:getComputedStyle(listPreview.querySelector('.engi-menu')).maxHeight,listFlex:getComputedStyle(listPreview.querySelector('.engi-list')).flex,listMin:getComputedStyle(listPreview.querySelector('.engi-list')).minHeight}));
         touch(body,'touchend',280,200);await finishPaging();
         sameBackdrop(listBackdrop, 'Sessions');
+        for (const [id, height] of listCardHeights) {
+          const liveHeight=root.querySelector('.engi-list .engi-session[data-session="'+id+'"]').getBoundingClientRect().height;
+          assert(Math.abs(liveHeight-height)<1, 'Session spacing changes at swipe completion: '+JSON.stringify({id,preview:height,live:liveHeight}));
+        }
         assert(!root.classList.contains('engi-session-mode'), 'Right swipe did not return to sessions');
         const card = root.querySelector('.engi-session[data-session="chat"]');
         touch(card,'touchstart',180,200);touch(card,'touchmove',80,200);
         const chatPreview = root.querySelector('.engi-page-preview')?.shadowRoot;
         assert(chatPreview?.querySelector('.engi-session-body')?.textContent.includes('Message'), 'Neighboring chat content is missing during drag');
-        assert(chatPreview.querySelector('.engi-compose-input').value === 'Keep draft', 'Neighboring chat has the wrong draft');
+        assert(chatPreview.querySelector('.engi-compose-input').value === draftText, 'Neighboring chat has the wrong draft');
         const chatBackdrop = backdropGeometry(chatPreview.querySelector('.engi-product'));
+        const previewComposerHeight=chatPreview.querySelector('.engi-composer').getBoundingClientRect().height;
+        assert(chatPreview.querySelector('.engi-session-body').style.clipPath, 'Chat preview lacks composer clipping');
         assert(!root.classList.contains('engi-session-mode'), 'Preview selected the chat before release');
         touch(card,'touchend',80,200);await finishPaging();
         assert(!root.querySelector('.engi-page-preview'), 'Preview survived the page turn');
         sameBackdrop(chatBackdrop, 'Chat');
+        assert(Math.abs(root.querySelector('.engi-list .engi-composer').getBoundingClientRect().height-previewComposerHeight)<1, 'Composer height jumps when the chat preview becomes live');
         assert(root.classList.contains('engi-session-mode'), 'Left swipe on session card did not open its chat');
-        assert(root.querySelector('.engi-compose-input') === input && input.value === 'Keep draft', 'Swipe lost draft');
+        assert(root.querySelector('.engi-compose-input') === input && input.value === draftText, 'Swipe lost draft');
         const commandsBeforePreview = commands.length;
         touch(body,'touchstart',180,200);touch(body,'touchmove',80,200);
         assert(commands.length === commandsBeforePreview, 'Preview issued backend commands');
@@ -131,7 +141,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(root.classList.contains('engi-pr-mode') && root.querySelector('.engi-run-view').getClientRects().length,
           'Left swipe did not open Run for a session without PR');
         swipe(root.querySelector('.engi-right-panel-view:not([hidden])'),100,0);await finishPaging();
-        assert(!root.classList.contains('engi-pr-mode') && input.value === 'Keep draft', 'Panel Back lost chat');
+        assert(!root.classList.contains('engi-pr-mode') && input.value === draftText, 'Panel Back lost chat');
         const startViewTransition = document.startViewTransition;
         document.startViewTransition = undefined;
         swipe(body,100,0);await finishPaging();

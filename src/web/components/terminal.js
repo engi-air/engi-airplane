@@ -18,7 +18,7 @@
         if (record.disposed || !host.isConnected || host.clientWidth < 20 || host.clientHeight < 20) return;
         fit.fit();
         if (record.model.run?.phase === 'running') {
-          environment.resize(record.model.session, record.model.path, terminal.cols, terminal.rows);
+          environment.resize(record.model.session, (record.model.run.id || record.model.run.key), terminal.cols, terminal.rows);
         }
       };
       const observer = new ResizeObserver(() => {
@@ -39,10 +39,10 @@
       record.observer = observer;
       record.fitVisible = fitVisible;
       record.data = terminal.onData(data => {
-        if (record.model.run?.phase === 'running') environment.input(record.model.session, record.model.path, data, false);
+        if (record.model.run?.phase === 'running') environment.input(record.model.session, (record.model.run.id || record.model.run.key), data, false);
       });
       record.binary = terminal.onBinary(data => {
-        if (record.model.run?.phase === 'running') environment.input(record.model.session, record.model.path,
+        if (record.model.run?.phase === 'running') environment.input(record.model.session, (record.model.run.id || record.model.run.key),
           Array.from(data, character => character.charCodeAt(0)), true);
       });
       host.addEventListener('keydown', event => event.stopPropagation());

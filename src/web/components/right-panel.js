@@ -54,7 +54,8 @@
   };
 
   window.EngiViews.createRightPanel = function createRightPanel(environment) {
-    const {equal, updateList} = window.EngiViews.core;
+    const {equal, updateList, updatePart} = window.EngiViews.core;
+    const updateRunCounts = window.EngiViews.createRunCounts(environment.icon);
     const panelId = `engi-right-panel-${++panelSerial}`;
     const updatePullRequest = window.EngiViews.createPullRequestView(environment);
     const updateRun = window.EngiViews.createRunPanel(environment);
@@ -64,7 +65,7 @@
         root.className = 'engi-panel-tab';
         root.setAttribute('role', 'tab');
         root.addEventListener('click', () => environment.selectTab?.(root.dataset.panelTab));
-        root.innerHTML = '<span data-tab-icon></span><span data-tab-label></span>';
+        root.innerHTML = '<span data-tab-icon></span><span data-tab-label></span><template data-slot="runs"></template>';
       }
       root.id = `${panelId}-${model._key}`;
       root.dataset.panelTab = model._key;
@@ -72,6 +73,7 @@
       root.setAttribute('aria-selected', String(model.selected));
       root.tabIndex = model.selected ? 0 : -1;
       root.title = model.title;
+      updatePart(root, 'runs', model.runCounts || null, previous?.runCounts || null, updateRunCounts, 'span');
       if (!previous || model.icon !== previous.icon) root.querySelector('[data-tab-icon]').innerHTML = environment.icon(model.icon);
       if (!previous || model.label !== previous.label) root.querySelector('[data-tab-label]').textContent = model.label;
     }
