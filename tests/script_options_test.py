@@ -64,6 +64,39 @@ esac
         commands = parser['shell_options']('case "$1" in\n start|stop) echo ok ;;\nesac')
         self.assertEqual([command['path'] for command in commands['commands']], [['start'], ['stop']])
 
+    def test_shared_shell_case_arms_keep_independent_long_options(self):
+        schema = parser['shell_options']('''case "$1" in
+  --upload) upload=true; shift ;;
+  --build-number|--build-name)
+    build_args+=("$1" "$2")
+    shift 2
+    ;;
+  --apple-id|--password-keychain)
+    if [[ "$1" == --apple-id ]]; then
+      apple_id=$2
+    else
+      password_keychain=$2
+    fi
+    shift 2
+    ;;
+  -h|--help) usage; exit 0 ;;
+esac
+''')
+        self.assertEqual([option['flags'] for option in schema['options']], [
+            ['--upload'], ['--build-number'], ['--build-name'],
+            ['--apple-id'], ['--password-keychain'], ['-h', '--help'],
+        ])
+        self.assertEqual([option['takesValue'] for option in schema['options']],
+                         [False, True, True, True, True, False])
+        self.assertEqual(len({option['id'] for option in schema['options']}), 6)
+
+    def test_shell_option_ids_survive_unrelated_option_insertions(self):
+        body = 'case "$1" in\n --name) value="$2"; shift 2 ;;\nesac'
+        original = parser['shell_options'](body)['options'][0]
+        updated = parser['shell_options'](body.replace(' --name)', ' --flag) enabled=true ;;\n --name)'))['options'][1]
+        self.assertEqual(original['id'], updated['id'])
+        self.assertEqual(original['id'], 'flag:--name')
+
     def test_examples_are_not_python_declarations_and_dynamic_argv_has_manual_input(self):
         schema = parser['python_options']('''"""p.add_argument('--example')"""\nimport sys\nraise RuntimeError('must never execute')\nprint(sys.argv)''')
         self.assertEqual(schema['options'], [])

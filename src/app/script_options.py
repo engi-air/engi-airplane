@@ -132,6 +132,14 @@ def python_options(source):
     return finish(options, leaves, required, required_groups, has_arguments)
 
 
+def shell_option_ids(schema):
+    # Form state must follow the flag, not its position in a changing source file.
+    for value in schema["options"]:
+        canonical = next((flag for flag in value["flags"] if flag.startswith("--")), value["flags"][0])
+        value["id"] = "flag:" + canonical
+    return schema
+
+
 def shell_options(source):
     options, commands = [], []
     def add(flags, takes_value=False, description=None, **extra):
@@ -170,13 +178,22 @@ def shell_options(source):
         if cases and cases[-1] and ")" in line and not line.startswith("#"):
             pattern, body = line.split(")", 1)
             arms = [part.strip().strip("\"'") for part in pattern.lstrip("(").split("|")]
-            for following in lines[index + 1:index + 12]:
-                if ";;" in body or ")" in following and not following.lstrip().startswith("#"):
+            for following in lines[index + 1:index + 257]:
+                # Parentheses in assignments/calls are part of the arm body,
+                # not the start of the next case pattern.
+                next_arm = re.match(r"^\s*\(?\s*[-a-zA-Z0-9_*?=|'\" ]+\)" , following)
+                if ";;" in body or following.strip().startswith("esac") or next_arm:
                     break
                 body += "\n" + following
             flags = [part.removesuffix("=*") for part in arms if re.fullmatch(r'--?[a-zA-Z0-9][a-zA-Z0-9_-]*(?:=\*)?', part)]
             if flags:
-                add(flags, bool(re.search(r'\$(?:2\b|\{2\b)|\$\{1#', body)) or any(part.endswith("=*") for part in arms))
+                takes_value = bool(re.search(r'\$(?:2\b|\{2\b)|\$\{1#', body)) or any(part.endswith("=*") for part in arms)
+                # Shared handling does not make different long flags aliases:
+                # wrappers often forward the original $1 or branch on its name.
+                # A short/long pair remains a conventional alias declaration.
+                groups = [[flag] for flag in flags] if sum(flag.startswith("--") for flag in flags) > 1 else [flags]
+                for group in groups:
+                    add(group, takes_value)
             elif not getopts:
                 for name in arms:
                     if len(name) > 1 and re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*', name):
@@ -184,7 +201,7 @@ def shell_options(source):
         if re.search(r'\$(?:1\b|\{1\b)', line) and not line.startswith("#"):
             for flag in re.findall(r'[\'"](--?[a-zA-Z][a-zA-Z0-9_-]*)[\'"]', line):
                 add([flag])
-    return finish(options, commands, has_arguments=bool(re.search(r'\$(?:[1-9@*]|\{[1-9@*])', code)))
+    return shell_option_ids(finish(options, commands, has_arguments=bool(re.search(r'\$(?:[1-9@*]|\{[1-9@*])', code))))
 
 
 def read_usage_documents(root):
@@ -263,6 +280,8 @@ def analyze_directory(root):
                 continue
             relative = os.path.relpath(path, root)
             schema = add_documented_options(schema, relative, documents)
+            if name.endswith(".sh"):
+                shell_option_ids(schema)
             size = len(json.dumps(schema))
             if total + size > 2 * 1024 * 1024 or len(result) >= 2000:
                 return result

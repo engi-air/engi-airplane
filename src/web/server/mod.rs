@@ -474,14 +474,9 @@ fn start_server(
     let app = router(context.clone());
     let state = context.clone();
     let task = tokio::spawn(async move {
-        tokio::select! {
-            result = async { axum::serve(listener, app).await } => {
-                if let Err(error) = result {
-                    state.auth.lock().unwrap().active = false;
-                    eprintln!("Web listener stopped: {error}");
-                }
-            },
-            _ = state.assets.watch() => {},
+        if let Err(error) = axum::serve(listener, app).await {
+            state.auth.lock().unwrap().active = false;
+            eprintln!("Web listener stopped: {error}");
         }
     });
     (context, task)
@@ -827,6 +822,7 @@ async fn component_js(
         | "pull-request-view.js"
         | "run.js"
         | "right-panel.js"
+        | "agent.js"
         | "diff-dialog.js"
         | "approval.js"
         | "pull-request.js"
@@ -1134,6 +1130,7 @@ fn valid_operation_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
+fn tool_output_section() -> String {"output".into()}
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
@@ -1148,6 +1145,8 @@ enum Input {
     UsageResets,
     LocalDiffContents { session: String, file: String, revision: String, #[serde(default)] base: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
     LocalDiff { session: String, #[serde(default)] base: Option<String>, #[serde(default)] file: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
+    AgentActivity {session:String, #[serde(default)] cursor:Option<String>, #[serde(default)] older:bool},
+    AgentActivityDetail {session:String,item:String, #[serde(default="tool_output_section")] section:String, #[serde(default)] offset:usize},
     Scripts { session: String },
     Script { request: crate::app::script_runner::Request },
     PullRequestDetails { session: String, #[serde(default)] force: bool },
@@ -1242,6 +1241,18 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                     && current.ingress == device.ingress && current.expires > std::time::Instant::now())
             };
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(serde_json::to_value(reply)?);
+        }
+        Input::AgentActivity {session,cursor,older} => {
+            let reply=context.monitor.agent_activity(&session,cursor,older).await.map_err(anyhow::Error::msg)?;
+            let authorized={let auth=context.auth.lock().unwrap();auth.active && auth.devices.values().any(|current|current.id==device.id && current.ingress==device.ingress && current.expires>std::time::Instant::now())};
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress),"Session expired");
+            return Ok(serde_json::to_value(reply)?);
+        }
+        Input::AgentActivityDetail {session,item,section,offset} => {
+            let reply=context.monitor.agent_activity_detail(&session,item,section,offset).await.map_err(anyhow::Error::msg)?;
+            let authorized={let auth=context.auth.lock().unwrap();auth.active && auth.devices.values().any(|current|current.id==device.id && current.ingress==device.ingress && current.expires>std::time::Instant::now())};
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress),"Session expired");
             return Ok(serde_json::to_value(reply)?);
         }
         Input::LocalDiffContents { session, file, source, base, revision } => {

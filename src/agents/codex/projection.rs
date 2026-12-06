@@ -54,6 +54,9 @@ impl Spool {
 struct Recorder {
     active: Cell<bool>,
     spool: RefCell<Option<Spool>>,
+    limit: Cell<Option<usize>>,
+    overflow: Cell<bool>,
+    details: Cell<usize>,
 }
 struct RecordingRead<'a, R> {
     inner: R,
@@ -63,12 +66,21 @@ impl<R: Read> Read for RecordingRead<'_, R> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         let size = self.inner.read(bytes)?;
         if self.recorder.active.get() {
-            self.recorder
-                .spool
-                .borrow_mut()
-                .as_mut()
-                .expect("active capture")
-                .append(&bytes[..size])?;
+            let mut spool = self.recorder.spool.borrow_mut();
+            let spool = spool.as_mut().expect("active capture");
+            if let Some(limit) = self.recorder.limit.get() {
+                // Tool details are optional and bounded. Unlike deferred owner
+                // fields, they must never spill a giant output to disk.
+                if let Spool::Memory(buffer) = spool {
+                    let keep = size.min(limit.saturating_sub(buffer.len()));
+                    buffer.extend_from_slice(&bytes[..keep]);
+                    if keep < size {
+                        self.recorder.overflow.set(true);
+                    }
+                }
+            } else {
+                spool.append(&bytes[..size])?;
+            }
         }
         Ok(size)
     }
@@ -82,6 +94,7 @@ impl<'de> DeserializeSeed<'de> for Capture<'_> {
     ) -> std::result::Result<Spool, D::Error> {
         assert!(!self.0.active.replace(true), "nested raw capture");
         *self.0.spool.borrow_mut() = Some(Spool::Memory(Vec::new()));
+        self.0.overflow.set(false);
         // MapAccess calls this seed immediately after consuming the colon. The
         // recording starts before the first byte of the JSON value is peeked.
         let result = IgnoredAny::deserialize(decoder);
@@ -96,6 +109,7 @@ impl<'de> DeserializeSeed<'de> for Capture<'_> {
 enum Shape {
     All,
     Brief,
+    ToolDetail,
     Envelope,
     Params,
     Change,
@@ -124,8 +138,22 @@ pub(super) fn decode_reader(reader: impl Read) -> Result<Value> {
 
 // The decoder and seed share recording state only during one parse, so keep
 // their construction in one scope rather than storing any parser across frames.
+pub(super) fn decode_reader_with_details(reader: impl Read, details: bool) -> Result<Value> {
+    decode_shape_details(reader, Shape::Envelope, true, details)
+}
 fn decode_shape(reader: impl Read, shape: Shape, require_end: bool) -> Result<Value> {
+    decode_shape_details(reader, shape, require_end, false)
+}
+fn decode_shape_details(
+    reader: impl Read,
+    shape: Shape,
+    require_end: bool,
+    details: bool,
+) -> Result<Value> {
     let recorder = Recorder::default();
+    recorder
+        .details
+        .set(if details { 2 * 1024 * 1024 } else { 0 });
     let reader = RecordingRead {
         inner: BufReader::with_capacity(BUFFER, reader),
         recorder: &recorder,
@@ -161,6 +189,11 @@ fn child(shape: Shape, key: &str) -> Option<Shape> {
         (Turn, "items") => Some(Items),
         (Item, "id" | "type" | "questions" | "status") => Some(All),
         (Item, "command" | "tool" | "summary") => Some(Brief),
+        (
+            Item,
+            "cwd" | "arguments" | "aggregatedOutput" | "result" | "error" | "changes" | "server"
+            | "exitCode" | "durationMs" | "action" | "contentItems" | "output",
+        ) => Some(ToolDetail),
         (Item, "content" | "input") => Some(Input),
         (Part, "type" | "text") => Some(All),
         (All, _) => Some(All),
@@ -168,7 +201,7 @@ fn child(shape: Shape, key: &str) -> Option<Shape> {
     }
 }
 
-fn patch_shape(path: &[Value]) -> Option<Shape> {
+fn patch_shape(path: &[Value], details: bool) -> Option<Shape> {
     let mut shape = Shape::State;
     for key in path {
         shape = match shape {
@@ -177,10 +210,14 @@ fn patch_shape(path: &[Value]) -> Option<Shape> {
             Shape::Input if key.is_u64() => Shape::Part,
             Shape::All => Shape::All,
             Shape::Brief => Shape::Brief,
+            Shape::ToolDetail => Shape::ToolDetail,
             _ => child(shape, key.as_str()?)?,
         };
     }
-    (!path.is_empty()).then_some(shape)
+    if details && path.last().and_then(Value::as_str) == Some("command") {
+        shape = Shape::ToolDetail;
+    }
+    (!path.is_empty() && (!matches!(shape, Shape::ToolDetail) || details)).then_some(shape)
 }
 
 #[derive(Clone, Copy)]
@@ -201,7 +238,27 @@ impl<'de> DeserializeSeed<'de> for Seed<'_> {
         self,
         decoder: D,
     ) -> std::result::Result<Value, D::Error> {
-        if matches!(self.shape, Shape::Brief) {
+        if matches!(self.shape, Shape::ToolDetail) {
+            let limit = self.recorder.details.get();
+            if limit == 0 {
+                IgnoredAny::deserialize(decoder)?;
+                return Ok(Value::Null);
+            }
+            self.recorder.limit.set(Some(limit));
+            let captured = Capture(self.recorder).deserialize(decoder);
+            self.recorder.limit.set(None);
+            let captured = captured?;
+            if self.recorder.overflow.get() {
+                self.recorder.details.set(0);
+                return Ok(Value::Null);
+            }
+            if let Spool::Memory(bytes) = captured {
+                self.recorder.details.set(limit.saturating_sub(bytes.len()));
+                return Value::deserialize(&mut serde_json::Deserializer::from_slice(&bytes))
+                    .map_err(de::Error::custom);
+            }
+            Ok(Value::Null)
+        } else if matches!(self.shape, Shape::Brief) {
             // Validate/skip arbitrarily large metadata without allocating its
             // JSON string. Retain only small public progress descriptions.
             match Capture(self.recorder).deserialize(decoder)? {
@@ -278,7 +335,8 @@ impl<'de> Visitor<'de> for Seed<'_> {
                 match key.as_str() {
                     "value" => {
                         if let Some(path) = result.get("path").and_then(Value::as_array) {
-                            if let Some(shape) = patch_shape(path) {
+                            if let Some(shape) = patch_shape(path, self.recorder.details.get() > 0)
+                            {
                                 result.insert(key, map.next_value_seed(self.child(shape))?);
                             } else {
                                 map.next_value::<IgnoredAny>()?;
@@ -294,8 +352,18 @@ impl<'de> Visitor<'de> for Seed<'_> {
                         map.next_value::<IgnoredAny>()?;
                     }
                 }
-            } else if let Some(shape) = child(self.shape, &key) {
-                result.insert(key, map.next_value_seed(self.child(shape))?);
+            } else if let Some(mut shape) = child(self.shape, &key) {
+                if matches!(self.shape, Shape::Item)
+                    && key == "command"
+                    && self.recorder.details.get() > 0
+                {
+                    shape = Shape::ToolDetail;
+                }
+                if matches!(shape, Shape::ToolDetail) && self.recorder.details.get() == 0 {
+                    map.next_value::<IgnoredAny>()?;
+                } else {
+                    result.insert(key, map.next_value_seed(self.child(shape))?);
+                }
             } else {
                 map.next_value::<IgnoredAny>()?;
             }
@@ -318,12 +386,17 @@ impl<'de> Visitor<'de> for Seed<'_> {
                 .get("path")
                 .and_then(Value::as_array)
                 .ok_or_else(|| de::Error::custom("invalid patch path"))?;
-            let Some(shape) = patch_shape(path) else {
+            let Some(shape) = patch_shape(path, self.recorder.details.get() > 0) else {
                 return Ok(Value::Null);
             };
             if let Some(spool) = patch_value {
-                let value = decode_shape(spool.reader().map_err(de::Error::custom)?, shape, false)
-                    .map_err(de::Error::custom)?;
+                let value = decode_shape_details(
+                    spool.reader().map_err(de::Error::custom)?,
+                    shape,
+                    false,
+                    self.recorder.details.get() > 0,
+                )
+                .map_err(de::Error::custom)?;
                 result.insert("value".into(), value);
             }
         }
@@ -335,6 +408,26 @@ impl<'de> Visitor<'de> for Seed<'_> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn detailed_tools_are_opt_in_bounded_and_do_not_reveal_reasoning() {
+        let frame = json!({"params":{"change":{"type":"snapshot","conversationState":{"turns":[{"items":[
+            {"type":"commandExecution","id":"cmd","command":"cargo test", "aggregatedOutput":"full output", "exitCode":0},
+            {"type":"reasoning","content":"private reasoning"}
+        ]}]}}}});
+        let bytes = serde_json::to_vec(&frame).unwrap();
+        let detailed = decode_reader_with_details(bytes.as_slice(), true).unwrap();
+        let items = &detailed["params"]["change"]["conversationState"]["turns"][0]["items"];
+        assert_eq!(items[0]["aggregatedOutput"], "full output");
+        assert!(!detailed.to_string().contains("private reasoning"));
+        assert!(!decode(&bytes).unwrap().to_string().contains("full output"));
+        let oversized = json!({"params":{"change":{"type":"patches","patches":[{"path":["turns",0,"items",0,"aggregatedOutput"],"op":"replace","value":"x".repeat(3*1024*1024)}]}}});
+        let decoded =
+            decode_reader_with_details(serde_json::to_vec(&oversized).unwrap().as_slice(), true)
+                .unwrap();
+        assert!(decoded.to_string().len() < 1024);
+        assert!(decoded["params"]["change"]["patches"][0]["value"].is_null());
+    }
+
     #[test]
     fn progress_metadata_is_bounded_and_never_retains_reasoning_content_or_tool_output() {
         let change = json!({"type":"snapshot","revision":1,"conversationState":{"id":"chat","requests":[],"threadRuntimeStatus":{"type":"active","activeFlags":[]},"turns":[{"turnId":"turn","items":[

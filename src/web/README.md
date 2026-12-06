@@ -19,6 +19,7 @@ updaters in `components/`:
   preserves the same DOM nodes, drafts and browser selection.
 - `session-summary.js` renders the split session index, with metadata, unread
   indicators and inline requests, without constructing conversation content.
+- `agent.js` owns the on-demand Codex tool journal, streamed output, and per-session viewing state. Its detailed payloads are separate from regular session snapshots.
 - `right-panel.js` owns tab selection and persistent view containers.
   `pull-request-view.js` owns PR details, reviews and comment navigation;
   `run.js` owns launcher groups, parameters and embedded terminals. Each view
@@ -166,9 +167,10 @@ grow naturally to fit their text.
 
 
 For live editing against real monitor data, use `web dev --directory /path/to/repo`
-on the running application's CLI, then edit this directory. The authenticated
-WebSocket publishes asset revisions and clients reload automatically. `web dev
---off` restores embedded files. This setting lasts only for the current web-server
+on the running application's CLI, then edit this directory and run `web reload`.
+Files are read only when enabling development mode or explicitly reloading;
+there is no background polling. The authenticated WebSocket publishes the reload
+so connected clients refresh. `web dev --off` restores embedded files. This setting lasts only for the current web-server
 lifetime. See [Live frontend development](../../docs/web-access.md#live-frontend-development)
 for the file allowlist, reload protocol and error behavior.
 

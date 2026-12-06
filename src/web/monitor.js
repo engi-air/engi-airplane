@@ -53,6 +53,7 @@
     branch:'<path d="M6 3v12m12-6a9 9 0 0 1-9 9"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/>',
     cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m16-6h3m-3 6h3"/>',
     python:'<path fill="#3776ab" stroke="none" d="M12 2H8a3 3 0 0 0-3 3v3h7v1H4a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h2v-4a3 3 0 0 1 3-3h6a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3Z"/><path fill="#ffd343" stroke="none" d="M12 22h4a3 3 0 0 0 3-3v-3h-7v-1h8a3 3 0 0 0 3-3V9a3 3 0 0 0-3-3h-1v4a3 3 0 0 1-3 3H9a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3Z"/><circle cx="8.5" cy="5" r="1" fill="white" stroke="none"/><circle cx="15.5" cy="19" r="1" fill="white" stroke="none"/>',
+    search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
     terminal:'<path d="m4 6 4 4-4 4m8 4h8"/>', copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
     person:'<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
     chat:'<path d="M14 14H6l-4 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2Z"/><path d="M8 17v1a2 2 0 0 0 2 2h8l4 3V10a2 2 0 0 0-2-2h-1"/>',
@@ -345,6 +346,8 @@
       root.classList.toggle('engi-split-mode', splitMode);
       updateSplitWidth();
       setSnapshot(snapshot);
+      if (splitMode) updateRightPanel.resume();
+      else updateRightPanel.pause();
     }
     splitViewport.addEventListener('change', updateSplitMode);
     const splitMenu = list.closest('.engi-menu');
@@ -433,9 +436,15 @@
     function applyScriptRuns(id, reply, complete = false, pendingKey = null) {
       if (!reply || !Array.isArray(reply.runs)) throw Error('Could not read the script terminal');
       const runs = runsForSession(id), received = new Set();
+      let changed = false;
       for (const update of reply.runs) {
         received.add(update.id);
         const previous = (pendingKey && runs.get(pendingKey)) || runs.get(update.id);
+        const different = !previous || Boolean(pendingKey) || Boolean(update.output) || update.reset ||
+          Object.entries(update).some(([key, value]) => key !== 'output' && key !== 'reset' &&
+            !window.EngiViews.core.equal(previous[key], value));
+        if (!different) continue;
+        changed = true;
         const raw = ((update.reset || previous?.id !== update.id ? '' : previous.raw || '') + update.output).slice(-131072);
         const outputStart = update.cursor - new TextEncoder().encode(update.output).length;
         if (pendingKey) runs.delete(pendingKey);
@@ -443,9 +452,11 @@
       }
       if (complete) for (const [runId, run] of runs) {
         if (run.phase === 'running' && !received.has(run.id)) {
+          changed = true;
           runs.set(runId, {...run, phase: 'exited', error: 'The script process is no longer available'});
         }
       }
+      return changed;
     }
     function scriptsPanelVisible() {
       return !destroyed && (!document.hidden || options.preview) && (splitMode || compactPullRequest) &&
@@ -464,7 +475,9 @@
       if (!scriptPollSessions().length || scriptPollPending || scriptPollTimer !== null) return;
       scriptPollTimer = setTimeout(pollScriptRuns, delay);
     }
+    let scriptSummarySignature = null;
     function pollScriptRuns() {
+      let changed = false;
       scriptPollTimer = null;
       const ids = scriptPollSessions(), epoch = scriptPollEpoch;
       if (!ids.length) return;
@@ -475,6 +488,11 @@
         try {
           const reply = await emit({type: 'script', request: {action: 'list'}});
           if (destroyed || epoch !== scriptPollEpoch || !Array.isArray(reply?.runs)) return;
+          const signature = JSON.stringify(reply.runs.map(run => [run.id, run.session, run.phase, run.code, run.error])
+            .sort((a, b) => String(a[0]).localeCompare(String(b[0]))));
+          if (signature === scriptSummarySignature) return;
+          scriptSummarySignature = signature;
+          changed = true;
           scriptRunSummaries.clear();
           for (const run of reply.runs) {
             if (!scriptRunSummaries.has(run.session)) scriptRunSummaries.set(run.session, new Map());
@@ -495,15 +513,18 @@
         const cursors = Object.fromEntries([...runsForSession(id).values()].filter(run => run.id).map(run => [run.id, run.cursor]));
         try {
           const reply = await emit({type: 'script', request: {action: 'poll', session: id, cursors}});
-          if (!destroyed && epoch === scriptPollEpoch) applyScriptRuns(id, reply, true);
+          if (!destroyed && epoch === scriptPollEpoch) changed = applyScriptRuns(id, reply, true) || changed;
         } catch (error) {
           if (destroyed || epoch !== scriptPollEpoch) return;
           for (const [runId, run] of runsForSession(id)) {
-            if (run.phase === 'running') runsForSession(id).set(runId, {...run, error: error.message || String(error)});
+            if (run.phase === 'running' && run.error !== (error.message || String(error))) {
+              changed = true;
+              runsForSession(id).set(runId, {...run, error: error.message || String(error)});
+            }
           }
         }
       })]).then(() => {
-        if (!destroyed && epoch === scriptPollEpoch) renderRepositoryEntries();
+        if (changed && !destroyed && epoch === scriptPollEpoch) renderRepositoryEntries();
       }).finally(() => {
         scriptPollPending = false;
         const active = [...scriptRuns.values()].some(runs => [...runs.values()].some(run => run.phase === 'running'));
@@ -595,7 +616,12 @@
       }
       const script = scriptListings.get(selectedSession)?.files.find(script => script.path === path);
       if (!script?.launch?.hasArguments && !script?.launch?.options?.length && !script?.launch?.commands?.length && !recent?.args?.length) return scriptAction('start', path);
-      const restored = recent ? recent.state || {extra: recent.args.map(arg => JSON.stringify(arg)).join(' ')} : scriptLaunchStates.get(launchKey(path));
+      const optionIds = new Set((script?.launch?.options || []).map(option => option.id));
+      const incompatible = recent?.state && Object.keys({...recent.state.enabled, ...recent.state.values})
+        .some(id => !optionIds.has(id));
+      const restored = recent ? !incompatible && recent.state || {
+        extra: (recent.args || []).map(arg => JSON.stringify(arg)).join(' '),
+      } : scriptLaunchStates.get(launchKey(path));
       scriptLaunchStates.set(launchKey(path), {...restored, open: true, origin: recent ? 'recent' : 'list'});
       renderRepositoryEntries();
     }
@@ -647,6 +673,17 @@
     });
     const diffDialog = window.EngiViews.createDiffDialog(product, {icon, emit: message => emit(message)});
     const updateRightPanel = window.EngiViews.createRightPanel({icon, safeHTML, terminals: scriptTerminals,
+      emit: message => emit(message),
+      isAgentVisible: id => !destroyed && (splitMode || compactPullRequest) && rightPanelTab === 'agent' && selectedSession === id,
+      openAgentDiff: file => {
+        const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === selectedSession);
+        const source = snapshot.sessions.find(session => session.id === selectedSession)
+          || (entry ? repositorySession(entry) : null);
+        if (!source) return;
+        const directory = (source.fullDirectory || source.directory || '').replace(/\/$/, '');
+        const relative = file.startsWith(directory + '/') ? file.slice(directory.length + 1) : file;
+        diffDialog.open(source, relative);
+      },
       refreshPullRequest: () => requestPullRequestDetails(true),
       refreshRun: () => requestScripts(true),
       runScript: launchScript,
@@ -672,6 +709,7 @@
         document.activeElement?.blur();
       }
       setSnapshot(snapshot);
+      updateRightPanel.resume();
       rightPanel.querySelector('.engi-right-panel-view:not([hidden]) .engi-pr-back')?.focus({preventScroll: true});
     }
     function openPullRequest() {
@@ -679,6 +717,7 @@
       openRightPanel('pull-request');
     }
     function backToChat() {
+      updateRightPanel.pause();
       compactPullRequest = false;
       root.classList.remove('engi-pr-mode');
       setSnapshot(snapshot);
@@ -3264,6 +3303,7 @@
       chatResize.disconnect();
       toolsResize.disconnect();
       observedToolHeaders.clear();
+      updateRightPanel.dispose();
       diffDialog.destroy();
       settings.destroy();
     }

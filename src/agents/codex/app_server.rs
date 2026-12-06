@@ -758,7 +758,7 @@ impl Connection {
         };
         c.ws.get_mut()
             .set_read_timeout(Some(Duration::from_millis(100)))?;
-        c.rpc("initialize", json!({"clientInfo":{"name":"engi_airplane","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"requestAttestation":false,"requiredHumanApproval":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta","item/commandExecution/outputDelta","item/fileChange/outputDelta"]}}))?;
+        c.rpc("initialize", json!({"clientInfo":{"name":"engi_airplane","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true,"requestAttestation":false,"requiredHumanApproval":true,"optOutNotificationMethods":["item/agentMessage/delta","item/reasoning/textDelta"]}}))?;
         c.send(json!({"method":"initialized","params":{}}))?;
         Ok(c)
     }
@@ -813,6 +813,7 @@ impl Connection {
         anyhow::bail!("App Server {method} timed out")
     }
     fn event(&mut self, message: Value) {
+        super::tooling::observe_event(&message);
         let params = &message["params"];
         let Some(id) = params["threadId"].as_str() else {
             return;

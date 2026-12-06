@@ -52,44 +52,8 @@ pub(crate) struct Snapshot {
     pub binary_files: Vec<String>,
 }
 
-// Shared by the monitor's two background readers; never held while scanning.
-#[derive(Default)]
-pub(crate) struct Cache {
-    entries: std::sync::Mutex<
-        std::collections::BTreeMap<std::path::PathBuf, (Instant, std::sync::Arc<Snapshot>)>,
-    >,
-}
-impl Cache {
-    pub(crate) fn snapshot(&self, path: &Path) -> Result<std::sync::Arc<Snapshot>> {
-        {
-            let cache = self.entries.lock().unwrap();
-            if let Some((at, value)) = cache.get(path) {
-                if at.elapsed() < Duration::from_secs(1) {
-                    return Ok(value.clone());
-                }
-            }
-        }
-        // Never hold the cache lock while scanning: the monitor must be able to
-        // invalidate a result without waiting for filesystem IO. Each scheduler
-        // retains its one in-flight job rather than spawning replacements on timeout.
-        let value = std::sync::Arc::new(snapshot(path)?);
-        let mut cache = self.entries.lock().unwrap();
-        if cache.len() >= 256 {
-            if let Some(oldest) = cache
-                .iter()
-                .min_by_key(|(_, (at, _))| *at)
-                .map(|(key, _)| key.clone())
-            {
-                cache.remove(&oldest);
-            }
-        }
-        cache.insert(path.to_owned(), (Instant::now(), value.clone()));
-        Ok(value)
-    }
-    pub(crate) fn invalidate(&self, path: &Path) {
-        self.entries.lock().unwrap().remove(path);
-    }
-}
+mod cache;
+pub(crate) use cache::Cache;
 
 pub(crate) fn snapshot(path: &Path) -> Result<Snapshot> {
     let deadline = Instant::now() + Duration::from_secs(4);

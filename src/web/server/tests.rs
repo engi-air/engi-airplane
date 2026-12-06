@@ -1627,6 +1627,11 @@ async fn dev_assets_reload_versions_over_the_existing_authenticated_websocket() 
     assert!(page.contains(configured["assets"]["version"].as_str().unwrap()));
     assert!(!page.contains(&root.path().to_string_lossy().to_string()));
     std::fs::write(root.path().join("monitor.css"), "/* hot reload fixture */").unwrap();
+    assert_ne!(
+        http(address, "GET", "/monitor.css", None, None, None, None).await.body,
+        b"/* hot reload fixture */"
+    );
+    controller.control(Control::Reload).await.unwrap();
     let (_, _, frame) = tokio::time::timeout(Duration::from_secs(3), read_raw_frame(&mut socket))
         .await
         .unwrap();
@@ -1725,6 +1730,7 @@ async fn real_browser_dev_assets_refresh_without_losing_pairing() {
     let mut text = std::fs::read_to_string(&path).unwrap();
     text.push_str("\nbody { --engi-dev-reload-test: refreshed; }\n");
     std::fs::write(path, text).unwrap();
+    controller.control(Control::Reload).await.unwrap();
     let output = browser.await.unwrap();
     assert!(
         output.status.success(),

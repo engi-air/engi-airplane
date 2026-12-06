@@ -93,6 +93,7 @@ impl Checker {
         }
     }
     pub fn refresh(&mut self, repository: &str, network: bool) {
+        self.cache.invalidate_repository(Path::new(repository));
         if let Some(entry) = self.entries.get_mut(repository) {
             self.sequence = self.sequence.saturating_add(1);
             entry.generation = self.sequence;

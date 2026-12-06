@@ -6,13 +6,13 @@ create or prune worktrees, start agents, resume threads or modify GitHub PRs.
 
 ## Data and refresh
 
-For each registered local root the worker collects `git worktree list --porcelain
--z` and local branch names. The main checkout is included. Bare records are excluded; missing/prunable records are retained and marked unavailable; detached checkouts retain their HEAD and have no branch.
+For each registered local root the worker reads worktree registrations and local
+branch names through libgit2. The main checkout is included. Bare records are excluded; missing/prunable records are retained and marked unavailable; detached checkouts retain their HEAD and have no branch.
 The reader supports spaces/newlines in paths and `.git` files used by linked
 worktrees. Existing physical paths are canonicalized.
 
 Local inventory refreshes every 30 seconds. GitHub metadata refreshes every
-300 seconds through authenticated, noninteractive `gh api graphql` requests.
+300 seconds through authenticated GitHub GraphQL requests.
 Open PRs and all-state branch lookups are batched in groups of 20 connections;
 metadata includes the current head's aggregate CI status. A PR details snapshot
 fetches reviews, review-request events, issue comments and inline review threads
@@ -58,9 +58,14 @@ and other hosts are not implemented. Closed/merged PRs remain associated with lo
 Background Git reads use `git2`/libgit2, including linked worktrees, HEAD, branches,
 upstream counts, reflog and working-copy diffs. They do not invoke Git, register
 external filters, run hooks, write the index, fetch objects or use credential helpers.
-The two monitor readers share a bounded one-second snapshot cache; explicit
-operation refreshes read fresh state and invalidate the affected cached worktree.
-Status, diff, binary detection and upstream counts come from one local snapshot.
+The two monitor readers share a bounded cache keyed by canonical worktree root.
+Concurrent readers of the same worktree share a single scan. System filesystem
+notifications invalidate the worktree and Git metadata; changes only to ignored,
+untracked build output retain the cached snapshot. A full verification runs when
+the snapshot is read after 60 seconds, or after 15 seconds if system watching is
+unavailable. Explicit operation refreshes invalidate the affected worktree
+immediately. Status, diff, binary detection and upstream counts come from one
+local snapshot, so unchanged worktrees do not repeatedly recalculate line counts.
 
 GitHub requests use one pooled `octocrab` client for REST and GraphQL, preserving
 the existing batched queries, cursor pagination and CI/review interpretation.

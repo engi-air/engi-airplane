@@ -141,7 +141,12 @@
         indicator.setAttribute('aria-label', label);
         indicator.innerHTML = environment.icon(icon);
         line.append(indicator);
-        if (entry.author) line.append(document.createTextNode(`@${entry.author}`));
+        if (entry.author) {
+          const name = document.createElement('span');
+          name.className = 'engi-pr-reviewer-name';
+          name.textContent = `@${entry.author}`;
+          line.append(name);
+        }
         return line;
       }));
     }
@@ -196,9 +201,13 @@
         root.setAttribute('aria-label', 'Session pull request');
         root.innerHTML = `
           <header class="engi-pull-request-panel-heading">
+            <div class="engi-pr-panel-details">
+              <a class="engi-icon-button engi-pr-panel-github" aria-label="Open pull request on GitHub" title="Open pull request on GitHub">${environment.icon('github')}</a>
+              <template data-slot="indicators"></template>
+              <template data-slot="reviews"></template>
+            </div>
             <div class="engi-pull-request-panel-toolbar">
               <button type="button" class="engi-icon-button engi-pr-back" data-command="pr-back" aria-label="Back to chat" title="Back to chat">${environment.icon('arrow-left')}</button>
-              <a class="engi-icon-button engi-pr-panel-github" aria-label="Open pull request on GitHub" title="Open pull request on GitHub">${environment.icon('github')}</a>
               <div class="engi-pr-panel-navigation">
                 <div class="engi-pr-comment-navigation" data-pr-comment-navigation hidden>
                   <button type="button" class="engi-icon-button" data-pr-comments aria-label="Jump to comments" title="Jump to comments">${environment.icon('comments')}</button>
@@ -208,10 +217,6 @@
                 </div>
                 <button type="button" class="engi-icon-button engi-pr-panel-refresh" aria-label="Refresh pull request" title="Refresh pull request">${environment.icon('refresh')}</button>
               </div>
-            </div>
-            <div class="engi-pr-panel-details">
-              <template data-slot="indicators"></template>
-              <template data-slot="reviews"></template>
             </div>
           </header>
           <div class="engi-pr-panel-content">

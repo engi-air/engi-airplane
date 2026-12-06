@@ -255,9 +255,83 @@ fn code_without_strings(source: &str) -> String {
     code
 }
 
+/// Heredoc text is data, including apostrophes and braces that are not shell syntax.
+/// Keep line boundaries so function nesting is still analyzed correctly.
+fn without_shell_heredocs(source: &str) -> String {
+    use std::collections::VecDeque;
+    let mut pending = VecDeque::<(String, bool)>::new();
+    let mut output = String::new();
+    let mut quote = None;
+    for line in source.split_inclusive('\n') {
+        let text = line.trim_end_matches('\n');
+        if let Some((delimiter, tabs)) = pending.front() {
+            let candidate = if *tabs { text.trim_start_matches('\t') } else { text };
+            if candidate == delimiter { pending.pop_front(); }
+            if line.ends_with('\n') { output.push('\n'); }
+            continue;
+        }
+        output.push_str(line);
+        let chars = text.chars().collect::<Vec<_>>();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if c == '\\' && quote != Some('\'') { i += 2; continue; }
+            if let Some(active) = quote {
+                if c == active { quote = None; }
+                i += 1; continue;
+            }
+            if matches!(c, '\'' | '"') { quote = Some(c); i += 1; continue; }
+            if c == '#' && (i == 0 || chars[i - 1].is_whitespace() || ";|&()".contains(chars[i - 1])) { break; }
+            if c != '<' || chars.get(i + 1) != Some(&'<') { i += 1; continue; }
+            // A here-string is an ordinary expression, not a document body.
+            if chars.get(i + 2) == Some(&'<') { i += 3; continue; }
+            i += 2;
+            let tabs = chars.get(i) == Some(&'-');
+            if tabs { i += 1; }
+            while chars.get(i).is_some_and(|c| c.is_whitespace()) { i += 1; }
+            let mut delimiter = String::new();
+            let mut delimiter_quote = None;
+            let mut started = false;
+            while let Some(&c) = chars.get(i) {
+                if let Some(active) = delimiter_quote {
+                    if c == active { delimiter_quote = None; }
+                    else if c == '\\' && active == '"' && chars.get(i + 1).is_some() {
+                        i += 1; delimiter.push(chars[i]);
+                    } else { delimiter.push(c); }
+                } else if c.is_whitespace() || ";|&()< >".contains(c) { break; }
+                else if matches!(c, '\'' | '"') { delimiter_quote = Some(c); }
+                else if c == '\\' && chars.get(i + 1).is_some() { i += 1; delimiter.push(chars[i]); }
+                else { delimiter.push(c); }
+                started = true;
+                i += 1;
+            }
+            if started && delimiter_quote.is_none() { pending.push_back((delimiter, tabs)); }
+        }
+    }
+    output
+}
+
+fn shell_function_definition(line: &str) -> bool {
+    let (line, keyword) = match line.strip_prefix("function ") {
+        Some(rest) => (rest.trim_start(), true),
+        None => (line, false),
+    };
+    let name = line.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
+    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) { return false; }
+    let rest = line[name.len()..].trim_start();
+    let rest = if let Some(rest) = rest.strip_prefix("()") { rest.trim_start() }
+        else if keyword { rest } else { return false; };
+    rest.is_empty() || rest.starts_with('{')
+}
+
 fn analyze(source: &str, path: &Path, kind: &str, complete: bool) -> Analysis {
     let description = description(source, kind);
-    let code = code_without_strings(source.trim_start_matches('\u{feff}'));
+    let source = source.trim_start_matches('\u{feff}');
+    let shell_source;
+    let code = code_without_strings(if kind == "shell" {
+        shell_source = without_shell_heredocs(source);
+        &shell_source
+    } else { source });
     let mut definitions = false;
     let mut executable = false;
     if kind == "python" {
@@ -319,7 +393,7 @@ fn analyze(source: &str, path: &Path, kind: &str, complete: bool) -> Analysis {
             if line.is_empty() {
                 continue;
             }
-            let function = line.contains("()") || line.starts_with("function ");
+            let function = shell_function_definition(line);
             if depth == 0 {
                 if function && (line.contains('{') || line.ends_with("()")) {
                     definitions = true;
@@ -466,6 +540,28 @@ mod tests {
             "script"
         );
     }
+    #[test]
+    fn shell_usage_heredocs_do_not_hide_the_entry_point() {
+        let helper = "#!/bin/bash\nset -euo pipefail\nusage() {\n  cat <<'HELP'\nBuild with Xcode's tools.\nThese { braces and quotes \" aren't shell code.\nHELP\n}\n";
+        assert_eq!(analyze(helper, Path::new("helpers.sh"), "shell", true).role, "library");
+        let executable = format!("{helper}\nbuild_args=()\nwhile [[ $# -gt 0 ]]; do\n  shift\ndone\nflutter build ipa --release\n");
+        assert_eq!(analyze(&executable, Path::new("build-ipa.sh"), "shell", true).role, "script");
+        assert!(!shell_function_definition("build_args=()"));
+        assert!(shell_function_definition("usage() {"));
+        assert!(shell_function_definition("function usage {"));
+    }
+    #[test]
+    fn shell_heredocs_support_tabs_multiple_documents_and_here_strings() {
+        let source = "help() {\ncat <<-ONE <<\\TWO\n\tXcode's { tools\n\tONE\nmore ' text }\nTWO\n}\necho done\n";
+        let code = without_shell_heredocs(source);
+        assert!(!code.contains("Xcode") && !code.contains("more '"));
+        assert!(code.contains("echo done"));
+        assert_eq!(source.lines().count(), code.lines().count());
+        assert_eq!(analyze(source, Path::new("run.sh"), "shell", true).role, "script");
+        let inline = "cat <<< 'hello'\necho done\n";
+        assert_eq!(without_shell_heredocs(inline), inline);
+    }
+
     #[test]
     fn empty_or_truncated_source_is_not_assumed_to_be_a_library() {
         assert_eq!(

@@ -81,6 +81,7 @@ impl Checker {
         }
     }
     pub fn refresh_all(&mut self) {
+        for key in self.wanted.values() { self.cache.invalidate(&key.directory); }
         for entry in self.entries.values_mut() {
             entry.generation = entry.generation.saturating_add(1);
             entry.next = 0;

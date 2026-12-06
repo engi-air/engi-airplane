@@ -7,12 +7,11 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, RwLock},
-    time::Duration,
 };
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 pub(super) const BOOTSTRAP: &str = "<script>\n(() =>";
-const FILES: [(&str, &str); 36] = [
+const FILES: [(&str, &str); 37] = [
     ("index.html", include_str!("../index.html")),
     ("monitor.css", include_str!("../monitor.css")),
     ("monitor.js", include_str!("../monitor.js")),
@@ -32,6 +31,7 @@ const FILES: [(&str, &str); 36] = [
     ("components/diff-dialog.js", include_str!("../components/diff-dialog.js")),
     ("vendor/pierre-diffs.LICENSE", include_str!("../vendor/pierre-diffs.LICENSE")),
     ("vendor/pierre-diffs.js", include_str!("../vendor/pierre-diffs.js")),
+    ("components/agent.js", include_str!("../components/agent.js")),
     ("components/right-panel.js", include_str!("../components/right-panel.js")),
     ("components/core.js", include_str!("../components/core.js")),
     (
@@ -178,7 +178,6 @@ pub(super) struct Assets {
     current: RwLock<Arc<Snapshot>>,
     error: Mutex<Option<String>>,
     changed: watch::Sender<String>,
-    wake: Notify,
 }
 impl Default for Assets {
     fn default() -> Self {
@@ -188,7 +187,6 @@ impl Default for Assets {
             changed: watch::channel(snapshot.version.clone()).0,
             current: RwLock::new(Arc::new(snapshot)),
             error: Mutex::new(None),
-            wake: Notify::new(),
         }
     }
 }
@@ -239,57 +237,10 @@ impl Assets {
         *self.current.write().unwrap() = Arc::new(source);
         *self.error.lock().unwrap() = None;
         self.changed.send_replace(version);
-        self.wake.notify_one();
         if changed || force {
             self.announce(force).await?;
         }
         Ok(())
-    }
-    /// A partial editor save retains the last complete asset set and is retried.
-    pub async fn watch(&self) {
-        loop {
-            let original = self.snapshot();
-            let Some(directory) = original.directory.clone() else {
-                self.wake.notified().await;
-                continue;
-            };
-            tokio::select! {
-                _ = self.wake.notified() => continue,
-                _ = tokio::time::sleep(Duration::from_millis(500)) => {},
-            }
-            let loaded = tokio::task::spawn_blocking(move || Snapshot::load(&directory)).await;
-            let loaded = match loaded {
-                Ok(Ok(source)) => source,
-                error => {
-                    if Arc::ptr_eq(&original, &self.snapshot()) {
-                        *self.error.lock().unwrap() = Some(match error {
-                            Ok(Err(error)) => format!("{error:#}"),
-                            Err(error) => error.to_string(),
-                            _ => unreachable!(),
-                        });
-                    }
-                    continue;
-                }
-            };
-            let changed = {
-                let mut current = self.current.write().unwrap();
-                if !Arc::ptr_eq(&original, &current) {
-                    continue;
-                }
-                *self.error.lock().unwrap() = None;
-                if loaded.version != current.version {
-                    let version = loaded.version.clone();
-                    *current = Arc::new(loaded);
-                    self.changed.send_replace(version);
-                    true
-                } else {
-                    false
-                }
-            };
-            if changed {
-                let _ = self.announce(false).await;
-            }
-        }
     }
 }
 
@@ -351,52 +302,36 @@ mod tests {
         assert_eq!(assets.snapshot().version, bundled);
     }
     #[tokio::test]
-    async fn dev_assets_watch_content_not_timestamps_and_keep_the_last_complete_set() {
+    async fn dev_assets_change_only_on_explicit_reload_and_keep_the_last_complete_set() {
         let root = tempfile::tempdir().unwrap();
         write_fixture(root.path());
-        let assets = Arc::new(Assets::default());
+        let assets = Assets::default();
         assets.configure(Some(root.path().into())).await.unwrap();
         let initial = assets.snapshot();
         let mut changes = assets.subscribe();
-        let watcher = tokio::spawn({
-            let assets = assets.clone();
-            async move { assets.watch().await }
-        });
         let path = root.path().join("monitor.css");
         let css = initial.text("monitor.css");
         std::fs::write(&path, format!("{css}\n/* first */")).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), changes.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        assert!(Arc::ptr_eq(&initial, &assets.snapshot()));
+        assert!(!changes.has_changed().unwrap());
+        assets.reload().await.unwrap();
         let first = changes.borrow_and_update().clone();
-        // Equal length and an unchanged directory do not imply unchanged contents.
+        assert_ne!(first, initial.version);
+        assert!(assets.snapshot().text("monitor.css").ends_with("/* first */"));
+
+        // The explicit reload still detects equal-length content changes.
         std::fs::write(&path, format!("{css}\n/* other */")).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), changes.changed())
-            .await
-            .unwrap()
-            .unwrap();
+        assets.reload().await.unwrap();
         assert_ne!(*changes.borrow_and_update(), first);
         let complete = assets.snapshot();
         std::fs::remove_file(&path).unwrap();
-        tokio::time::sleep(Duration::from_millis(650)).await;
+        assert!(assets.reload().await.is_err());
         assert!(Arc::ptr_eq(&complete, &assets.snapshot()));
-        assert!(assets.status()["error"].is_string());
+        assert!(!changes.has_changed().unwrap());
         std::fs::write(&path, css).unwrap();
-        tokio::time::timeout(Duration::from_secs(3), changes.changed())
-            .await
-            .unwrap()
-            .unwrap();
-        changes.borrow_and_update();
-        assert!(assets.status()["error"].is_null());
-        // No reload when the bytes were rewritten without changing content.
-        std::fs::write(&path, css).unwrap();
-        assert!(
-            tokio::time::timeout(Duration::from_millis(650), changes.changed())
-                .await
-                .is_err()
-        );
+        assets.reload().await.unwrap();
+        assert_eq!(assets.snapshot().text("monitor.css"), css);
         assets.configure(None).await.unwrap();
-        watcher.abort();
     }
+
 }

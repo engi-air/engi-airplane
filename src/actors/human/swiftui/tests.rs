@@ -141,3 +141,35 @@ async fn webkit_sent_messages_reply_contains_a_page_instead_of_a_chat_update() {
     assert_eq!(page["cursor"], "next");
     assert_eq!(page["exhausted"], false);
 }
+
+#[tokio::test]
+async fn read_only_bridge_replies_do_not_reproject_the_window() {
+    let (tx, mut commands) = mpsc::channel(16);
+    let (published, state) = tokio::sync::watch::channel(Arc::new(State::default()));
+    let handle = monitor::Handle {tx, state, updates: None};
+    let (input, incoming) = mpsc::channel(16);
+    let (delivered, mut output) = mpsc::unbounded_channel();
+    let (projected, mut projections) = mpsc::unbounded_channel();
+    let initial = json!({"revision":0,"sessions":[],"settings":{"repositorySuggestions":null},"web":null,"webBusy":false});
+    let task = tokio::spawn(run_projected(handle, incoming, Arc::new(move |bytes| {let _ = delivered.send(bytes);}), None, initial.clone(), move |state,_| {
+        let _ = projected.send(state.revision);
+        let mut value = initial.clone();
+        value["revision"] = json!(state.revision);
+        value
+    }));
+    assert_eq!(projections.recv().await.unwrap(),0);
+    for index in 0..5 {
+        let id = format!("read-{index}");
+        input.send(serde_json::to_vec(&json!({"id":id,"event":{"type":"sent_messages","session":"codex:thread"}})).unwrap()).await.unwrap();
+        let Command::ReadSentMessages {reply,..} = commands.recv().await.unwrap() else {panic!("Expected history request")};
+        reply.send(Ok(crate::domain::history::InputPage {items:vec![],cursor:None,exhausted:true})).unwrap();
+        let response:Value=serde_json::from_slice(&output.recv().await.unwrap()).unwrap();
+        assert_eq!(response["reply"],id);
+    }
+    assert!(projections.try_recv().is_err(),"Read-only commands rebuilt the window");
+    let mut changed=State::default();changed.revision=2;
+    published.send_replace(Arc::new(changed));
+    assert_eq!(projections.recv().await.unwrap(),2);
+    drop(input);
+    task.await.unwrap();
+}

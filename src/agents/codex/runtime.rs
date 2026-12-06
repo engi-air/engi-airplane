@@ -134,6 +134,7 @@ impl Runtime {
             let Some(live) = current.get(id) else {
                 continue;
             };
+            super::tooling::observe_current(id, &live.state);
             let Some(activity) = activity(&live.state["threadRuntimeStatus"]) else {
                 continue;
             };
@@ -830,10 +831,15 @@ impl Connection {
         // Short socket timeouts are retried inside one bounded decode; restarting
         // a serde decoder after a timeout would lose its position in the JSON.
         let mut frame = (&mut self.input).take(length as u64);
-        let value = projection::decode_reader(FrameRead {
+        let reader = FrameRead {
             input: &mut frame,
             deadline: Instant::now() + SNAPSHOT_TIMEOUT,
-        })?;
+        };
+        let value = if super::tooling::any_watched() {
+            projection::decode_reader_with_details(reader, true)?
+        } else {
+            projection::decode_reader(reader)?
+        };
         anyhow::ensure!(frame.limit() == 0, "Truncated IPC frame");
         self.header_len = 0;
         self.header_started = None;
@@ -1115,6 +1121,9 @@ fn watch(
                 checked = Instant::now() - Duration::from_secs(6);
             } else {
                 awaiting_snapshot.remove(session);
+                if let Some(current) = live.get(session) {
+                    super::tooling::observe_owner(session, &message["params"]["change"], &current.state);
+                }
             }
             publish_live(published, &live, updates);
         }

@@ -26,6 +26,7 @@ harness = false
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "io-util", "macros", "process"] }
 anyhow = "1"
+notify = "8.2"
 git2 = { version = "0.21", default-features = false }
 octocrab = { version = "0.54", default-features = false, features = ["default-client", "rustls", "rustls-ring", "timeout"] }
 http-body-util = "0.1"

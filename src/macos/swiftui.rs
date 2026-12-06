@@ -781,6 +781,7 @@ pub(crate) fn write_web_resources(resources: &std::path::Path) -> std::io::Resul
         ("components/diff-dialog.js", include_bytes!("../web/components/diff-dialog.js").as_slice()),
         ("vendor/pierre-diffs.LICENSE", include_bytes!("../web/vendor/pierre-diffs.LICENSE").as_slice()),
         ("vendor/pierre-diffs.js", include_bytes!("../web/vendor/pierre-diffs.js").as_slice()),
+        ("components/agent.js", include_bytes!("../web/components/agent.js").as_slice()),
         ("components/right-panel.js", include_bytes!("../web/components/right-panel.js").as_slice()),
         ("components/terminal.js", include_bytes!("../web/components/terminal.js").as_slice()),
         ("components/script-options.js", include_bytes!("../web/components/script-options.js").as_slice()),

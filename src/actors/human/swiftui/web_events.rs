@@ -39,6 +39,18 @@ pub(super) async fn execute(
         return handle.script(crate::actors::monitor::HistoryClient::Window, request).await
             .and_then(|reply| serde_json::to_value(reply).map_err(|error| error.to_string()));
     }
+    if kind == "agent_activity" {
+        let session=event["session"].as_str().ok_or("Missing session")?;
+        return handle.agent_activity(session,event["cursor"].as_str().map(str::to_owned),event["older"].as_bool().unwrap_or(false)).await
+            .and_then(|reply|serde_json::to_value(reply).map_err(|error|error.to_string()));
+    }
+    if kind == "agent_activity_detail" {
+        let session=event["session"].as_str().ok_or("Missing session")?;
+        let item=event["item"].as_str().ok_or("Missing tool item")?.to_owned();
+        let section=event["section"].as_str().unwrap_or("output").to_owned();
+        return handle.agent_activity_detail(session,item,section,event["offset"].as_u64().unwrap_or(0) as usize).await
+            .and_then(|reply|serde_json::to_value(reply).map_err(|error|error.to_string()));
+    }
     if kind == "local_diff_contents" {
         let session = event["session"].as_str().ok_or("Missing session")?;
         let file = event["file"].as_str().ok_or("Missing diff file")?.to_owned();

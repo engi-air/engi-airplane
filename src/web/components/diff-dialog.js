@@ -246,7 +246,7 @@
       baseControl.value = resolvedBase || names[0] || '';
       basePicker.refresh();
     }
-    function changeComparison(mode, base) {
+    function changeComparison(mode, base, file = null) {
       saveScroll();
       ++request;
       viewer?.destroy(); viewer = null;
@@ -259,7 +259,7 @@
       context = contexts.get(key) || (mode === 'all' ? contexts.get(sessionKey) : null) || {};
       context.source = mode;
       context.base = base || null;
-      context.selected = typeof context.selected === 'string' ? context.selected : null;
+      context.selected = file || (typeof context.selected === 'string' ? context.selected : null);
       context.collapsed = Array.isArray(context.collapsed) ? context.collapsed : [];
       context.scrolls = context.scrolls && typeof context.scrolls === 'object' ? context.scrolls : {};
       context.bases ||= selection.bases || [];
@@ -578,7 +578,7 @@
     });
     dialog.addEventListener('keydown', event => event.stopPropagation());
     return {
-      open(source) {
+      open(source, file = null) {
         closeSelectMenus();
         showFiles(false);
         if (dialog.open) saveScroll();
@@ -591,7 +591,7 @@
           dialog.showModal();
           dialog.focus({preventScroll: true});
         }
-        changeComparison(selection.mode, selection.base || source.pullRequest?.pull_request?.base || null);
+        changeComparison(selection.mode, selection.base || source.pullRequest?.pull_request?.base || null, file);
       },
       destroy() { for (const picker of selectPickers) picker.destroy(); saveScroll(); clearTimeout(saveTimer); ++request; viewer?.destroy(); dialog.remove(); },
     };

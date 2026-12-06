@@ -34,6 +34,7 @@ for name in [
     "components/pull-request-view.js",
     "components/run.js",
     "components/diff-dialog.js",
+    "components/agent.js",
     "components/right-panel.js",
     "components/script-options.js",
     "components/terminal.js",

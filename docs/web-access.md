@@ -227,13 +227,14 @@ Only the seven existing frontend files are loaded: `index.html`, `monitor.css`,
 never publishes the repository as a general file browser. Files must be regular,
 UTF-8, at most 2 MiB each; symlinks are rejected. The shared HTML bootstrap marker
 must remain present. An invalid initial directory leaves the previous mode intact.
-A missing/incomplete file during later editing retains the last readable set,
-reports an error through local status and retries on the next poll.
+The server reads the files when development mode is enabled and when you run
+`web reload`. It does not poll the filesystem. A missing/incomplete file makes
+that command fail while retaining the last readable asset set; run `web reload`
+again after completing the edit.
 
-In development mode the server checks content every 500 ms, off the async runtime
-thread. A SHA-256 revision includes all frontend bytes and the source mode, so
-rewriting identical bytes does not reload clients. Bundled mode does not poll the
-filesystem. Static HTTP assets use `Cache-Control: private, no-cache` and a
+A SHA-256 revision includes all frontend bytes and the source mode. Explicit
+`web reload` refreshes connected frontends even when the bytes are unchanged.
+Static HTTP assets use `Cache-Control: private, no-cache` and a
 per-file SHA-256 `ETag`. The browser retains each file but revalidates it using
 `If-None-Match`; unchanged content returns `304` without a body. Validators are
 weak so identity and gzip representations share content identity. Changing one

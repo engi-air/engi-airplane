@@ -37,7 +37,7 @@
     }
     const promise=request(event);
     // History failures are rendered beside that session's paging controls.
-    if(!['history','pull_request_details','sent_messages','scripts','script','local_diff','local_diff_contents'].includes(event.type))promise.catch(showError);
+    if(!['history','pull_request_details','sent_messages','scripts','script','local_diff','local_diff_contents','agent_activity','agent_activity_detail'].includes(event.type))promise.catch(showError);
     return promise;
   }
   function render(){

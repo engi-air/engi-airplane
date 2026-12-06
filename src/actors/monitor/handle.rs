@@ -49,6 +49,51 @@ impl Handle {
             crate::app::local_diff::contents_comparison(&directory, &file, source, base.as_deref(), &revision).map_err(|error| error.to_string())
         }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
     }
+    pub async fn agent_activity(
+        &self,
+        session: &str,
+        cursor: Option<String>,
+        older: bool,
+    ) -> Result<crate::agents::codex::tooling::Reply, String> {
+        let state = self.snapshot();
+        let source = state
+            .history_source(session)
+            .ok_or("Session history is unavailable")?;
+        if !state.preferences.applications.enabled(source.client) {
+            return Err("This application is hidden in settings".into());
+        }
+        let permit = tool_reader_permit()?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::agents::codex::tooling::read(&source, cursor.as_deref(), older)
+                .map_err(|error| format!("{error:#}"))
+        })
+        .await
+        .map_err(|error| format!("Tool journal reader stopped: {error}"))?
+    }
+    pub async fn agent_activity_detail(
+        &self,
+        session: &str,
+        item: String,
+        section: String,
+        offset: usize,
+    ) -> Result<crate::agents::codex::tooling::Detail, String> {
+        let state = self.snapshot();
+        let source = state
+            .history_source(session)
+            .ok_or("Session history is unavailable")?;
+        if !state.preferences.applications.enabled(source.client) {
+            return Err("This application is hidden in settings".into());
+        }
+        let permit = tool_reader_permit()?;
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::agents::codex::tooling::detail(&source, &item, &section, offset)
+                .map_err(|error| format!("{error:#}"))
+        })
+        .await
+        .map_err(|error| format!("Tool detail reader stopped: {error}"))?
+    }
     pub async fn scripts(&self, session: &str) -> Result<crate::app::session_scripts::Listing, String> {
         let state = self.snapshot();
         let directory = state.script_directory(session).ok_or("Session directory is unavailable")?;
@@ -102,4 +147,10 @@ fn diff_reader_permit() -> Result<tokio::sync::OwnedSemaphorePermit, String> {
     static READERS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
     READERS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)))
         .clone().try_acquire_owned().map_err(|_| "Diff reader is busy. Try again.".into())
+}
+
+fn tool_reader_permit() -> Result<tokio::sync::OwnedSemaphorePermit, String> {
+    static READERS: std::sync::OnceLock<std::sync::Arc<tokio::sync::Semaphore>> = std::sync::OnceLock::new();
+    READERS.get_or_init(|| std::sync::Arc::new(tokio::sync::Semaphore::new(4)))
+        .clone().try_acquire_owned().map_err(|_| "Activity reader is busy. Try refreshing.".into())
 }

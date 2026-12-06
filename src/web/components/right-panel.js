@@ -47,10 +47,14 @@
       title: item.pullRequest.pullRequest.pull_request.title || 'Pull request', selected: true,
     }));
     if (selectedSession) tabs.push({_key: 'scripts', icon: 'terminal', label: 'Run', title: 'Session launchers', selected: false});
+    if (selectedSession) tabs.push({_key: 'agent', icon: 'robot', label: 'Agent', title: 'Agent activity', selected: false});
     const selectedTab = tabs.some(tab => tab._key === panel.tab) ? panel.tab : tabs[0]?._key;
     for (const tab of tabs) tab.selected = tab._key === selectedTab;
     const scripts = window.EngiViews.runPanelModel(snapshot, selectedSession, panel.scripts);
-    return {items, tabs, scripts, loading: Boolean(snapshot.loading || session?.pullRequest?.loading)};
+    const runningAction = session?.activities?.findLast(activity =>
+      activity.type === 'action' && activity.current && activity.status === 'running');
+    const agent = {session: selectedSession, active: selectedTab === 'agent', working: ['working', 'waiting'].includes(session?.status), current: runningAction?.text || ''};
+    return {items, tabs, scripts, agent, loading: Boolean(snapshot.loading || session?.pullRequest?.loading)};
   };
 
   window.EngiViews.createRightPanel = function createRightPanel(environment) {
@@ -59,6 +63,7 @@
     const panelId = `engi-right-panel-${++panelSerial}`;
     const updatePullRequest = window.EngiViews.createPullRequestView(environment);
     const updateRun = window.EngiViews.createRunPanel(environment);
+    const updateAgent = window.EngiViews.createAgentPanel(environment);
     function updateTab(root, model, previous = null) {
       if (previous === null) {
         root.type = 'button';
@@ -78,7 +83,7 @@
       if (!previous || model.label !== previous.label) root.querySelector('[data-tab-label]').textContent = model.label;
     }
 
-    return function update(root, model, previous = null) {
+    function update(root, model, previous = null) {
       if (equal(model, previous)) return;
       if (previous === null) {
         root.className = 'engi-pull-request-panel engi-right-panel';
@@ -87,7 +92,8 @@
             <div class="engi-panel-tabs" role="tablist" aria-label="Right panel"></div>
           </header>
           <div class="engi-right-panel-view engi-pull-request-view" role="tabpanel"></div>
-          <div class="engi-right-panel-view engi-run-view" role="tabpanel"></div>`;
+          <div class="engi-right-panel-view engi-run-view" role="tabpanel"></div>
+          <div class="engi-right-panel-view engi-agent-view" role="tabpanel"></div>`;
       }
       const tabs = root.querySelector('.engi-panel-tabs');
       updateList(tabs, model.tabs || [], previous?.tabs, updateTab, 'button');
@@ -95,16 +101,22 @@
       const selectedTab = model.tabs?.find(tab => tab.selected)?._key;
       const requestView = root.querySelector('.engi-pull-request-view');
       const runView = root.querySelector('.engi-run-view');
-      for (const [view, key] of [[requestView, 'pull-request'], [runView, 'scripts']]) {
+      const agentView = root.querySelector('.engi-agent-view');
+      for (const [view, key] of [[requestView, 'pull-request'], [runView, 'scripts'], [agentView, 'agent']]) {
         view.id = `${panelId}-${key}-content`;
         view.setAttribute('aria-labelledby', `${panelId}-${key}`);
         view.hidden = key !== selectedTab;
         view.inert = view.hidden;
       }
-      root.setAttribute('aria-label', selectedTab === 'scripts' ? 'Session launchers' : 'Session pull request');
+      root.setAttribute('aria-label', selectedTab === 'agent' ? 'Agent activity' : selectedTab === 'scripts' ? 'Session launchers' : 'Session pull request');
       updatePullRequest(requestView, {items: model.items, loading: model.loading},
         previous ? {items: previous.items, loading: previous.loading} : null);
       updateRun(runView, model.scripts || {files: []}, previous ? previous.scripts || {files: []} : null);
-    };
+      updateAgent(agentView, model.agent || {session: null, active: false});
+    }
+    update.resume = () => updateAgent.resume();
+    update.pause = () => updateAgent.pause();
+    update.dispose = () => updateAgent.dispose();
+    return update;
   };
 })();

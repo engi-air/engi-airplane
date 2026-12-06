@@ -42,10 +42,21 @@ fn web_job(control: crate::web::Control, result: mpsc::Sender<Result<Value, Stri
 }
 pub(crate) async fn run(
     handle: Handle,
+    input: mpsc::Receiver<Vec<u8>>,
+    deliver: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
+    ui: Option<crate::macos::bridge::Sender>,
+    initial: Value,
+) {
+    run_projected(handle, input, deliver, ui, initial, project_window).await;
+}
+
+async fn run_projected(
+    handle: Handle,
     mut input: mpsc::Receiver<Vec<u8>>,
     deliver: Arc<dyn Fn(Vec<u8>) + Send + Sync>,
     ui: Option<crate::macos::bridge::Sender>,
     initial: Value,
+    mut project: impl FnMut(&crate::actors::monitor::State, Option<&str>) -> Value + Send,
 ) {
     let mut updates = handle.subscribe_updates();
     let mut replica = (*handle.snapshot()).clone();
@@ -61,29 +72,34 @@ pub(crate) async fn run(
     let mut repository_jobs = tokio::task::JoinSet::new();
     let mut previous_revision = initial["revision"].as_u64().unwrap_or(0);
     let mut previous = initial;
+    let mut projection_dirty = true;
     previous.as_object_mut().unwrap().remove("revision");
     loop {
         if !web_busy && let Some(control) = web_queue.pop_front() {
             web_busy = true;
+            projection_dirty = true;
             web_job(control, jobs.clone());
         }
         if closing && !web_busy && web_queue.is_empty() && bridge_jobs.is_empty() {
             break;
         }
-        let state = &replica;
-        let mut value = project_window(&state, error.as_deref());
-        value["settings"]["repositorySuggestions"] = repository_suggestions.clone();
-        value["web"] = web.clone();
-        value["webBusy"] = json!(web_busy);
-        // Heartbeats that do not change visible state do not cross the FFI boundary.
-        value.as_object_mut().unwrap().remove("revision");
-        if value != previous {
-            let mut payload = delta(&previous, &value, state.revision);
-            payload["baseRevision"] = json!(previous_revision);
-            previous_revision = state.revision;
-            previous = value;
-            if let Ok(bytes) = serde_json::to_vec(&payload) {
-                deliver(bytes);
+        if projection_dirty {
+            projection_dirty = false;
+            let state = &replica;
+            let mut value = project(&state, error.as_deref());
+            value["settings"]["repositorySuggestions"] = repository_suggestions.clone();
+            value["web"] = web.clone();
+            value["webBusy"] = json!(web_busy);
+            // Heartbeats that do not change visible state do not cross the FFI boundary.
+            value.as_object_mut().unwrap().remove("revision");
+            if value != previous {
+                let mut payload = delta(&previous, &value, state.revision);
+                payload["baseRevision"] = json!(previous_revision);
+                previous_revision = state.revision;
+                previous = value;
+                if let Ok(bytes) = serde_json::to_vec(&payload) {
+                    deliver(bytes);
+                }
             }
         }
         tokio::select! {
@@ -96,6 +112,7 @@ pub(crate) async fn run(
             Some(result) = repository_jobs.join_next(), if !repository_jobs.is_empty() => {
                 if let Ok((query, result)) = result {
                     if query == repository_query {
+                        projection_dirty = true;
                         repository_suggestions = match result {
                             Ok(paths) => json!({"query":query,"paths":paths}),
                             Err(message) => json!({"query":query,"paths":[],"error":message}),
@@ -104,6 +121,7 @@ pub(crate) async fn run(
                 }
             }
             Some(result) = completed.recv() => {
+                projection_dirty = true;
                 web_busy = false;
                 match result {
                     Ok(value) => {
@@ -114,6 +132,7 @@ pub(crate) async fn run(
                 }
             }
             update = updates.recv() => {
+                let revision = replica.revision;
                 match update {
                     Ok(crate::actors::monitor::StateUpdate::Checkpoint(state)) => replica = (*state).clone(),
                     Ok(crate::actors::monitor::StateUpdate::Diff(diff)) => {
@@ -123,6 +142,7 @@ pub(crate) async fn run(
                     }
                     Err(_) => break,
                 }
+                projection_dirty |= replica.revision != revision;
             }
             message = input.recv(), if !closing => {
                 let Some(bytes) = message else {
@@ -131,7 +151,7 @@ pub(crate) async fn run(
                 };
                 if let Ok(envelope)=serde_json::from_slice::<web_events::Envelope>(&bytes) {
                     if envelope.event["type"]=="resync" {
-                        let mut full=project_window(&handle.snapshot(),error.as_deref());
+                        let mut full=project(&handle.snapshot(),error.as_deref());
                         full["web"]=web.clone();full["webBusy"]=json!(web_busy);
                         full["settings"]["repositorySuggestions"]=repository_suggestions.clone();
                         previous_revision=full["revision"].as_u64().unwrap_or(0);
@@ -170,6 +190,7 @@ pub(crate) async fn run(
                     continue;
                 }
                 if let Ok(Input::Web { control }) = &decoded {
+                    projection_dirty = true;
                     if !web_busy {
                         web_busy = true;
                         web_job(control.clone(), jobs.clone());
@@ -183,7 +204,7 @@ pub(crate) async fn run(
                     continue;
                 }
                 if matches!(decoded, Ok(Input::Resync)) {
-                    let mut full = project_window(&handle.snapshot(), error.as_deref());
+                    let mut full = project(&handle.snapshot(), error.as_deref());
                     full["settings"]["repositorySuggestions"] = repository_suggestions.clone();
                     full["web"] = web.clone();
                     full["webBusy"] = json!(web_busy);
@@ -213,12 +234,14 @@ pub(crate) async fn run(
                     _ => None,
                 };
                 if let Some(action) = action {
+                    projection_dirty = true;
                     error = ui.as_ref().map(|ui| {
                         ui.try_send(crate::macos::bridge::Event::SwiftUI(action))
                             .map_err(|_| "Window queue is unavailable.".to_owned())
                     }).transpose().err();
                     continue;
                 }
+                projection_dirty = true;
                 error = decoded
                     .and_then(|event| command(&handle.snapshot(), event))
                     .and_then(|command| handle.send(command))

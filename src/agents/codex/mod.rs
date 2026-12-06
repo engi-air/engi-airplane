@@ -3,6 +3,7 @@ mod app_server;
 pub(crate) mod async_questions;
 mod history_db;
 mod failures;
+pub(crate) mod tooling;
 pub(crate) mod images;
 pub(crate) mod managed;
 pub(crate) mod message_identity;
