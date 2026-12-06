@@ -45,7 +45,7 @@ pub(super) async fn execute(
         let revision = event["revision"].as_str().ok_or("Missing diff revision")?.to_owned();
         let source = event.get("source").cloned().map(serde_json::from_value)
             .transpose().map_err(|error| error.to_string())?.unwrap_or_default();
-        return handle.local_diff_contents(session, file, source, revision).await
+        return handle.comparison_diff_contents(session, file, source, event["base"].as_str().map(str::to_owned), revision).await
             .and_then(|files| serde_json::to_value(files).map_err(|error| error.to_string()));
     }
     if kind == "local_diff" {
@@ -57,7 +57,7 @@ pub(super) async fn execute(
         };
         let source = event.get("source").cloned().map(serde_json::from_value)
             .transpose().map_err(|error| error.to_string())?.unwrap_or_default();
-        return handle.local_diff(session, file, source).await
+        return handle.comparison_diff(session, file, source, event["base"].as_str().map(str::to_owned)).await
             .and_then(|listing| serde_json::to_value(listing).map_err(|error| error.to_string()));
     }
     if kind == "scripts" {

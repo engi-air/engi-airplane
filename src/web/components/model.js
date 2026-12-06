@@ -96,7 +96,7 @@
       history: historyVisible,
     }));
 
-    const available = !session.request && ['idle', 'finished'].includes(session.status);
+    const available = !session.request && ['idle', 'finished', 'error'].includes(session.status);
     const sending = session.sending === true;
     const showNote = history.loading || historyError;
     const progress = {
@@ -113,7 +113,7 @@
 
     const actions = [];
     const commandIcons = {
-      'local-diff': 'diff', 'open-vscode': 'vscode', 'open-terminal': 'terminal',
+      'resume-session': 'engi', 'local-diff': 'diff', 'open-vscode': 'vscode', 'open-terminal': 'terminal',
       session: 'chat', 'session-back': 'arrow-left', rename: 'edit',
       'chat-settings': 'settings', seen: 'check', open: 'arrow-right', 'leave-session': 'log-out',
       'activate-application': session.app === 'Terminal' ? 'terminal' : session.app === 'VS Code' ? 'vscode' : 'arrow-right',
@@ -122,16 +122,19 @@
     if (!selected || !presentation.splitMode) {
       actions.push(command(selected ? 'session-back' : 'session', selected ? 'Back to sessions' : 'Open chat'));
     }
-    if (session.app && session.appId !== 'engi') {
+    if (presentation.native !== false && session.app && session.appId !== 'engi') {
       actions.push(command('activate-application', `Activate ${session.app}`));
       if (session.app !== 'Terminal') actions.push(command('open', `Open in ${session.app}`));
     }
-    if (session.appId === 'engi' && session.directory) {
+    if (presentation.native !== false && session.appId === 'engi' && session.directory) {
       actions.push(command('open-vscode', 'Open in VS Code'));
       actions.push(command('open-terminal', 'Resume in Terminal'));
     }
-    if (selected && (session.pullRequest?.local_changes || session.pullRequest?.pull_request?.local_changes)) {
-      actions.push(command('local-diff', 'Local changes'));
+    if (selected && (session.branch || session.pullRequest?.local_changes || session.pullRequest?.pull_request?.local_changes || session.pullRequest?.pull_request?.number)) {
+      actions.push(command('local-diff', 'Changes'));
+    }
+    if (selected && session.failure && session.authoritative === false) {
+      actions.unshift(command('resume-session', 'Resume', {disabled:sending}));
     }
     if (session.canRename) actions.push(command('rename', 'Rename…', {separator: true}));
     if (session.appId === 'engi') actions.push(command('leave-session', 'Leave session', {separator: true}));
@@ -161,7 +164,7 @@
         } : null,
       },
       progress,
-      stopError: session.stopError || null,
+      stopError: session.failure || session.stopError || null,
       approval: session.request ? {
         id: session.id,
         request: session.request,
@@ -183,7 +186,7 @@
         historyError: presentation.inputHistoryError || null,
         focused: Boolean(composerFocused),
         disabled: false,
-        sendDisabled: !available || session.authoritative === false || sending,
+        sendDisabled: !available || (session.authoritative === false && !session.failure) || sending,
         running: session.status === 'working' || Boolean(session.interrupting),
         interrupting: Boolean(session.interrupting),
         canInterrupt: !session.request && (preview || Boolean(session.canInterrupt)),

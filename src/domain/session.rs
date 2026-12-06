@@ -109,6 +109,13 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn failure(&self) -> Option<&str> {
+        self.activities.iter().find_map(|activity| match activity {
+            SessionActivity::Action(action) if action.id == "session:failure"
+                && action.status == ActionStatus::Failed && !action.text.is_empty() => Some(action.text.as_str()),
+            _ => None,
+        })
+    }
     pub fn authoritative(&self) -> bool {
         self.connection.is_live()
     }

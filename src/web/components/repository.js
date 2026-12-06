@@ -28,7 +28,7 @@
     const local = tree.local;
     const available = Boolean(entry.directory) && tree.available !== false;
     const destinations = [];
-    if (available && ['resume', 'worktree'].includes(entry.kind)) {
+    if (presentation.native !== false && available && ['resume', 'worktree'].includes(entry.kind)) {
       for (const target of ['vscode', 'terminal']) {
         destinations.push({
           _key: target,

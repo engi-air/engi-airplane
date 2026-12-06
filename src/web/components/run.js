@@ -97,13 +97,15 @@
         root.className = 'engi-script-run';
         root.innerHTML = `<div class="engi-script-run-heading">
           <span data-script-icon></span><span data-script-path></span>
-          <button type="button" class="engi-icon-button" data-script-stop title="Stop script" aria-label="Stop script">${environment.icon('stop')}</button>
+          <button type="button" class="engi-icon-button" data-script-expand title="Expand terminal" aria-label="Expand terminal">${environment.icon('expand-terminal')}</button>
+          <button type="button" class="engi-icon-button" data-script-stop title="Kill process" aria-label="Kill process">${environment.icon('power')}</button>
           <button type="button" class="engi-icon-button" data-script-remove title="Remove terminal" aria-label="Remove terminal">${environment.icon('x')}</button>
         </div>
         <div class="engi-script-terminal">
           <div class="engi-script-xterm" data-script-output aria-label="Script terminal"></div>
           <p data-script-status role="status" hidden></p>
         </div>`;
+        root.querySelector('[data-script-expand]').addEventListener('click', () => environment.terminals.expand(root.querySelector('[data-script-output]')));
         root.querySelector('[data-script-stop]').addEventListener('click', () => environment.stopScript(root.dataset.runId));
         root.querySelector('[data-script-remove]').addEventListener('click', () => environment.removeTerminal(root.dataset.runId));
       }

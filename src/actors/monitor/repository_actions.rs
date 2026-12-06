@@ -351,6 +351,32 @@ impl Actions {
                         .ok_or("Row is no longer available")?;
                     inventory.refresh(&row.repository, true);
                 }
+                Request::ResumeSession { session, message, images } => {
+                    let source = state.sessions.iter().find(|source| source.key() == session)
+                        .cloned().ok_or("This conversation is no longer available")?;
+                    if source.agent != "codex" || source.authoritative()
+                        || !state.preferences.applications.enabled(source.client) {
+                        return Err("Only disconnected Codex conversations can be resumed".into());
+                    }
+                    if let Some(message) = &message {
+                        crate::domain::message_input::validate(message, &images).map_err(|error| error.to_string())?;
+                    } else if !images.is_empty() {
+                        return Err("Images require a message submission".into());
+                    }
+                    state.repository_action = Status {phase: "opening".into(), ..Default::default()};
+                    self.jobs.spawn(async move {
+                        tokio::task::spawn_blocking(move || {
+                            // Explicitly attach this exact saved thread. Do not retry its
+                            // failed turn or replace its saved permission settings.
+                            match message {
+                                Some(message) => crate::agents::codex::managed::open_with_message(
+                                    source.working_directory(), Some(&source.id), &message, &images),
+                                None => crate::agents::codex::managed::open(source.working_directory(), Some(&source.id)),
+                            }.map_err(|error| format!("{error:#}"))?;
+                            Ok(ResultValue::Managed)
+                        }).await.map_err(|_| "Could not resume Codex conversation".to_owned())?
+                    });
+                }
                 Request::OpenSession { session, target } => {
                     let source = state.sessions.iter()
                         .find(|source| source.key() == session)

@@ -233,7 +233,7 @@
   }catch(error){if(['sent_messages','scripts','script','local_diff','local_diff_contents'].includes(event.type))throw error;if(event.type!=='pull_request_details')info(error.message);return false;}
  }
  window.engi=window.EngiMonitor.mount(document.getElementById('engi-ui-preview'),send,{live:true,observeChats:true});
- const quit=document.querySelector('[data-command="quit"]');quit.setAttribute('aria-label','Disconnect this browser');quit.title='Disconnect this browser';
+ document.querySelector('[data-command="quit"]')?.remove();
  installDiagnostics();
  matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{const value=mode==='live'?snapshot:frozen;if(value)present(value);});
  window.addEventListener('pagehide',()=>{clearInterval(repeatTimer);repeatTimer=null;});

@@ -139,12 +139,12 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         client,
     });
     let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
-    let status = match s.activity {
+    let status = if s.failure().is_some() { "error" } else { match s.activity {
         Activity::Working => "working",
         Activity::Confirmation => "request",
         Activity::Unknown => "unknown",
         Activity::Idle => "idle",
-    };
+    }};
     let directory = s.cwd.to_string_lossy();
     let home = crate::app::core::home();
     let short = directory
@@ -164,7 +164,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         && s.authoritative()
         && s.activity == Activity::Working
         && s.approval().is_none();
-    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"repositoryPath":state.session_repository(s),"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
+    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"failure":s.failure(),"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"repositoryPath":state.session_repository(s),"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
 }
 fn pull_request_details(state: &monitor::State, client: HistoryClient) -> Value {
     let selected = state.pull_request_selection.get(&client);

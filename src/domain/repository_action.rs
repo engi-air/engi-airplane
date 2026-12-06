@@ -76,6 +76,13 @@ pub enum Request {
     Refresh {
         candidate: String,
     },
+    ResumeSession {
+        session: String,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        images: Vec<String>,
+    },
     OpenSession {
         session: String,
         target: String,

@@ -156,7 +156,9 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         else { return }
         if body["native"] as? String == "ready" {
             ready = true
-            javascript("configure", configuration)
+            let initialConfiguration = configuration
+            configuration.removeValue(forKey: "focusSession")
+            javascript("configure", initialConfiguration)
             javascript("restore", presentation)
             javascript("update", state)
             return
@@ -333,7 +335,9 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
             self.transient = transient
             syncOutsideTracking()
         }
-        configuration.merge(value) { _, new in new }
+        // A focus request is a one-shot command, not a preference to replay on reload.
+        configuration.merge(value.filter { $0.key != "focusSession" || !self.ready }) { _, new in new }
+        if ready { configuration.removeValue(forKey: "focusSession") }
         if let saved = value["presentation"] as? [String: Any] {
             presentation = saved
             javascript("restore", saved)

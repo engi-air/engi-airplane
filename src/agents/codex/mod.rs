@@ -2,6 +2,7 @@
 mod app_server;
 pub(crate) mod async_questions;
 mod history_db;
+mod failures;
 pub(crate) mod images;
 pub(crate) mod managed;
 pub(crate) mod message_identity;
@@ -47,6 +48,7 @@ pub struct Codex {
     images: std::cell::RefCell<images::Cache>,
     vscode: std::cell::RefCell<vscode::LogCache>,
     rollouts: std::cell::RefCell<rollout_cache::Cache>,
+    failures: std::cell::RefCell<failures::Cache>,
 }
 
 impl Default for Codex {
@@ -66,6 +68,7 @@ impl Default for Codex {
             images: Default::default(),
             vscode: Default::default(),
             rollouts: Default::default(),
+            failures: Default::default(),
         }
     }
 }
@@ -112,6 +115,7 @@ impl SessionProvider for Codex {
         managed::include_sessions(&mut sessions)?;
         self.app_server.observe(&mut sessions);
         self.vscode_app_server.observe(&mut sessions);
+        self.failures.borrow_mut().include(&crate::app::core::codex_home(), &mut sessions);
         Ok(sessions)
     }
 

@@ -6,6 +6,8 @@
     'line-numbers':'<g fill="currentColor" stroke="none" font-size="6" font-family="ui-monospace,monospace"><text x="2" y="7">1</text><text x="2" y="14">2</text><text x="2" y="21">3</text></g><path d="M9 5h12M9 12h12M9 19h12"/>',
     'diff-unified':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/>',
     'diff-split':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18M6 8h3m-3 4h3m6-4h3m-3 4h3"/>',
+    'collapse-terminal':'<path d="M21 3l-8 8m0-7v7h7M3 21l8-8m-7 0h7v7"/>',
+    'expand-terminal':'<path d="M14 3h7v7m0-7-8 8M10 21H3v-7m0 7 8-8"/>',
     'context-expand':'<path d="M4 3h16M4 21h16M12 5v14m-4-10 4-4 4 4m-8 6 4 4 4-4"/>',
     'context-collapse':'<path d="M4 12h16M12 3v6m-4-4 4 4 4-4M12 21v-6m-4 4 4-4 4 4"/>',
     diff:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z M14 2v6h6 M8 12h8 M12 9v6 M8 18h8"/>',
@@ -508,8 +510,8 @@
         ensureScriptPolling(active || scriptsPanelVisible() ? 250 : 2000);
       });
     }
-    function scriptAction(action, target, args = []) {
-      const id = selectedSession, runs = runsForSession(id);
+    function scriptAction(action, target, args = [], sessionId = selectedSession) {
+      const id = sessionId, runs = runsForSession(id);
       const previous = action === 'start' ? null : runs.get(target);
       const path = action === 'start' ? target : previous?.path;
       if (!path) return Promise.resolve();
@@ -639,6 +641,8 @@
       });
     }
     const scriptTerminals = window.EngiViews.createScriptTerminals({
+      icon, parent: product,
+      stop: (id, runId) => scriptAction('stop', runId, [], id),
       input: (id, runId, data, binary) => sendScriptInput(runId, data, binary, id), resize: resizeScript,
     });
     const diffDialog = window.EngiViews.createDiffDialog(product, {icon, emit: message => emit(message)});
@@ -1380,9 +1384,9 @@
     const matchesRepositoryEntry = entry => repositoryMatches(entry) && words().every(word => [entry.title,entry.repositoryName,entry.directory,entry.branch,...(entry.pullRequests||[]).flatMap(pr=>[String(pr.number),pr.title,pr.base])].filter(Boolean).join(' ').toLowerCase().includes(word));
     function status(session) {
       if (['idle', 'working', 'finished'].includes(session.status)) return '';
-      const label = {working:'Working',finished:'Finished (unseen)',request:'Needs response',unknown:'Unknown status'}[session.status] || 'Unknown status';
+      const label = {working:'Working',finished:'Finished (unseen)',request:'Needs response',error:'Stopped with error',unknown:'Unknown status'}[session.status] || 'Unknown status';
       let art = '<circle cx="12" cy="12" r="10"/><path class="engi-cutout" d="M11 5h2v9h-2Zm0 11h2v3h-2Z"/>';
-      return `<span class="engi-state" data-status="${esc(session.status)}" aria-label="${label}" title="${label}"><span class="engi-icon"><svg viewBox="0 0 24 24">${art}</svg></span></span>`;
+      return `<span class="engi-state" data-status="${esc(session.status)}" aria-label="${label}" title="${esc(session.failure || label)}"><span class="engi-icon"><svg viewBox="0 0 24 24">${art}</svg></span></span>`;
     }
     function commandBlock(text, key, caption) {
       if (!text) return '';
@@ -1648,12 +1652,16 @@
         if (!destroyed && selectedSession === id && body.isConnected) loadAtTop(body);
       });
     }
+    function presentationChanged() {
+      queueMicrotask(() => { if (!destroyed) options.onPresentationChange?.(); });
+    }
     function openSession(id) {
       if (selectedSession === id) return;
       if (compactPullRequest) { compactPullRequest = false; root.classList.remove('engi-pr-mode'); }
       const session = snapshot.sessions.find(session => session.id === id);
       const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === id);
       if (!session && !entry) return;
+      presentationChanged();
       closeSessionMenus();
       if (selectedSession) markChatRead(selectedSession);
       markChatRead(id);
@@ -1701,6 +1709,7 @@
       }
       listReading=null;document.activeElement?.blur();
       selectedSession=null;query=listQuery;root.classList.remove('engi-session-mode');
+      presentationChanged();
       setSnapshot(snapshot);
       list.scrollTop = listScroll;
       layoutBackdrop(product);
@@ -1737,10 +1746,11 @@
     function setSnapshot(value) {
       if (value.repositoryAction?.phase === 'opening') repositoryLaunchObserved = true;
       else if (repositoryLaunchObserved || value.repositoryAction?.error ||
-        (repositoryLaunchPending && !value.repositoryEntries?.some(entry => entry.id === repositoryLaunchPending))) {
+        (repositoryLaunchPending && !value.repositoryEntries?.some(entry => entry.id === repositoryLaunchPending) && !value.sessions?.some(session => session.id === repositoryLaunchPending))) {
         if (repositoryLaunchObserved && repositoryLaunchPending && !value.repositoryAction?.error) {
           discardImageDraft(repositoryLaunchPending);
           repositoryDrafts.delete(repositoryLaunchPending);
+          drafts.delete(repositoryLaunchPending);
           repositoryStarting.delete(repositoryLaunchPending);
         }
         repositoryLaunchPending = null;
@@ -1784,7 +1794,7 @@
         }
         const status = session.status === 'finished'
           ? 'idle' : session.status;
-        return {...session, status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
+        return {...session, sending:Boolean(session.sending || repositoryLaunchPending === session.id || (value.repositoryAction?.phase === 'opening' && selectedSession === session.id)), status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
       };
       snapshot = {...value,sessions:value.sessions.map(project)};
       if (newConversationId && snapshot.sessions.some(session => session.id === newConversationId)) {
@@ -1851,6 +1861,7 @@
           loading: session.history?.loading || Boolean(load && !load.finished),
         };
         const model = window.EngiViews.sessionModel(session, {
+          native: options.native === true,
           splitMode,
           selected: selectedSession === session.id,
           expanded: expanded.has(session.id),
@@ -1970,6 +1981,7 @@
         }
       }
       const models = entries.map(entry => window.EngiViews.repositoryModel(entry, {
+        native: options.native === true,
         session: repositorySession(entry),
         history: {...entry.history, loading: entry.history?.loading || Boolean(historyLoads.get(entry.id) && !historyLoads.get(entry.id).finished)},
         opening: snapshot.repositoryAction?.phase === 'opening' || repositoryLaunchPending === entry.id,
@@ -2051,7 +2063,7 @@
       // Requests stay in the selected chat; other sessions expose them in the rail.
       const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].map(model => ({
         _key: model._key, id: model.id, title: model.title, filter: query,
-        status: model.status, expanded: true, selected: false,
+        status: model.status, stopError: model.stopError, expanded: true, selected: false,
         repository: model.repository || null, metadata: model.metadata,
         pullRequest: model.pullRequest, hasDraft: model.hasDraft, runCounts: runCounts(model.id), unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
         approval: model.id === selectedSession ? null : model.approval,
@@ -2082,6 +2094,7 @@
         else if(request.action==='confirm')previewRepositoryOperation={phase:'done',message:'Preview only: no files or Git data were changed.'};
         else if(request.action==='ready_pull_request')previewRepositoryOperation={phase:'ready',operationId:request.id};
         else if(request.action==='rename')previewRepositoryOperation={phase:'renamed',operationId:request.id};
+        else if(request.action==='resume_session')previewRepositoryOperation={phase:'done',message:'Preview only: resume this conversation.'};
         else if(request.action==='open_session')previewRepositoryOperation={phase:'done',message:request.target==='terminal'?'Preview only: resume this conversation in Terminal.':'Preview only: open this workspace in VS Code.'};
         else if(request.action==='start')previewRepositoryOperation={phase:'done',message:'Preview only: the first message would start a Codex conversation in Engi.'};
         else if(request.action==='open'||request.action==='refresh')previewRepositoryOperation={phase:'done',message:request.action==='open'?repositoryOpenPreview(request):'Preview only: repository data refreshed.'};
@@ -2245,6 +2258,10 @@
       const viewport = body.getBoundingClientRect();
       const panel = composer.getBoundingClientRect();
       const rounded = value => Math.round(value * 100) / 100;
+      const fadeBottom = rounded(Math.max(0, viewport.bottom - (panel.top + panel.height / 2))) + 'px';
+      if (body.style.getPropertyValue('--engi-composer-fade-bottom') !== fadeBottom) {
+        body.style.setProperty('--engi-composer-fade-bottom', fadeBottom);
+      }
       const width = rounded(viewport.width);
       const left = rounded(Math.max(0, panel.left - viewport.left));
       const right = rounded(Math.min(width, panel.right - viewport.left));
@@ -2306,11 +2323,25 @@
         chatResize.disconnect();
         observedChatBody = chatBody;
         if (chatBody) {
-          for (const node of [chatBody, chatBody.querySelector('.engi-messages'), sessionNode(selectedSession).querySelector('.engi-session-footer')]) {
+          for (const node of [chatBody, chatBody.querySelector('.engi-messages'), sessionNode(selectedSession).querySelector('.engi-row'), sessionNode(selectedSession).querySelector('.engi-session-context'), sessionNode(selectedSession).querySelector('.engi-session-footer')]) {
             if (node) chatResize.observe(node);
           }
         }
       }
+      // Tool headers can resize after asynchronous PR details arrive, in
+      // compact mode as well as split. Measure before either layout path exits.
+      const headers = new Set(rightPanel.querySelectorAll('.engi-right-panel-heading,.engi-pull-request-panel-heading'));
+      for (const header of observedToolHeaders) if (!headers.has(header)) toolsResize.unobserve(header);
+      for (const header of headers) if (!observedToolHeaders.has(header)) toolsResize.observe(header);
+      observedToolHeaders = headers;
+      const setGeometry = (node, name, value) => {
+        if (node.style.getPropertyValue(name) !== value) node.style.setProperty(name, value);
+      };
+      const tabs = rightPanel.querySelector('.engi-right-panel-heading');
+      const tools = rightPanel.querySelector('.engi-right-panel-view:not([hidden]) > .engi-pull-request-panel-heading');
+      setGeometry(rightPanel, '--engi-tools-tabs-height', (tabs?.offsetHeight || 0) + 'px');
+      setGeometry(rightPanel, '--engi-tools-header-height', ((tabs?.offsetHeight || 0) + (tools?.offsetHeight || 0)) + 'px');
+      setGeometry(product, '--engi-session-controls-height', product.querySelector('.engi-session-controls').offsetHeight + 'px');
       if (settings.active()) {
         const screen=product.querySelector('.engi-settings-screen'),backdrop=product.querySelector('.engi-backdrop');
         backdrop.style.height=Math.max(screen.scrollHeight,screen.clientHeight)+'px';
@@ -2338,6 +2369,8 @@
         const row=article.querySelector('.engi-row'), title=row.querySelector('.engi-open'), box=row.getBoundingClientRect();
         setStyle(row, '--engi-title-highlight-width',Math.max(0,title.getBoundingClientRect().right-box.left-29+12)+'px');
         setStyle(article, '--engi-header-height',box.height+'px');
+        const contextHeight = article.querySelector('.engi-session-context')?.getBoundingClientRect().height || 0;
+        setStyle(article, '--engi-chat-header-height', (box.height + contextHeight) + 'px');
         const footerHeight=selectedSession===article.dataset.session&&article.querySelector('.engi-composer')?article.querySelector('.engi-session-footer').getBoundingClientRect().height:0;
         setStyle(article, '--engi-session-footer-height',footerHeight+'px');
       }
@@ -2391,6 +2424,8 @@
     }
     let observedChatBody = null;
     const chatResize = new ResizeObserver(scheduleLayout);
+    let observedToolHeaders = new Set();
+    const toolsResize = new ResizeObserver(scheduleLayout);
     const resize=new ResizeObserver(scheduleLayout);resize.observe(list);resize.observe(product.querySelector('.engi-footer'));resize.observe(groups);
     list.addEventListener('scroll',()=>{product.querySelector('.engi-backdrop').style.transform=`translate3d(0,${-list.scrollTop}px,0)`;},{passive:true});
     product.addEventListener('mousedown', event => {
@@ -2480,6 +2515,12 @@
         if (!source || (!session && !source.savedSession) || (session && !session.canRename)) return;
         renameTarget = {session: id, name: source.title, pending: false, error: null};
         renderRepositoryOperation();
+        return;
+      }
+      if (command === 'resume-session') {
+        if (session && !session.authoritative && snapshot.repositoryAction?.phase !== 'opening') {
+          requestRepository({action:'resume_session',session:session.id});
+        }
         return;
       }
       if(command==='session'){openSession(session.id);return;}
@@ -2626,7 +2667,14 @@
           renderRepositoryEntries();
           return;
         }
-        if(!session.request&&!session.sending&&['idle','finished'].includes(session.status)&&session.authoritative!==false&&(text.trim()||images.length)&&Array.from(text).length<=16000) {
+        if (session.failure && session.authoritative === false && !session.request && !session.sending &&
+            (text.trim() || images.length) && Array.from(text).length <= 16000) {
+          if (!options.preview) repositoryLaunchPending = session.id;
+          requestRepository({action:'resume_session',session:session.id,message:text,images});
+          setSnapshot(snapshot);
+          return;
+        }
+        if(!session.request&&!session.sending&&['idle','finished','error'].includes(session.status)&&session.authoritative!==false&&(text.trim()||images.length)&&Array.from(text).length<=16000) {
           if(selectedSession===session.id&&!histories.has(session.id)){
             const current=session.conversation?.[conversationStart(session)];
             if(current)recentStarts.set(session.id,current.id);
@@ -2668,6 +2716,7 @@
     function previewChatModel(sessionId) {
       const session = snapshot.sessions.find(item => item.id === sessionId);
       if (session) return window.EngiViews.sessionModel(session, {
+          native: options.native === true,
         selected:true, expanded:true, splitMode:false, history:session.history || {},
         historyVisible:true, fileHistoryVisible:true, conversationStart:0,
         draft:drafts.get(sessionId) || '', images:imageModels(sessionId),
@@ -2676,6 +2725,7 @@
       });
       const entry = snapshot.repositoryEntries?.find(item => item.id === sessionId);
       return entry && window.EngiViews.repositoryModel(entry, {
+        native: options.native === true,
         session:repositorySession(entry), history:entry.history || {}, selected:true, expanded:true,
         historyVisible:true, draft:repositoryDrafts.get(sessionId) || '', images:imageModels(sessionId),
       });
@@ -2780,15 +2830,27 @@
           if (input.getClientRects().length) resizeComposer(input);
         }
         const previewList = preview.querySelector('.engi-list');
+        previewProduct.style.setProperty('--engi-session-controls-height', previewProduct.querySelector('.engi-session-controls').offsetHeight + 'px');
         if (target === 'sessions') previewList.scrollTop = listScroll;
         if (target === 'chat') {
           const article = preview.querySelector('.engi-list .engi-session');
           const body = article.querySelector('.engi-session-body');
           const footer = article.querySelector('.engi-session-footer');
           article.style.setProperty('--engi-session-footer-height', `${footer.getBoundingClientRect().height}px`);
+          const heading = article.querySelector('.engi-row').getBoundingClientRect().height;
+          const details = article.querySelector('.engi-session-context')?.getBoundingClientRect().height || 0;
+          article.style.setProperty('--engi-header-height', `${heading}px`);
+          article.style.setProperty('--engi-chat-header-height', `${heading + details}px`);
           const position = chatPositions.get(swipe.session);
           clipChatAtComposer(body);
           body.scrollTop = position && !position.followsLatest ? position.top : body.scrollHeight;
+        }
+        if (target === 'panel') {
+          const panel = preview.querySelector('.engi-right-panel');
+          const tabs = panel.querySelector('.engi-right-panel-heading')?.offsetHeight || 0;
+          const toolbar = panel.querySelector('.engi-right-panel-view:not([hidden]) > .engi-pull-request-panel-heading')?.offsetHeight || 0;
+          panel.style.setProperty('--engi-tools-tabs-height', tabs + 'px');
+          panel.style.setProperty('--engi-tools-header-height', (tabs + toolbar) + 'px');
         }
         layoutBackdrop(previewProduct, target === 'panel');
         pagePreview = {host, screen, target, width:bounds.width};
@@ -3138,7 +3200,7 @@
       repositoryMessageStarts.clear();for(const [id,start] of value.repositoryMessageStarts||[])repositoryMessageStarts.set(id,start);
       recentStarts.clear();for(const [id,start] of value.recentStarts||[])recentStarts.set(id,start);
       query=value.query||'';setSnapshot(snapshot);
-      if(value.selectedSession&&snapshot.sessions.some(s=>s.id===value.selectedSession))openSession(value.selectedSession);
+      if(value.selectedSession&&[...snapshot.sessions,...(snapshot.repositoryEntries||[])].some(s=>s.id===value.selectedSession))openSession(value.selectedSession);
       for(const [id,saved] of value.forms||[]){const node=[...groups.children].find(n=>n.dataset.session===id);if(node)restore(node,saved);}
       requestAnimationFrame(()=>{list.scrollTop=value.listScroll||0;});
       if(value.settings){settings.open();if(value.settingsPane)product.querySelector(`[data-live-pane="${CSS.escape(value.settingsPane)}"]`)?.click();}
@@ -3200,6 +3262,8 @@
       for (const id of historyLoads.keys()) clearHistoryLoad(id);
       resize.disconnect();
       chatResize.disconnect();
+      toolsResize.disconnect();
+      observedToolHeaders.clear();
       diffDialog.destroy();
       settings.destroy();
     }

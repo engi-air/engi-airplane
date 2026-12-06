@@ -255,19 +255,21 @@
       }
 
       root.classList.toggle('engi-session-summary', Boolean(summary));
+      const marker = root.querySelector('.engi-session-mark');
+      if (marker) marker.title = model.stopError || '';
       const row = root.querySelector('.engi-row');
       const showStatus = !summary;
       const hadStatus = previous && !summary;
-      updatePart(row, 'status', showStatus ? {status: model.status} : null,
-        hadStatus ? {status: previous.status} : null, updateStatus, 'span');
+      updatePart(row, 'status', showStatus ? {status: model.status, failure: model.stopError} : null,
+        hadStatus ? {status: previous.status, failure: previous.stopError} : null, updateStatus, 'span');
       updatePart(row, 'runs', !model.selected ? model.runCounts || null : null,
         previous && !previous.selected ? previous.runCounts || null : null, updateRunCounts, 'span');
       updatePart(row, 'draft', !model.selected && model.hasDraft ? {} : null,
         previous && !previous.selected && previous.hasDraft ? {} : null, updateDraft, 'span');
       updatePart(row, 'unread', summary && model.unreadCount ? model.unreadCount : null,
         summary && previous?.unreadCount ? previous.unreadCount : null, updateUnread, 'span');
-      updatePart(row, 'actions', model.actions ? {...model.actions, toolbar: Boolean(model.selected)} : null,
-        previous?.actions ? {...previous.actions, toolbar: Boolean(previous.selected)} : null, updateActions, 'span');
+      updatePart(row, 'actions', model.selected && model.actions ? {...model.actions, toolbar: true} : null,
+        previous?.selected && previous.actions ? {...previous.actions, toolbar: true} : null, updateActions, 'span');
       updatePart(row, 'back', model.selected ? {} : null, previous?.selected ? {} : null, updateBack, 'button');
       updatePart(row, 'overview', model.overview, previous?.overview, updateOverview);
       updatePart(row, 'rules', model.rules, previous?.rules, updateRules, 'section');

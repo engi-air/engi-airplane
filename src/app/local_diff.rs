@@ -16,12 +16,15 @@ pub(crate) enum Source {
     All,
     Staged,
     Unstaged,
+    Branch,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Listing {
     directory: String,
+    base: Option<String>,
+    bases: Vec<String>,
     files: Vec<File>,
     selected: Option<Selection>,
 }
@@ -60,7 +63,11 @@ struct FullFile {
 }
 
 pub(crate) fn read(directory: &Path, selected: Option<&str>, source: Source) -> Result<Listing> {
-    read_inner(directory, selected, source, None)
+    read_comparison(directory, selected, source, None)
+}
+
+pub(crate) fn read_comparison(directory: &Path, selected: Option<&str>, source: Source, base: Option<&str>) -> Result<Listing> {
+    read_inner(directory, selected, source, base, None)
 }
 
 pub(crate) fn contents(
@@ -69,11 +76,15 @@ pub(crate) fn contents(
     source: Source,
     revision: &str,
 ) -> Result<FullFiles> {
+    contents_comparison(directory, file, source, None, revision)
+}
+
+pub(crate) fn contents_comparison(directory: &Path, file: &str, source: Source, base: Option<&str>, revision: &str) -> Result<FullFiles> {
     ensure!(
         revision.len() == 64 && revision.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "Invalid diff revision"
     );
-    read_inner(directory, Some(file), source, Some(revision))?
+    read_inner(directory, Some(file), source, base, Some(revision))?
         .selected
         .and_then(|selection| selection.files)
         .context("This file no longer has matching changes. Refresh local changes.")
@@ -83,6 +94,7 @@ fn read_inner(
     directory: &Path,
     selected: Option<&str>,
     source: Source,
+    base: Option<&str>,
     revision: Option<&str>,
 ) -> Result<Listing> {
     ensure!(
@@ -96,6 +108,35 @@ fn read_inner(
         Err(error) if matches!(error.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => None,
         Err(error) => return Err(error.into()),
     };
+    let mut bases = repo.branches(None)?.filter_map(|entry| {
+        let (branch, _) = entry.ok()?;
+        let name = branch.name().ok()??;
+        (!name.ends_with("/HEAD")).then(|| name.to_owned())
+    }).collect::<Vec<_>>();
+    bases.sort();
+    bases.dedup();
+    let mut resolved_base = None;
+    let branch_tree = if matches!(source, Source::Branch) {
+        let name = base.filter(|base| !base.is_empty()).map(str::to_owned)
+            .or_else(|| repo.find_reference("refs/remotes/origin/HEAD").ok()
+                .and_then(|reference| reference.symbolic_target().ok().flatten().map(|target| target.trim_start_matches("refs/remotes/").to_owned())))
+            .or_else(|| ["origin/main", "origin/master", "main", "master"].into_iter()
+                .find(|name| bases.iter().any(|base| base == name)).map(str::to_owned))
+            .context("Select a base branch to compare changes.")?;
+        ensure!(name.len() <= 1024 && !name.contains('\0'), "Invalid base branch");
+        // PR branch names refer to the target repository's remote tracking ref.
+        // Prefer that ref over a potentially stale local branch of the same name.
+        let reference = repo.find_reference(&format!("refs/remotes/origin/{name}"))
+            .or_else(|_| repo.find_reference(&format!("refs/remotes/{name}")))
+            .or_else(|_| repo.find_reference(&format!("refs/heads/{name}")))
+            .with_context(|| format!("Base branch {name} is not available locally. Fetch it and refresh."))?;
+        let base_commit = reference.peel_to_commit()?;
+        let head_commit = repo.head()?.peel_to_commit()?;
+        let ancestor = repo.merge_base(head_commit.id(), base_commit.id())
+            .context("The base branch and current branch have no common ancestor.")?;
+        resolved_base = Some(name);
+        Some(repo.find_commit(ancestor)?.tree()?)
+    } else { None };
     let mut options = DiffOptions::new();
     options
         .update_index(false)
@@ -106,6 +147,7 @@ fn read_inner(
         .max_size(FILE_LIMIT as i64);
     let diff = match source {
         Source::All => repo.diff_tree_to_workdir_with_index(head.as_ref(), Some(&mut options))?,
+        Source::Branch => repo.diff_tree_to_workdir_with_index(branch_tree.as_ref(), Some(&mut options))?,
         Source::Staged => repo.diff_tree_to_index(head.as_ref(), None, Some(&mut options))?,
         Source::Unstaged => repo.diff_index_to_workdir(None, Some(&mut options))?,
     };
@@ -254,6 +296,8 @@ fn read_inner(
     files.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(Listing {
         directory: workdir.to_string_lossy().into_owned(),
+        base: resolved_base,
+        bases,
         files,
         selected: selection,
     })
@@ -426,6 +470,50 @@ mod tests {
         repo.commit(Some("HEAD"), &signature, &signature, "base", &tree, &[])
             .unwrap();
     }
+    #[test]
+    fn branch_changes_use_the_common_ancestor_and_include_working_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let repo = Repository::init(directory.path()).unwrap();
+        let path = directory.path().join("file.txt");
+        std::fs::write(&path, "base\n").unwrap();
+        commit(&repo);
+        let ancestor = repo.head().unwrap().peel_to_commit().unwrap();
+        repo.branch("target", &ancestor, false).unwrap();
+        let commit_edit = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let mut index = repo.index().unwrap();
+            index.add_path(Path::new("file.txt")).unwrap();
+            index.write().unwrap();
+            let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+            let parent = repo.head().unwrap().peel_to_commit().unwrap();
+            let signature = Signature::now("Test", "test@example.invalid").unwrap();
+            repo.commit(Some("HEAD"), &signature, &signature, "edit", &tree, &[&parent]).unwrap()
+        };
+        let feature = commit_edit("committed\n");
+        // Advance the target independently: its new content must not leak into
+        // the PR diff, which is measured from the common ancestor.
+        repo.set_head("refs/heads/target").unwrap();
+        commit_edit("target only\n");
+        repo.set_head_detached(feature).unwrap();
+        std::fs::write(&path, "staged\n").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("file.txt")).unwrap();
+        index.write().unwrap();
+        std::fs::write(&path, "working\n").unwrap();
+        std::fs::write(directory.path().join("new.txt"), "untracked\n").unwrap();
+        let listing = read_comparison(directory.path(), Some("file.txt"), Source::Branch, Some("target")).unwrap();
+        assert_eq!(listing.base.as_deref(), Some("target"));
+        assert!(listing.files.iter().any(|file| file.path == "new.txt" && file.status == "A"));
+        let selected = listing.selected.unwrap();
+        let patch = selected.patch.unwrap();
+        assert!(patch.contains("-base\n") && patch.contains("+working\n"));
+        assert!(!patch.contains("target only"));
+        let files = contents_comparison(directory.path(), "file.txt", Source::Branch, Some("target"), &selected.revision.unwrap()).unwrap();
+        assert_eq!(files.old_file.unwrap().contents, "base\n");
+        assert_eq!(files.new_file.unwrap().contents, "working\n");
+        assert!(read_comparison(directory.path(), None, Source::Branch, Some("missing")).is_err());
+    }
+
     #[test]
     fn full_context_uses_the_matching_head_index_and_worktree_versions() {
         let directory = tempfile::tempdir().unwrap();

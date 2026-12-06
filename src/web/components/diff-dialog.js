@@ -130,12 +130,19 @@
     } catch {}
     const dialog = document.createElement('dialog');
     dialog.className = 'engi-diff-dialog';
-    dialog.setAttribute('aria-label', 'Local changes');
+    dialog.setAttribute('aria-label', 'Changes');
     dialog.tabIndex = -1;
     dialog.innerHTML = `
       <header class="engi-diff-heading">
         <div class="engi-diff-heading-row">
           <button type="button" class="engi-icon-button engi-diff-files-toggle" data-diff-files-toggle aria-expanded="false" aria-label="Changed files" title="Changed files">${icon('folder')}</button>
+          <div class="engi-diff-comparison" role="group" aria-label="Changes to compare">
+            <button type="button" data-diff-mode="all" aria-pressed="true">Local changes</button>
+            <button type="button" data-diff-mode="branch" aria-pressed="false">Branch changes</button>
+          </div>
+          <span class="engi-diff-base" hidden title="Changes since branching from this base, including uncommitted changes">
+            ${icon('branch')}<select data-diff-base hidden aria-label="Base branch"></select>
+          </span>
           <div class="engi-diff-toolbar" aria-label="Diff view">
             <div class="engi-diff-layout-buttons" role="group" aria-label="Diff layout">
               <select data-diff-option="diffStyle" hidden><option value="unified">Unified</option><option value="split">Side by side</option></select>
@@ -155,8 +162,8 @@
             <button type="button" class="engi-icon-button engi-diff-options-toggle" aria-expanded="false" aria-label="View options" title="View options" data-diff-options-toggle>${icon('settings')}</button>
           </div>
           <div class="engi-diff-heading-actions">
-            <button type="button" class="engi-icon-button" data-diff-refresh title="Refresh local changes" aria-label="Refresh local changes">${icon('refresh')}</button>
-            <button type="button" class="engi-icon-button" data-diff-close title="Close local changes" aria-label="Close local changes">${icon('x')}</button>
+            <button type="button" class="engi-icon-button" data-diff-refresh title="Refresh changes" aria-label="Refresh changes">${icon('refresh')}</button>
+            <button type="button" class="engi-icon-button" data-diff-close title="Close changes" aria-label="Close changes">${icon('x')}</button>
           </div>
         </div>
       </header>
@@ -199,7 +206,7 @@
     const layoutButtons = [...dialog.querySelectorAll('[data-diff-layout]')];
     const displayButtons = [...dialog.querySelectorAll('[data-diff-toggle]')];
     const contextStatus = dialog.querySelector('[data-diff-context-status]');
-    let session, context, viewer, request = 0, saveTimer;
+    let session, context, viewer, sessionKey, selection, request = 0, saveTimer;
     let renderedPath = null;
     const optionsKey = 'engi.diffViewerOptions.v1';
     const optionControls = [...dialog.querySelectorAll('[data-diff-option]')];
@@ -222,6 +229,53 @@
         }) : undefined,
       }));
     }
+    const modeButtons = [...dialog.querySelectorAll('[data-diff-mode]')];
+    const baseContainer = dialog.querySelector('.engi-diff-base');
+    const baseControl = dialog.querySelector('[data-diff-base]');
+    const basePicker = createSelectPicker(dialog, baseControl, {
+      icon, name: 'Base branch', beforeOpen: () => closeSelectMenus(),
+    });
+    selectPickers.push(basePicker);
+    function updateComparison(bases = context.bases || [], resolvedBase = context.base) {
+      context.bases = bases;
+      for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.diffMode === context.source));
+      baseContainer.hidden = context.source !== 'branch';
+      const names = [...new Set([resolvedBase, ...bases].filter(Boolean))];
+      baseControl.replaceChildren(...names.map(name => new Option(name, name)));
+      if (!names.length) baseControl.add(new Option('Choose base', ''));
+      baseControl.value = resolvedBase || names[0] || '';
+      basePicker.refresh();
+    }
+    function changeComparison(mode, base) {
+      saveScroll();
+      ++request;
+      viewer?.destroy(); viewer = null;
+      renderedPath = null;
+      code.replaceChildren(); tree.replaceChildren();
+      selection.mode = mode;
+      selection.base = base || null;
+      contexts.set(sessionKey + '|selection', selection);
+      const key = sessionKey + '|' + mode + '|' + (base || '');
+      context = contexts.get(key) || (mode === 'all' ? contexts.get(sessionKey) : null) || {};
+      context.source = mode;
+      context.base = base || null;
+      context.selected = typeof context.selected === 'string' ? context.selected : null;
+      context.collapsed = Array.isArray(context.collapsed) ? context.collapsed : [];
+      context.scrolls = context.scrolls && typeof context.scrolls === 'object' ? context.scrolls : {};
+      context.bases ||= selection.bases || [];
+      contexts.set(key, context);
+      resize(Number.isFinite(context.ratio) ? context.ratio : 0.25);
+      updateComparison();
+      notice.textContent = 'Loading changes…'; notice.hidden = false;
+      persist();
+      read(context.selected, false);
+    }
+    for (const button of modeButtons) button.addEventListener('click', () => {
+      if (button.dataset.diffMode === context.source) return;
+      const base = selection.base || session.pullRequest?.pull_request?.base || null;
+      changeComparison(button.dataset.diffMode, base);
+    });
+    baseControl.addEventListener('change', () => changeComparison('branch', baseControl.value));
     try {
       const saved = JSON.parse(localStorage.getItem(optionsKey));
       if (saved?.options && typeof saved.options === 'object') {
@@ -361,7 +415,7 @@
       }
       tree.replaceChildren(branch(root));
       tree.scrollTop = context.treeScroll || 0;
-      if (!files.length) tree.textContent = 'No local changes';
+      if (!files.length) tree.textContent = 'No changes';
     }
     async function read(file = context.selected, remember = true) {
       if (remember) saveScroll();
@@ -372,9 +426,13 @@
       refresh.disabled = true;
       error.hidden = true;
       try {
-        const listing = await emit({type: 'local_diff', session: session.id, file: file || null, source: context.source});
+        const listing = await emit({type: 'local_diff', session: session.id, file: file || null, source: context.source, base: context.base});
         if (serial !== request || !dialog.open) return;
         if (!Array.isArray(listing?.files)) throw Error('Could not read local changes.');
+        selection.bases = listing.bases || [];
+        if (listing.base) context.base = selection.base = listing.base;
+        contexts.set(sessionKey + '|' + context.source + '|' + (context.base || ''), context);
+        updateComparison(selection.bases, context.base);
         renderTree(listing.files);
         if (!listing.files.some(item => item.path === file)) {
           context.selected = listing.files[0]?.path || null;
@@ -383,13 +441,13 @@
         viewer?.destroy(); viewer = null;
         code.replaceChildren(); renderedPath = null;
         dialog.querySelector('.engi-diff-file').dataset.path = context.selected || '';
-        notice.textContent = listing.selected?.notice || (listing.files.length ? '' : 'No uncommitted changes.');
+        notice.textContent = listing.selected?.notice || (listing.files.length ? '' : context.source === 'branch' ? 'No changes against the base branch.' : 'No uncommitted changes.');
         notice.hidden = !notice.textContent;
         if (listing.selected?.patch) {
           const library = await loadViewer();
           if (serial !== request || !dialog.open) return;
           fillCatalogs(library);
-          const owner = context, file = context.selected, source = context.source;
+          const owner = context, file = context.selected, source = context.source, base = context.base;
           const key = source + ':' + file, revision = listing.selected.revision;
           owner.expansions ||= {};
           let expansion = owner.expansions[key];
@@ -414,7 +472,7 @@
             loadFiles: revision ? async () => {
               if (serial === request) { contextStatus.textContent = 'Loading context…'; contextStatus.hidden = false; }
               try {
-                return await emit({type:'local_diff_contents',session:sessionId,file,source,revision});
+                return await emit({type:'local_diff_contents',session:sessionId,file,source,base,revision});
               } catch (failure) {
                 if (serial === request && dialog.open) { error.textContent = failure.message || String(failure); error.hidden = false; }
                 throw failure;
@@ -435,6 +493,16 @@
       } catch (failure) {
         if (serial === request && dialog.open) {
           error.textContent = failure.message || String(failure); error.hidden = false;
+          notice.hidden = true;
+          if (context.source === 'branch' && !context.bases?.length) {
+            try {
+              const local = await emit({type:'local_diff',session:session.id,source:'all'});
+              if (serial === request && dialog.open) {
+                selection.bases = local.bases || [];
+                updateComparison(selection.bases, context.base);
+              }
+            } catch {}
+          }
         }
       } finally {
         if (serial === request) { refresh.classList.remove('is-loading'); refresh.disabled = false; }
@@ -514,26 +582,16 @@
         closeSelectMenus();
         showFiles(false);
         if (dialog.open) saveScroll();
+        context = null; renderedPath = null;
         session = source;
-        const key = source.id + '|' + (source.fullDirectory || source.directory || '');
-        context = contexts.get(key) || {};
-        context.source = 'all';
-        for (const picker of selectPickers) picker.refresh();
-        context.selected = typeof context.selected === 'string' ? context.selected : null;
-        context.collapsed = Array.isArray(context.collapsed) ? context.collapsed : [];
-        context.scrolls = context.scrolls && typeof context.scrolls === 'object' ? context.scrolls : {};
-        contexts.set(key, context);
-        resize(Number.isFinite(context.ratio) ? context.ratio : 0.25);
-        viewer?.destroy(); viewer = null;
-        code.replaceChildren(); tree.replaceChildren();
-        renderedPath = null;
-        notice.textContent = 'Loading local changes…'; notice.hidden = false;
-        dialog.querySelector('.engi-diff-file').dataset.path = context.selected || '';
+        sessionKey = source.id + '|' + (source.fullDirectory || source.directory || '');
+        selection = contexts.get(sessionKey + '|selection') || {mode: 'all', base: null};
+        if (!['all', 'branch'].includes(selection.mode)) selection.mode = 'all';
         if (!dialog.open) {
           dialog.showModal();
           dialog.focus({preventScroll: true});
         }
-        read(context.selected, false);
+        changeComparison(selection.mode, selection.base || source.pullRequest?.pull_request?.base || null);
       },
       destroy() { for (const picker of selectPickers) picker.destroy(); saveScroll(); clearTimeout(saveTimer); ++request; viewer?.destroy(); dialog.remove(); },
     };

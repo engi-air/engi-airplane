@@ -5,7 +5,7 @@
   let state=null, saved=null, configured={}, serial=0, lastSize=0;
   const post=value=>window.webkit.messageHandlers.monitor.postMessage(value);
   const checkpointPresentation=()=>{
-    if(!window.engi||!state)return;
+    if(!window.engi||!state||saved)return;
     const value=window.engi.presentation();value.pendingMessages=[...messages];post({native:'presentation',value});
   };
   function request(event){
@@ -73,8 +73,14 @@
       const first=!root.dataset.nativeLoaded;
       render();
       if(first){root.dataset.nativeLoaded="true";root.querySelector(".engi-product").focus({preventScroll:true});}
+      const restoredSelection = saved?.selectedSession;
       if(saved){const restore=saved;saved=null;window.engi.restorePresentation(restore);render();}
-      if(configured.pending){window.engi.configure(configured.pending);delete configured.pending;}
+      if(configured.pending){
+        const initial = configured.pending;delete configured.pending;
+        // A restored chat takes precedence over an old native focus command.
+        if(restoredSelection)delete initial.focusSession;
+        window.engi.configure(initial);
+      }
       checkpointPresentation();
     },
     reply(value){
@@ -92,9 +98,10 @@
     readClipboard:()=>request({type:'clipboard'}),
     readClipboardImages:()=>request({type:'clipboard-images'}),
   };
-  window.engi=window.EngiMonitor.mount(root,send,{live:true,native:true,observeChats:true});
+  window.engi=window.EngiMonitor.mount(root,send,{live:true,native:true,observeChats:true,onPresentationChange:checkpointPresentation});
   for(const type of ['input','change','click','scroll'])root.addEventListener(type,()=>queueMicrotask(checkpointPresentation),true);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change',render);
   document.addEventListener('keydown',event=>{if(!event.defaultPrevented&&event.key==='Escape'&&!root.querySelector('.is-settings')&&!root.classList.contains('engi-session-mode')){event.preventDefault();send({type:'close'});}});
+  window.addEventListener('pagehide',checkpointPresentation);
   post({native:'ready'});
 })();

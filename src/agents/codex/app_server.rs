@@ -423,7 +423,7 @@ fn open_managed_at(
     );
     if message.is_some() {
         ensure!(
-            runtime::activity(&result["thread"]["status"]) == Some(Activity::Idle),
+            accepts_new_turn(&result["thread"]["status"]),
             "This conversation is already busy. Wait for it to finish before sending."
         );
     }
@@ -441,6 +441,10 @@ fn open_managed_at(
         )?;
     }
     Ok(result)
+}
+
+fn accepts_new_turn(status: &Value) -> bool {
+    runtime::activity(status) == Some(Activity::Idle) || status["type"] == "systemError"
 }
 
 impl Connection {
@@ -654,7 +658,7 @@ impl Connection {
             ensure!(
                 self.views
                     .get(&command.session)
-                    .is_some_and(|v| v.activity == Activity::Idle && v.pending.is_empty()),
+                    .is_some_and(|v| matches!(v.activity, Activity::Idle | Activity::Unknown) && v.pending.is_empty()),
                 "Terminal session is unavailable or busy."
             );
             ensure!(
@@ -667,7 +671,7 @@ impl Connection {
             )?;
             ensure!(
                 fresh["thread"]["id"] == command.session
-                    && runtime::activity(&fresh["thread"]["status"]) == Some(Activity::Idle),
+                    && accepts_new_turn(&fresh["thread"]["status"]),
                 "Terminal session is no longer idle."
             );
             ensure!(
@@ -675,7 +679,7 @@ impl Connection {
                     && self
                         .views
                         .get(&command.session)
-                        .is_some_and(|v| v.activity == Activity::Idle && v.pending.is_empty()),
+                        .is_some_and(|v| matches!(v.activity, Activity::Idle | Activity::Unknown) && v.pending.is_empty()),
                 "Terminal session changed before sending."
             );
             self.next += 1;
@@ -1357,6 +1361,34 @@ mod tests {
     }
 
     #[test]
+    fn explicit_resume_attaches_the_saved_thread_without_replaying_a_turn() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("resume.sock");
+        let cwd = directory.path().canonicalize().unwrap();
+        let expected = cwd.clone();
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws);
+            write(&mut ws, json!({"id":init["id"],"result":{}}));
+            assert_eq!(read(&mut ws)["method"], "initialized");
+            let resume = read(&mut ws);
+            assert_eq!(resume["method"], "thread/resume");
+            assert_eq!(resume["params"], json!({"threadId":"saved-error","excludeTurns":true}));
+            write(&mut ws, json!({"id":resume["id"],"result":{"thread":{"id":"saved-error","cwd":expected,"status":{"type":"systemError"}}}}));
+            assert!(ws.read().is_err(), "Resume alone must not retry the failed turn");
+        });
+        let mut registered = false;
+        open_managed_at(&path, &cwd, Some("saved-error"), None, &[], |_| {
+            registered = true; Ok(())
+        }).unwrap();
+        assert!(registered);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn rename_changes_metadata_without_resuming_or_starting_a_turn() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rename.sock");
@@ -1891,6 +1923,12 @@ mod tests {
         images: Vec<String>,
         peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
     ) -> Result<(), String> {
+        message_probe_with_state(images, Activity::Idle, peer)
+    }
+    fn message_probe_with_state(
+        images: Vec<String>, activity: Activity,
+        peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
+    ) -> Result<(), String> {
         let (socket, other) = UnixStream::pair().unwrap();
         socket
             .set_read_timeout(Some(Duration::from_millis(100)))
@@ -1909,7 +1947,7 @@ mod tests {
             views: HashMap::from([(
                 "terminal".into(),
                 View {
-                    activity: Activity::Idle,
+                    activity,
                     pending: vec![],
                     progress: None,
                     item: None,
@@ -1970,6 +2008,24 @@ mod tests {
             write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
         }).is_ok());
     }
+    #[test]
+    fn a_new_explicit_message_can_start_after_a_terminal_system_error() {
+        assert!(message_probe_with_state(vec![], Activity::Unknown, |ws| {
+            message_loaded(ws, true);
+            let fresh = read(ws);
+            assert_eq!(fresh["method"], "thread/read");
+            write(ws, json!({"id":fresh["id"],"result":{"thread":{"id":"terminal","status":{"type":"systemError"}}}}));
+            let turn = read(ws);
+            assert_eq!(turn["method"], "turn/start");
+            assert_eq!(turn["params"]["input"][0]["text"], "Synthetic message");
+            assert_eq!(turn["params"].as_object().unwrap().len(), 3);
+            write(ws, json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
+        }).is_ok());
+        assert!(!accepts_new_turn(&json!({"type":"active"})));
+        assert!(!accepts_new_turn(&json!({"type":"notLoaded"})));
+        assert!(!accepts_new_turn(&json!({"type":"unrecognized"})));
+    }
+
     #[test]
     fn image_heavy_server_replies_do_not_disconnect_message_delivery() {
         assert!(message_probe(|ws| {

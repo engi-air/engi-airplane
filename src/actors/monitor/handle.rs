@@ -28,19 +28,25 @@ impl Handle {
             .map_err(|_| "Monitor stopped while reading sent messages".to_owned())?
     }
     pub async fn local_diff(&self, session: &str, file: Option<String>, source: crate::app::local_diff::Source) -> Result<crate::app::local_diff::Listing, String> {
+        self.comparison_diff(session, file, source, None).await
+    }
+    pub async fn comparison_diff(&self, session: &str, file: Option<String>, source: crate::app::local_diff::Source, base: Option<String>) -> Result<crate::app::local_diff::Listing, String> {
         let directory = self.snapshot().script_directory(session).ok_or("Session directory is unavailable")?;
         let permit = diff_reader_permit()?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crate::app::local_diff::read(&directory, file.as_deref(), source).map_err(|error| error.to_string())
+            crate::app::local_diff::read_comparison(&directory, file.as_deref(), source, base.as_deref()).map_err(|error| error.to_string())
         }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
     }
     pub async fn local_diff_contents(&self, session: &str, file: String, source: crate::app::local_diff::Source, revision: String) -> Result<crate::app::local_diff::FullFiles, String> {
+        self.comparison_diff_contents(session, file, source, None, revision).await
+    }
+    pub async fn comparison_diff_contents(&self, session: &str, file: String, source: crate::app::local_diff::Source, base: Option<String>, revision: String) -> Result<crate::app::local_diff::FullFiles, String> {
         let directory = self.snapshot().script_directory(session).ok_or("Session directory is unavailable")?;
         let permit = diff_reader_permit()?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crate::app::local_diff::contents(&directory, &file, source, &revision).map_err(|error| error.to_string())
+            crate::app::local_diff::contents_comparison(&directory, &file, source, base.as_deref(), &revision).map_err(|error| error.to_string())
         }).await.map_err(|error| format!("Diff reader stopped: {error}"))?
     }
     pub async fn scripts(&self, session: &str) -> Result<crate::app::session_scripts::Listing, String> {

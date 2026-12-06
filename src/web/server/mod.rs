@@ -1146,8 +1146,8 @@ enum Input {
     },
     #[serde(rename = "reset-credits")]
     UsageResets,
-    LocalDiffContents { session: String, file: String, revision: String, #[serde(default)] source: crate::app::local_diff::Source },
-    LocalDiff { session: String, #[serde(default)] file: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
+    LocalDiffContents { session: String, file: String, revision: String, #[serde(default)] base: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
+    LocalDiff { session: String, #[serde(default)] base: Option<String>, #[serde(default)] file: Option<String>, #[serde(default)] source: crate::app::local_diff::Source },
     Scripts { session: String },
     Script { request: crate::app::script_runner::Request },
     PullRequestDetails { session: String, #[serde(default)] force: bool },
@@ -1244,8 +1244,8 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
             return Ok(serde_json::to_value(reply)?);
         }
-        Input::LocalDiffContents { session, file, source, revision } => {
-            let files = context.monitor.local_diff_contents(&session, file, source, revision).await.map_err(anyhow::Error::msg)?;
+        Input::LocalDiffContents { session, file, source, base, revision } => {
+            let files = context.monitor.comparison_diff_contents(&session, file, source, base, revision).await.map_err(anyhow::Error::msg)?;
             let authorized = {
                 let auth = context.auth.lock().unwrap();
                 auth.active && auth.devices.values().any(|current| current.id == device.id
@@ -1254,8 +1254,8 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
             return Ok(serde_json::to_value(files)?);
         }
-        Input::LocalDiff { session, file, source } => {
-            let listing = context.monitor.local_diff(&session, file, source).await.map_err(anyhow::Error::msg)?;
+        Input::LocalDiff { session, file, source, base } => {
+            let listing = context.monitor.comparison_diff(&session, file, source, base).await.map_err(anyhow::Error::msg)?;
             let authorized = {
                 let auth = context.auth.lock().unwrap();
                 auth.active && auth.devices.values().any(|current| current.id == device.id
