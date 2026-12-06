@@ -1134,6 +1134,7 @@ fn tool_output_section() -> String {"output".into()}
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
+    PinSession { session: String, pinned: bool },
     #[serde(rename = "repository-action")]
     RepositoryAction {
         request: crate::domain::repository_action::Request,
@@ -1224,6 +1225,16 @@ async fn command(
 async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Result<Value> {
     let state = context.monitor.snapshot();
     let command = match input {
+        Input::PinSession { session, pinned } => {
+            context.monitor.pin_session(session, pinned).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(json!({"accepted":true}));
+        }
         Input::ObserveChats { sessions } => {
             anyhow::ensure!(sessions.len() <= 32 && sessions.iter().all(|session| session.len() <= 8192), "Invalid chat observer list");
             for session in &sessions {

@@ -199,7 +199,7 @@ fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
             app.as_object_mut().unwrap().remove("icon_path");
         }
     }
-    json!({"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+    json!({"pinnedSessions":state.pinned_sessions,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
 }
 fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Value> {
     state.repository_candidates().into_iter().map(|entry| {

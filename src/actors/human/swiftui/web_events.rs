@@ -87,6 +87,12 @@ pub(super) async fn execute(
         return handle.sent_messages(session, before).await
             .and_then(|page| serde_json::to_value(page).map_err(|error| error.to_string()));
     }
+    if kind == "pin_session" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        let pinned = event["pinned"].as_bool().ok_or("Missing pinned state")?;
+        handle.pin_session(session.into(), pinned).await?;
+        return Ok(json!({"accepted":true}));
+    }
     if kind == "settings" {
         return crate::web::native_settings(handle, event["setting"].clone())
             .await

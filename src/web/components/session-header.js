@@ -86,6 +86,18 @@
       root.innerHTML = statusMarkup(model);
     }
 
+    function updatePin(root, pinned, previous = null) {
+      if (previous === null) {
+        root.type = 'button';
+        root.className = 'engi-icon-button engi-session-pin';
+        root.dataset.command = 'toggle-session-pin';
+        root.innerHTML = icon('pin');
+      }
+      root.title = pinned ? 'Unpin session' : 'Pin session';
+      root.setAttribute('aria-label', root.title);
+      root.setAttribute('aria-pressed', String(pinned));
+    }
+
     function updateDraft(root, model, previous = null) {
       if (previous !== null) return;
       root.className = 'engi-session-draft';
@@ -195,6 +207,7 @@
             <template data-slot="runs"></template>
             <template data-slot="draft"></template>
             <template data-slot="unread"></template>
+            <template data-slot="pin"></template>
             <template data-slot="actions"></template>
             <template data-slot="overview"></template>
             <template data-slot="header-pr"></template>
@@ -255,6 +268,8 @@
       }
 
       root.classList.toggle('engi-session-summary', Boolean(summary));
+      root.classList.toggle('is-pinned', Boolean(model.pinned));
+      root.style.order = String(model.pinOrder || 0);
       const marker = root.querySelector('.engi-session-mark');
       if (marker) marker.title = model.stopError || '';
       const row = root.querySelector('.engi-row');
@@ -268,6 +283,8 @@
         previous && !previous.selected && previous.hasDraft ? {} : null, updateDraft, 'span');
       updatePart(row, 'unread', summary && model.unreadCount ? model.unreadCount : null,
         summary && previous?.unreadCount ? previous.unreadCount : null, updateUnread, 'span');
+      updatePart(row, 'pin', !model.selected ? Boolean(model.pinned) : null,
+        previous && !previous.selected ? Boolean(previous.pinned) : null, updatePin, 'button');
       updatePart(row, 'actions', model.selected && model.actions ? {...model.actions, toolbar: true} : null,
         previous?.selected && previous.actions ? {...previous.actions, toolbar: true} : null, updateActions, 'span');
       updatePart(row, 'back', model.selected ? {} : null, previous?.selected ? {} : null, updateBack, 'button');

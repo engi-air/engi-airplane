@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, watch};
 pub use state::*;
 pub(crate) mod auto_allow;
 mod input_history;
+mod pinned_sessions;
 mod chat_history;
 mod pull_requests;
 mod pull_request_details;
@@ -42,6 +43,8 @@ pub(crate) async fn run(
 ) {
     let published = published.into();
     let mut state = State::default();
+    let mut pins = pinned_sessions::Store::load().await;
+    state.pinned_sessions = pins.entries.clone();
     let github = crate::app::github_auth::GitHub::new(tokio::runtime::Handle::current());
     #[cfg(not(test))]
     { let source = github.clone(); let _ = tokio::task::spawn_blocking(move || source.load()).await; }
@@ -295,6 +298,20 @@ pub(crate) async fn run(
                 if force {
                     state.frontend_reload = state.frontend_reload.saturating_add(1);
                 }
+            }
+            Command::PinSession { session, pinned, reply } => {
+                let result = if let Some(key) = pinned_sessions::key(&state, &session, pinned) {
+                    pins.set(key, pinned).await.map_err(|error| error.to_string())
+                } else {
+                    Err("Session is no longer available".into())
+                };
+                if result.is_ok() && state.pinned_sessions != pins.entries {
+                    state.pinned_sessions = pins.entries.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                let _ = reply.send(result);
+                continue;
             }
             Command::Script { client, request, reply } => {
                 let directory = if matches!(&request, crate::app::script_runner::Request::Start { .. }) {

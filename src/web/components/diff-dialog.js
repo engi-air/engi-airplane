@@ -367,18 +367,31 @@
       separator.setAttribute('aria-valuenow', Math.round(context.ratio * 100));
     }
     function renderTree(files) {
-      const root = {children: new Map()};
+      const root = {children: new Map(), statuses: new Set()};
+      function fileIcon(name) {
+        const extension = name.split('.').pop().toLowerCase();
+        if (extension === 'rs') return {kind: 'rust', markup: `<span class="engi-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="2 1" stroke-width="3"/><text x="12" y="16" text-anchor="middle" fill="currentColor" stroke="none" font-size="12" font-weight="700" font-family="monospace">R</text></svg></span>`};
+        if (extension === 'py') return {kind: 'python', markup: icon('python')};
+        if (['sh', 'bash', 'zsh'].includes(extension)) return {kind: 'shell', markup: icon('terminal')};
+        if (['toml', 'yaml', 'yml', 'json', 'ini', 'conf'].includes(extension)) return {kind: 'config', markup: icon('settings')};
+        if (/^readme(?:\.|$)/i.test(name)) return {kind: 'markdown', markup: icon('info')};
+        if (['md', 'mdx'].includes(extension)) return {kind: 'markdown', markup: icon('arrow-down')};
+        return {kind: 'source', markup: icon('diff')};
+      }
       for (const file of files) {
         let node = root;
         const parts = file.path.split('/');
         parts.forEach((name, index) => {
-          if (!node.children.has(name)) node.children.set(name, {name, children: new Map()});
+          node.statuses.add(file.status);
+          if (!node.children.has(name)) node.children.set(name, {name, children: new Map(), statuses: new Set()});
           node = node.children.get(name);
+          node.statuses.add(file.status);
           if (index === parts.length - 1) node.file = file;
         });
       }
-      function branch(node, prefix = '') {
+      function branch(node, prefix = '', depth = 0) {
         const list = document.createElement('ul');
+        list.style.setProperty('--engi-tree-depth', depth);
         const entries = [...node.children.values()].sort((a, b) => Boolean(a.file) - Boolean(b.file) || a.name.localeCompare(b.name));
         for (const child of entries) {
           const path = prefix + child.name;
@@ -391,7 +404,9 @@
             button.dataset.diffFile = child.file.path;
             button.title = child.file.path;
             button.setAttribute('aria-current', String(child.file.path === context.selected));
-            button.innerHTML = icon('diff');
+            const fileType = fileIcon(child.name);
+            button.dataset.fileKind = fileType.kind;
+            button.innerHTML = fileType.markup;
             button.append(label);
             const status = document.createElement('small');
             status.textContent = child.file.status;
@@ -399,13 +414,20 @@
             button.append(status);
           } else {
             button.dataset.diffFolder = path;
-            button.innerHTML = icon('folder');
+            button.innerHTML = icon('chevron-down');
+            button.title = path;
             button.append(label);
             button.setAttribute('aria-expanded', String(!context.collapsed.includes(path)));
+            const status = document.createElement('small');
+            status.className = 'engi-diff-folder-status';
+            status.dataset.status = child.statuses.size === 1 ? [...child.statuses][0] : 'M';
+            status.title = 'Contains changed files';
+            status.setAttribute('aria-label', status.title);
+            button.append(status);
           }
           row.append(button);
           if (!child.file) {
-            const nested = branch(child, path + '/');
+            const nested = branch(child, path + '/', depth + 1);
             nested.hidden = context.collapsed.includes(path);
             row.append(nested);
           }

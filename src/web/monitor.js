@@ -1882,7 +1882,8 @@
         return counts;
       }, {});
       let cursor = groups.firstElementChild;
-      for (const session of snapshot.sessions) {
+      for (const session of [...snapshot.sessions].sort((a, b) =>
+        window.EngiViews.sessionPin(snapshot, a).pinOrder - window.EngiViews.sessionPin(snapshot, b).pinOrder)) {
         if (session.expanded && !initializedSessions.has(session.id)) expanded.add(session.id);
         if (session.request && !historySignatures.has(session.id + ':' + session.request.context)) { expanded.add(session.id); historySignatures.set(session.id + ':' + session.request.context,true); }
         if(!historyInitialized.has(session.id)){
@@ -1900,6 +1901,7 @@
           loading: session.history?.loading || Boolean(load && !load.finished),
         };
         const model = window.EngiViews.sessionModel(session, {
+          ...window.EngiViews.sessionPin(snapshot, session),
           native: options.native === true,
           splitMode,
           selected: selectedSession === session.id,
@@ -2020,6 +2022,7 @@
         }
       }
       const models = entries.map(entry => window.EngiViews.repositoryModel(entry, {
+        ...window.EngiViews.sessionPin(snapshot, entry),
         native: options.native === true,
         session: repositorySession(entry),
         history: {...entry.history, loading: entry.history?.loading || Boolean(historyLoads.get(entry.id) && !historyLoads.get(entry.id).finished)},
@@ -2036,6 +2039,7 @@
         expanded: expandedRepositoryEntries.has(entry.id) || selectedSession === entry.id,
         selected: selectedSession === entry.id,
       }));
+      models.sort((a, b) => a.pinOrder - b.pinOrder);
       for (const model of models) model.runCounts = runCounts(model.id);
       const reading = entries.some(entry => entry.id === selectedSession)
         ? readingPosition(sessionNode(selectedSession)) : null;
@@ -2100,8 +2104,9 @@
       sessionRail.hidden = !splitMode;
       if (!splitMode) return;
       // Requests stay in the selected chat; other sessions expose them in the rail.
-      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].map(model => ({
+      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].sort((a, b) => a.pinOrder - b.pinOrder).map(model => ({
         _key: model._key, id: model.id, title: model.title, filter: query,
+        pinned: model.pinned, pinOrder: model.pinOrder,
         status: model.status, stopError: model.stopError, expanded: true, selected: false,
         repository: model.repository || null, metadata: model.metadata,
         pullRequest: model.pullRequest, hasDraft: model.hasDraft, runCounts: runCounts(model.id), unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
@@ -2530,7 +2535,30 @@
         return;
       }
       const session=sessionFor(button), command=button.dataset.command;
-      if (command === 'local-diff') { if (session) diffDialog.open(session); return; }
+      if (command === 'toggle-session-pin') {
+        const id = button.closest('.engi-session')?.dataset.session;
+        const source = session || (snapshot.repositoryEntries || []).find(entry => entry.id === id);
+        if (!source || button.disabled) return;
+        const pin = window.EngiViews.sessionPin(snapshot, source);
+        if (options.preview) {
+          const keys = snapshot.pinnedSessions || [];
+          setSnapshot({...snapshot, pinnedSessions: pin.pinned
+            ? keys.filter(key => key !== pin.pinKey) : [...keys, pin.pinKey]});
+          return;
+        }
+        button.disabled = true;
+        Promise.resolve(emit({type: 'pin_session', session: pin.pinKey, pinned: !pin.pinned}))
+          .catch(error => { button.title = error.message || 'Could not save pinned session'; })
+          .finally(() => { button.disabled = false; });
+        return;
+      }
+      if (command === 'local-diff') {
+        const id = button.closest('.engi-session')?.dataset.session;
+        const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === id);
+        const source = session || (entry ? repositorySession(entry) : null);
+        if (source) diffDialog.open(source);
+        return;
+      }
       if (button.hasAttribute('data-pr-comments')) {
         const url = button.dataset.prUrl;
         if (!splitMode && !compactPullRequest) {
@@ -2755,6 +2783,7 @@
     function previewChatModel(sessionId) {
       const session = snapshot.sessions.find(item => item.id === sessionId);
       if (session) return window.EngiViews.sessionModel(session, {
+          ...window.EngiViews.sessionPin(snapshot, session),
           native: options.native === true,
         selected:true, expanded:true, splitMode:false, history:session.history || {},
         historyVisible:true, fileHistoryVisible:true, conversationStart:0,
@@ -2764,6 +2793,7 @@
       });
       const entry = snapshot.repositoryEntries?.find(item => item.id === sessionId);
       return entry && window.EngiViews.repositoryModel(entry, {
+        ...window.EngiViews.sessionPin(snapshot, entry),
         native: options.native === true,
         session:repositorySession(entry), history:entry.history || {}, selected:true, expanded:true,
         historyVisible:true, draft:repositoryDrafts.get(sessionId) || '', images:imageModels(sessionId),

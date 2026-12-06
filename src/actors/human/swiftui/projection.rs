@@ -32,6 +32,7 @@ pub(crate) fn project(state: &State, error: Option<&str>) -> Value {
 
     json!({
         "repositoryEntries": repository_entries(state),
+        "pinnedSessions": state.pinned_sessions,
         "repositoryAction": state.repository_action,
         "revision": state.revision,
         "version": state.versions.current,
@@ -241,6 +242,7 @@ pub(super) fn delta(previous: &Value, current: &Value, revision: u64) -> Value {
         "webBusy",
         "pullRequestDetails",
         "repositoryEntries",
+        "pinnedSessions",
         "repositoryAction",
     ] {
         if previous[key] != current[key] {

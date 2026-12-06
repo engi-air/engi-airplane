@@ -94,6 +94,9 @@
         repositoryAction: 'open', candidate: entry.id, target: destination.target,
       });
     }
+    if (available) {
+      actions.push(...(model.actions?.items || []).filter(action => action.command === 'local-diff'));
+    }
     if (entry.savedSession) actions.push({_key: 'rename', command: 'rename', icon: 'edit', label: 'Rename…', separator: true});
     for (const button of buttons) {
       actions.push({

@@ -192,10 +192,10 @@
  async function send(event){
   try{
    if(['ready','size','expansion'].includes(event.type))return;
-   if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
+   if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action','pin_session'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
    if(mode!=='live'&&event.type==='script'&&event.request?.action!=='poll')throw Error('Switch Diagnostics to Live to run or control scripts.');
    if(event.type==='observe_chats')return await api('/api/command',event);
-   if(event.type==='repository-action')return await api('/api/command',event);
+   if(event.type==='repository-action'||event.type==='pin_session')return await api('/api/command',event);
    if(event.type==='settings')return await api('/api/command',event);
    if(event.type==='copy'){
     if(navigator.clipboard)await navigator.clipboard.writeText(event.text);else{const input=document.createElement('textarea');input.value=event.text;document.body.append(input);input.select();document.execCommand('copy');input.remove();}return;

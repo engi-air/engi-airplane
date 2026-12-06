@@ -2119,7 +2119,7 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview .engi-new-folders .engi-action {text-align:left;overflow-wrap:anywhere;}
 
 /* A modal diff workspace; the patch renderer is loaded only when first needed. */
-#engi-ui-preview .engi-diff-dialog {width:min(1240px,96vw);max-width:96vw;height:min(860px,92dvh);max-height:92dvh;padding:0;border:1px solid light-dark(#c8c3d6,#494258);border-radius:18px;background:light-dark(#f5f3f9,#211e2c);color:var(--engi-text);box-shadow:0 24px 80px #0007;overflow:hidden;}
+#engi-ui-preview .engi-diff-dialog {--engi-diff-window-inset:20px;position:fixed;inset:30px var(--engi-diff-window-inset) var(--engi-diff-window-inset);margin:0;width:calc(100vw - 2 * var(--engi-diff-window-inset));max-width:calc(100vw - 2 * var(--engi-diff-window-inset));height:calc(100dvh - 30px - var(--engi-diff-window-inset));max-height:calc(100dvh - 30px - var(--engi-diff-window-inset));padding:0;border:1px solid light-dark(#c8c3d6,#494258);border-radius:18px;background:light-dark(#f5f3f9,#211e2c);color:var(--engi-text);box-shadow:0 24px 80px #0007;overflow:hidden;}
 #engi-ui-preview:not(.engi-split-mode) .engi-diff-dialog {position:fixed;inset:0;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none;box-sizing:border-box;}
 #engi-ui-preview .engi-diff-dialog[open] {display:flex;flex-direction:column;}
 #engi-ui-preview .engi-diff-dialog::backdrop {background:#08071080;}
@@ -2859,3 +2859,53 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview .engi-agent-output .xterm-viewport::-webkit-scrollbar-track {background:transparent;}
 #engi-ui-preview .engi-agent-panel > p {font-size:13px;color:var(--engi-secondary);}
 #engi-ui-preview .engi-agent-panel [role="alert"] {color:#f18a79;}
+
+/* Pins share the card heading controls, without adding a separate toolbar. */
+#engi-ui-preview .engi-session-pin {
+  display:inline-flex;align-items:center;justify-content:center;align-self:center;
+  flex-shrink:0;margin-left:auto;padding:0;line-height:0;color:var(--engi-secondary);
+}
+#engi-ui-preview .engi-session-pin > .engi-icon {display:flex;align-items:center;justify-content:center;line-height:0;}
+/* The title consumes spare space; indicators and pin stay in one trailing group. */
+#engi-ui-preview .engi-product .engi-session > .engi-row:has(> .engi-session-pin) > .engi-open {flex:1 1 auto;}
+#engi-ui-preview .engi-product .engi-session > .engi-row:has(> .engi-session-pin) > :is(.engi-state-slot,.engi-run-counts,.engi-session-draft,.engi-session-unread,.engi-session-pin) {margin-left:6px;}
+#engi-ui-preview .engi-session-pin[aria-pressed="true"] {color:var(--engi-text);}
+@media (hover:hover) {
+  #engi-ui-preview .engi-session:not(.is-pinned):hover > .engi-row > .engi-session-pin:not(:hover):not(:focus-visible) > .engi-icon {color:var(--engi-tertiary);opacity:.65;}
+  #engi-ui-preview .engi-session:not(.is-pinned):not(:hover):not(:focus-within) > .engi-row > .engi-session-pin {display:none;}
+}
+/* Flatten only the compact overview, so live and saved pins share one ordering. */
+#engi-ui-preview:not(.engi-split-mode):not(.engi-session-mode):not(.engi-pr-mode) .engi-product:not(.is-settings) .engi-list {
+  display:flex;flex-direction:column;padding-inline:var(--engi-list-inline-padding);
+}
+#engi-ui-preview:not(.engi-split-mode):not(.engi-session-mode):not(.engi-pr-mode) .engi-product:not(.is-settings) .engi-list > :is(.engi-session-groups,.engi-repository-entries) {display:contents;}
+#engi-ui-preview:not(.engi-split-mode):not(.engi-session-mode):not(.engi-pr-mode) .engi-product:not(.is-settings) .engi-list > :is(.engi-session-groups,.engi-repository-entries) > .engi-session {flex:0 0 auto;}
+#engi-ui-preview:not(.engi-split-mode):not(.engi-session-mode):not(.engi-pr-mode) .engi-product:not(.is-settings) .engi-list > .engi-status-note {order:-513;flex:0 0 auto;}
+
+/* Explorer rows span the sidebar; nesting changes content indentation only. */
+#engi-ui-preview .engi-diff-tree {padding:8px 6px;font-size:12px;}
+#engi-ui-preview .engi-diff-tree ul {position:relative;}
+#engi-ui-preview .engi-diff-tree ul ul {padding-left:0;}
+#engi-ui-preview .engi-diff-tree ul ul::before {
+  content:"";position:absolute;top:0;bottom:0;left:calc(16px * var(--engi-tree-depth));
+  width:1px;background:light-dark(#776d8228,#b8afbf26);pointer-events:none;
+}
+#engi-ui-preview .engi-diff-tree button {
+  position:relative;min-height:26px;padding:3px 10px 3px calc(8px + 16px * var(--engi-tree-depth));
+  gap:6px;border-radius:5px;line-height:20px;
+}
+#engi-ui-preview .engi-diff-tree button[data-diff-file] {padding-left:calc(24px + 16px * var(--engi-tree-depth));}
+#engi-ui-preview .engi-diff-tree button[aria-current="true"] {background:light-dark(#786c982b,#b8a0e62c);box-shadow:none;}
+#engi-ui-preview .engi-diff-tree .engi-icon {display:flex;align-items:center;width:15px;height:15px;opacity:1;color:var(--engi-secondary);}
+#engi-ui-preview .engi-diff-tree [data-diff-folder][aria-expanded="false"] > .engi-icon {transform:rotate(-90deg);}
+#engi-ui-preview .engi-diff-tree [data-file-kind="rust"] > .engi-icon,
+#engi-ui-preview .engi-diff-tree [data-file-kind="config"] > .engi-icon {color:light-dark(#607579,#849b9d);}
+#engi-ui-preview .engi-diff-tree [data-file-kind="markdown"] > .engi-icon {color:light-dark(#287f9b,#55aac1);}
+#engi-ui-preview .engi-diff-tree small {flex:0 0 auto;min-width:12px;text-align:center;opacity:1;font-size:10px;font-weight:600;line-height:20px;}
+#engi-ui-preview .engi-diff-tree [data-status="M"],
+#engi-ui-preview .engi-diff-tree [data-status="T"] {color:light-dark(#92753e,#baa16e);}
+#engi-ui-preview .engi-diff-tree [data-status="R"] {color:light-dark(#3d7c78,#79b6af);}
+#engi-ui-preview .engi-diff-tree [data-status="U"] {color:light-dark(#b13242,#f18494);}
+#engi-ui-preview .engi-diff-tree small.engi-diff-folder-status {
+  min-width:0;width:6px;height:6px;margin-right:3px;border-radius:50%;background:currentColor;
+}

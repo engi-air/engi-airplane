@@ -6,6 +6,15 @@ pub struct Handle {
     pub(crate) state: watch::Receiver<Arc<State>>,
 }
 impl Handle {
+    pub async fn pin_session(&self, session: String, pinned: bool) -> Result<(), String> {
+        if session.is_empty() || session.len() > 8192 || session.contains('\0') {
+            return Err("Invalid session".into());
+        }
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.enqueue(Command::PinSession { session, pinned, reply }).await?;
+        result.await.map_err(|_| "Monitor stopped while saving pinned sessions".to_owned())?
+    }
+
     #[cfg(test)]
     pub fn testing() -> Self {
         Self {

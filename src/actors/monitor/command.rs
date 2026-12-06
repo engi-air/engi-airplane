@@ -1,5 +1,10 @@
 use super::*;
 pub enum Command {
+    PinSession {
+        session: String,
+        pinned: bool,
+        reply: tokio::sync::oneshot::Sender<Result<(), String>>,
+    },
     NewConversation {
         directory: String,
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,

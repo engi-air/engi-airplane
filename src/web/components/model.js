@@ -72,6 +72,20 @@
       {...mergeMessageContent(message, recent[matches[index]]), id: message.id}).concat(recent.filter((_, index) => !used.has(index)));
   }
 
+  // Conversation identities survive moving between live and saved worktree rows.
+  window.EngiViews.sessionPin = function sessionPin(snapshot, source) {
+    const keys = snapshot.pinnedSessions || [];
+    const directory = source.fullDirectory || source.directory;
+    const identities = new Set([source.id]);
+    if (source.savedSession?.id) identities.add(`codex:${source.savedSession.id}`);
+    const exact = keys.findIndex(key => identities.has(key));
+    const index = exact !== -1 ? exact : keys.findIndex(key =>
+      (key.startsWith('worktree:') && directory &&
+        (directory === key.slice(9) || directory.startsWith(key.slice(9) + '/'))));
+    return {pinned: index !== -1, pinOrder: index === -1 ? 0 : index - 512,
+      pinKey: index === -1 ? source.id : keys[index]};
+  };
+
   window.EngiViews.sessionModel = function sessionModel(session, presentation) {
     const {
       selected, expanded, history, historyVisible, conversationStart, draft, filter, composerFocused,
@@ -144,6 +158,8 @@
       _key: session.id,
       id: session.id,
       title: session.title,
+      pinned: Boolean(presentation.pinned),
+      pinOrder: presentation.pinOrder || 0,
       hasDraft: Boolean((draft || '').trim() || presentation.images?.length),
       filter,
       status: session.status,
