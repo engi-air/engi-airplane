@@ -782,6 +782,7 @@ pub(crate) fn write_web_resources(resources: &std::path::Path) -> std::io::Resul
         ("vendor/pierre-diffs.LICENSE", include_bytes!("../web/vendor/pierre-diffs.LICENSE").as_slice()),
         ("vendor/pierre-diffs.js", include_bytes!("../web/vendor/pierre-diffs.js").as_slice()),
         ("components/agent.js", include_bytes!("../web/components/agent.js").as_slice()),
+        ("components/linear.js", include_bytes!("../web/components/linear.js").as_slice()),
         ("components/right-panel.js", include_bytes!("../web/components/right-panel.js").as_slice()),
         ("components/terminal.js", include_bytes!("../web/components/terminal.js").as_slice()),
         ("components/script-options.js", include_bytes!("../web/components/script-options.js").as_slice()),
@@ -843,4 +844,19 @@ pub(crate) fn write_web_resources(resources: &std::path::Path) -> std::io::Resul
         std::fs::write(path, bytes)?;
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+#[test]
+fn native_webview_packages_and_serves_every_bootstrap_script() {
+    let resources = tempfile::tempdir().unwrap();
+    write_web_resources(resources.path()).unwrap();
+    let html = include_str!("../web/index.html");
+    let whitelist = include_str!("swiftui/WebKit/WebKitHost.swift");
+    for tag in html.split("<script src=\"").skip(1) {
+        let source = tag.split('"').next().unwrap().split('?').next().unwrap();
+        assert!(resources.path().join("web").join(source).is_file(), "Native bundle is missing {source}");
+        assert!(whitelist.contains(&format!("\"{source}\"")), "Native WebView does not serve {source}");
+    }
 }

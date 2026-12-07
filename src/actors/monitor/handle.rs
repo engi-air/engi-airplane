@@ -6,6 +6,13 @@ pub struct Handle {
     pub(crate) state: watch::Receiver<Arc<State>>,
 }
 impl Handle {
+    pub async fn linear_issue(&self, client: HistoryClient, session: String, identifier: Option<String>, force: bool) -> Result<(), String> {
+        if session.len() > 8192 || identifier.as_ref().is_some_and(|value| value.len() > 2048) { return Err("Invalid Linear task request".into()); }
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.enqueue(Command::LinearIssue { client, session, identifier, force, reply }).await?;
+        result.await.map_err(|_| "Linear task worker stopped".to_owned())?
+    }
+
     pub async fn pin_session(&self, session: String, pinned: bool) -> Result<(), String> {
         if session.is_empty() || session.len() > 8192 || session.contains('\0') {
             return Err("Invalid session".into());

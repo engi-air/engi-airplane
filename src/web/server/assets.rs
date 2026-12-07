@@ -11,7 +11,7 @@ use std::{
 use tokio::sync::watch;
 
 pub(super) const BOOTSTRAP: &str = "<script>\n(() =>";
-const FILES: [(&str, &str); 37] = [
+const FILES: [(&str, &str); 38] = [
     ("index.html", include_str!("../index.html")),
     ("monitor.css", include_str!("../monitor.css")),
     ("monitor.js", include_str!("../monitor.js")),
@@ -32,6 +32,7 @@ const FILES: [(&str, &str); 37] = [
     ("vendor/pierre-diffs.LICENSE", include_str!("../vendor/pierre-diffs.LICENSE")),
     ("vendor/pierre-diffs.js", include_str!("../vendor/pierre-diffs.js")),
     ("components/agent.js", include_str!("../components/agent.js")),
+    ("components/linear.js", include_str!("../components/linear.js")),
     ("components/right-panel.js", include_str!("../components/right-panel.js")),
     ("components/core.js", include_str!("../components/core.js")),
     (

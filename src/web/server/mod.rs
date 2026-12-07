@@ -3,6 +3,7 @@
 mod assets;
 mod auth;
 mod projection;
+pub(crate) use projection::linear_issue_html;
 mod settings;
 mod tuna;
 mod tunnel;
@@ -821,6 +822,7 @@ async fn component_js(
         | "session-summary.js"
         | "pull-request-view.js"
         | "run.js"
+        | "linear.js"
         | "right-panel.js"
         | "agent.js"
         | "diff-dialog.js"
@@ -1134,6 +1136,7 @@ fn tool_output_section() -> String {"output".into()}
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Input {
+    LinearIssue { session: String, identifier: Option<String>, #[serde(default)] force: bool },
     PinSession { session: String, pinned: bool },
     #[serde(rename = "repository-action")]
     RepositoryAction {
@@ -1225,6 +1228,16 @@ async fn command(
 async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Result<Value> {
     let state = context.monitor.snapshot();
     let command = match input {
+        Input::LinearIssue { session, identifier, force } => {
+            context.monitor.linear_issue(HistoryClient::Web(device.id), session, identifier, force).await.map_err(anyhow::Error::msg)?;
+            let authorized = {
+                let auth = context.auth.lock().unwrap();
+                auth.active && auth.devices.values().any(|current| current.id == device.id
+                    && current.ingress == device.ingress && current.expires > std::time::Instant::now())
+            };
+            anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(json!({"accepted":true}));
+        }
         Input::PinSession { session, pinned } => {
             context.monitor.pin_session(session, pinned).await.map_err(anyhow::Error::msg)?;
             let authorized = {
@@ -1570,6 +1583,8 @@ mod tests;
 
 #[cfg(target_os = "macos")]
 pub(crate) use projection::native_snapshot;
+#[cfg(target_os = "macos")]
+pub(crate) use projection::linear_snapshot;
 #[cfg(target_os = "macos")]
 pub(crate) async fn native_settings(monitor: &monitor::Handle, value: Value) -> Result<Value> {
     let action = serde_json::from_value(value).context("Invalid settings command")?;

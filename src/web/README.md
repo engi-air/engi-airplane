@@ -22,6 +22,7 @@ updaters in `components/`:
 - `agent.js` owns the on-demand Codex tool journal, streamed output, and per-session viewing state. Its detailed payloads are separate from regular session snapshots.
 - `right-panel.js` owns tab selection and persistent view containers.
   `pull-request-view.js` owns PR details, reviews and comment navigation;
+  `linear.js` owns linked Linear task details and manual linking;
   `run.js` owns launcher groups, parameters and embedded terminals. Each view
   owns its toolbar and refresh callback. Tab switches hide the inactive view
   without remounting its content.

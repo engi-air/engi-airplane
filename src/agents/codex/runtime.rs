@@ -464,10 +464,6 @@ impl Runtime {
         Ok(())
     }
     /// Send only to the already running owner; never resume a second agent.
-    #[cfg(test)]
-    pub fn send_message(&self, session: &str, text: &str) -> Result<()> {
-        self.send_message_with_images(session, text, &[])
-    }
     pub fn send_message_with_images(
         &self,
         session: &str,
@@ -1278,6 +1274,33 @@ fn apply_patch(value: &mut Value, path: &[Value], op: &str, replacement: &Value)
 #[cfg(test)]
 mod tests {
 
+    fn terminal_provider(
+        runtime: Runtime,
+    ) -> (super::super::Codex, crate::agents::sessions::Session) {
+        let provider = super::super::Codex {
+            runtime,
+            ..Default::default()
+        };
+        let session = crate::agents::sessions::Session {
+            agent: "codex",
+            id: "chat".into(),
+            title: "Terminal chat".into(),
+            cwd: std::path::PathBuf::new(),
+            workspace: None,
+            git_branch: None,
+            model: None,
+            model_display_name: None,
+            reasoning_effort: None,
+            updated_at: 0,
+            client: crate::agents::sessions::Client::Terminal,
+            activity: Activity::Idle,
+            target: None,
+            connection: crate::domain::session::ConnectionState::live(true),
+            activities: VecDeque::new(),
+        };
+        (provider, session)
+    }
+
     #[test]
     fn interrupt_targets_only_the_observed_owner_and_turn() {
         use std::os::unix::{fs::PermissionsExt, net::UnixListener};
@@ -1301,7 +1324,16 @@ mod tests {
             let listener = UnixListener::bind(&path).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             let server = thread::spawn(move || {
-                let (mut socket, _) = listener.accept().unwrap();
+                listener.set_nonblocking(true).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let (mut socket, _) = loop {
+                    match listener.accept() {
+                        Ok(connection) => break connection,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+                        Err(error) => panic!("Existing owner was not contacted: {error}"),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -1354,7 +1386,8 @@ mod tests {
                 state: RefCell::new(State::default()),
                 epoch: 0,
             };
-            assert_eq!(runtime.interrupt("chat").is_ok(), owner == "owner");
+            let (provider, session) = terminal_provider(runtime);
+            assert_eq!(crate::agents::sessions::SessionProvider::interrupt(&provider, &session).is_ok(), owner == "owner");
             server.join().unwrap();
         }
         let mut state = json!({"requests":[],"threadRuntimeStatus":{"type":"active"},"turns":[{"turnId":"done","status":"completed"}]});
@@ -1400,7 +1433,16 @@ mod tests {
             let listener = UnixListener::bind(&path).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             let server = thread::spawn(move || {
-                let (mut socket, _) = listener.accept().unwrap();
+                listener.set_nonblocking(true).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let (mut socket, _) = loop {
+                    match listener.accept() {
+                        Ok(connection) => break connection,
+                        Err(error) if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+                        Err(error) => panic!("Existing owner was not contacted: {error}"),
+                    }
+                };
+                socket.set_nonblocking(false).unwrap();
                 socket
                     .set_read_timeout(Some(Duration::from_secs(3)))
                     .unwrap();
@@ -1479,10 +1521,11 @@ mod tests {
                 state: RefCell::new(State::default()),
                 epoch: 0,
             };
+            let (provider, session) = terminal_provider(runtime);
             let result = if version == 13 {
-                runtime.send_message_with_images("chat", "Hello from Telegram", &[IMAGE.into()])
+                crate::agents::sessions::SessionProvider::send_message_with_images(&provider, &session, "Hello from Telegram", &[IMAGE.into()])
             } else {
-                runtime.send_message("chat", "Hello from Telegram")
+                crate::agents::sessions::SessionProvider::send_message(&provider, &session, "Hello from Telegram")
             };
             server.join().unwrap();
             match outcome {

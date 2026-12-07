@@ -72,6 +72,12 @@ pub(super) async fn execute(
         return handle.comparison_diff(session, file, source, event["base"].as_str().map(str::to_owned)).await
             .and_then(|listing| serde_json::to_value(listing).map_err(|error| error.to_string()));
     }
+    if kind == "linear_issue" {
+        let session = event["session"].as_str().ok_or("Missing session")?.to_owned();
+        let identifier = event["identifier"].as_str().map(str::to_owned);
+        handle.linear_issue(crate::actors::monitor::HistoryClient::Window, session, identifier, event["force"].as_bool().unwrap_or(false)).await?;
+        return Ok(json!({"accepted":true}));
+    }
     if kind == "scripts" {
         let session = event["session"].as_str().ok_or("Missing session")?;
         return handle.scripts(session).await

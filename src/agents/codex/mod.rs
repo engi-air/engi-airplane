@@ -232,7 +232,7 @@ impl SessionProvider for Codex {
     fn interrupt(&self, session: &Session) -> Result<()> {
         if self.vscode_app_server.handles(session) {
             self.vscode_app_server.interrupt(session)
-        } else if matches!(session.client, Client::Terminal | Client::Monitor) {
+        } else if self.app_server.handles(session) {
             self.app_server.interrupt(session)
         } else {
             self.runtime.interrupt(&session.id)
@@ -250,7 +250,7 @@ impl SessionProvider for Codex {
         if self.vscode_app_server.handles(session) {
             self.vscode_app_server
                 .send_message_with_images(session, text, images)
-        } else if matches!(session.client, Client::Terminal | Client::Monitor) {
+        } else if self.app_server.handles(session) {
             self.app_server
                 .send_message_with_images(session, text, images)
         } else {

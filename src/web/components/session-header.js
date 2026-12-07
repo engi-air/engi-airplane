@@ -1,6 +1,41 @@
 /* Shared identity, metadata and commands for session cards and chats. */
 (() => {
   'use strict';
+  // A transient transport gap must not turn a live chat into a launch command.
+  window.EngiViews.createResumeAvailability = function createResumeAvailability(refresh, delay = 3000) {
+    const pending = new Map();
+    function clear(id) {
+      const entry = pending.get(id);
+      if (entry) clearTimeout(entry.timer);
+      pending.delete(id);
+    }
+    return {
+      update(session, selected) {
+        if (!selected || !session.failure || session.authoritative !== false) {
+          clear(session.id);
+          return false;
+        }
+        let entry = pending.get(session.id);
+        if (!entry) {
+          entry = {ready:false, timer:null};
+          pending.set(session.id, entry);
+          entry.timer = setTimeout(() => {
+            if (pending.get(session.id) !== entry) return;
+            entry.ready = true;
+            refresh();
+          }, delay);
+        }
+        return entry.ready;
+      },
+      retain(ids) {
+        for (const id of pending.keys()) if (!ids.has(id)) clear(id);
+      },
+      dispose() {
+        for (const id of pending.keys()) clear(id);
+      },
+    };
+  };
+
   window.EngiViews.createSessionHeader = function createSessionHeader(environment, {summary = false} = {}) {
     const {icon, statusMarkup, highlight} = environment;
     const {equal, updatePart, updateList} = window.EngiViews.core;

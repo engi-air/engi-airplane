@@ -195,6 +195,7 @@
    if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action','pin_session'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
    if(mode!=='live'&&event.type==='script'&&event.request?.action!=='poll')throw Error('Switch Diagnostics to Live to run or control scripts.');
    if(event.type==='observe_chats')return await api('/api/command',event);
+   if(event.type==='linear_issue') { if(mode!=='live')throw Error('Switch Diagnostics to Live to load Linear tasks.'); return await api('/api/command',event); }
    if(event.type==='repository-action'||event.type==='pin_session')return await api('/api/command',event);
    if(event.type==='settings')return await api('/api/command',event);
    if(event.type==='copy'){

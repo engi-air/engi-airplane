@@ -30,6 +30,7 @@ pub(crate) fn project(state: &crate::actors::monitor::State) -> Value {
         }).collect::<Vec<_>>(),
         "repositoriesError": state.repositories_error,
         "github": state.github,
+        "linear": state.linear.connection,
         "applications": preferences.applications.list(),
         "login": format!("{:?}", preferences.login),
         "animation": preferences.animation,

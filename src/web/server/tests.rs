@@ -2245,3 +2245,42 @@ async fn full_diff_context_requires_a_known_session_and_matching_revision() {
     assert!(!String::from_utf8_lossy(&stale.body).contains("full context"));
     controller.control(Control::Stop).await.unwrap();
 }
+
+#[tokio::test]
+async fn linear_credentials_are_routed_to_monitor_without_echoing_secrets() {
+    let (controller, address, cookie, _, mut commands, _) = setup().await;
+    let origin = format!("http://{address}");
+    let task = tokio::spawn(async move {
+        http(address, "POST", "/api/command", Some(&cookie), Some(&origin), None,
+            Some(json!({"type":"settings","setting":{"action":"linear","operation":"connect","token":"lin_api_fixture"}}))).await
+    });
+    let Some(Command::LinearConnection { operation, token, reply }) = commands.recv().await else { panic!("Linear bypassed monitor"); };
+    assert_eq!(operation, "connect");
+    assert_eq!(token.as_deref(), Some("lin_api_fixture"));
+    reply.send(Ok(crate::app::linear::Connection { connected:true, name:Some("Tester".into()), error:None, ..Default::default() })).ok().unwrap();
+    let response = task.await.unwrap();
+    assert_eq!(response.status, 200);
+    assert!(!String::from_utf8_lossy(&response.body).contains("lin_api_fixture"));
+    controller.control(Control::Stop).await.unwrap();
+}
+
+
+#[tokio::test]
+async fn linear_oauth_is_started_by_monitor_without_client_secrets_in_the_frontend() {
+    let (controller,address,cookie,_,mut commands,_) = setup().await;
+    let origin=format!("http://{address}");
+    let task=tokio::spawn(async move {
+        http(address,"POST","/api/command",Some(&cookie),Some(&origin),None,
+            Some(json!({"type":"settings","setting":{"action":"linear_oauth","client_id":"public-client"}}))).await
+    });
+    let Some(Command::LinearOAuth {client_id,reply})=commands.recv().await else { panic!("OAuth bypassed the monitor"); };
+    assert_eq!(client_id.as_deref(),Some("public-client"));
+    reply.send(Ok(crate::app::linear::Connection {authorizing:true,client_id, ..Default::default()})).ok().unwrap();
+    let response=task.await.unwrap();
+    assert_eq!(response.status,200);
+    let body=String::from_utf8_lossy(&response.body);
+    assert!(!body.contains("code_verifier"));
+    assert!(!body.contains("refresh_token"));
+    assert!(!body.contains("client_secret"));
+    controller.control(Control::Stop).await.unwrap();
+}

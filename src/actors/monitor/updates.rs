@@ -76,6 +76,8 @@ macro_rules! fields {
 }
 fields! {
     pinned_sessions: Vec<String>,
+    linear: super::linear::Snapshot,
+    linear_selection: HashMap<HistoryClient, String>,
     frontend_reload: u64,
     frontend_assets: String,
     repository_action: crate::domain::repository_action::Status,
@@ -298,6 +300,7 @@ mod tests {
         next.revision = 1;
         next.discovery_error = Some("Disconnected".into());
         next.pinned_sessions = vec!["codex:thread".into()];
+        next.linear.connection.connected = true;
         publisher.send_replace(Arc::new(next.clone()));
         let StateUpdate::Diff(diff) = stream.recv().await.unwrap() else {
             panic!("expected diff")
@@ -307,6 +310,7 @@ mod tests {
         diff.apply(&mut replica).unwrap();
         assert_eq!(replica.discovery_error, next.discovery_error);
         assert_eq!(replica.pinned_sessions, next.pinned_sessions);
+        assert!(replica.linear.connection.connected);
         assert!(diff.apply(&mut replica).is_err());
         let mut late = handle.subscribe_updates();
         assert!(

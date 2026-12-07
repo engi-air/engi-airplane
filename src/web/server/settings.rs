@@ -25,6 +25,8 @@ pub(super) enum Action {
     Setup,
     NewConversation { directory: String },
     Github { operation: String, token: Option<String> },
+    Linear { operation: String, token: Option<String> },
+    LinearOauth { client_id: Option<String> },
     Telegram {
         operation: String,
         token: Option<String>,
@@ -126,6 +128,8 @@ fn command(state: &monitor::State, action: Action) -> Result<Command> {
             })
         }
         Action::NewConversation { .. } => bail!("New conversations require the monitor worker"),
+        Action::LinearOauth { .. } => bail!("Linear OAuth requires the monitor worker"),
+        Action::Linear { .. } => bail!("Linear settings require an asynchronous worker"),
         Action::Github { .. } => bail!("GitHub settings require an asynchronous worker"),
         Action::Web { .. } => bail!("Web settings require the resident controller"),
     })
@@ -140,6 +144,21 @@ pub(super) async fn apply_monitor(monitor: &monitor::Handle, action: Action) -> 
         monitor.enqueue(Command::NewConversation { directory, reply }).await.map_err(anyhow::Error::msg)?;
         let id = result.await.context("Conversation worker stopped")?.map_err(anyhow::Error::msg)?;
         return Ok(json!({"session": format!("codex:{id}")}));
+    }
+    if let Action::LinearOauth { client_id } = action {
+        anyhow::ensure!(client_id.as_ref().is_none_or(|value| value.len() <= 256), "Invalid Linear OAuth Client ID");
+        let (reply, result) = tokio::sync::oneshot::channel();
+        monitor.enqueue(Command::LinearOAuth { client_id, reply }).await.map_err(anyhow::Error::msg)?;
+        let status = result.await.context("Linear sign-in worker stopped")?.map_err(anyhow::Error::msg)?;
+        return Ok(json!({"linear":status}));
+    }
+    if let Action::Linear { operation, token } = action {
+        anyhow::ensure!(matches!(operation.as_str(), "connect" | "disconnect" | "cancel"), "Unknown Linear action");
+        anyhow::ensure!(token.as_ref().is_none_or(|value| value.len() <= 4096), "Invalid Linear API key");
+        let (reply, result) = tokio::sync::oneshot::channel();
+        monitor.enqueue(Command::LinearConnection { operation, token, reply }).await.map_err(anyhow::Error::msg)?;
+        let status = result.await.context("Linear connection worker stopped")?.map_err(anyhow::Error::msg)?;
+        return Ok(json!({"linear":status}));
     }
     if let Action::Github { operation, token } = action {
         anyhow::ensure!(matches!(operation.as_str(), "connect" | "import" | "disconnect"), "Unknown GitHub action");

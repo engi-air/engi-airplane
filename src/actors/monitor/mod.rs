@@ -15,6 +15,7 @@ pub use state::*;
 pub(crate) mod auto_allow;
 mod input_history;
 mod pinned_sessions;
+pub(crate) mod linear;
 mod chat_history;
 mod pull_requests;
 mod pull_request_details;
@@ -45,6 +46,8 @@ pub(crate) async fn run(
     let mut state = State::default();
     let mut pins = pinned_sessions::Store::load().await;
     state.pinned_sessions = pins.entries.clone();
+    let mut linear = linear::Linear::load().await;
+    state.linear = linear.snapshot.clone();
     let github = crate::app::github_auth::GitHub::new(tokio::runtime::Handle::current());
     #[cfg(not(test))]
     { let source = github.clone(); let _ = tokio::task::spawn_blocking(move || source.load()).await; }
@@ -87,6 +90,12 @@ pub(crate) async fn run(
     let mut chat_tick = tokio::time::interval(std::time::Duration::from_secs(5));
     loop {
         let command = tokio::select! {
+            () = linear.next() => {
+                state.linear = linear.snapshot.clone();
+                state.revision += 1;
+                publish(&published, &mut state, &github);
+                continue;
+            },
             command=rx.recv()=>match command {Some(command)=>command,None=>break},
             Some(Ok((reply, result))) = new_conversations.join_next(), if !new_conversations.is_empty() => {
                 if result.is_ok() { if let Some(agent) = agents.get("codex") { let _ = agent.try_send(AgentCommand::Refresh); } }
@@ -298,6 +307,50 @@ pub(crate) async fn run(
                 if force {
                     state.frontend_reload = state.frontend_reload.saturating_add(1);
                 }
+            }
+            Command::LinearOAuth { client_id, reply } => {
+                let result = match linear.begin_oauth(client_id).await {
+                    Ok(url) => {
+                        #[cfg(target_os = "macos")]
+                        let event = crate::platform::Event::SwiftUI(crate::actors::human::swiftui::WindowAction::OpenLink(url));
+                        #[cfg(not(target_os = "macos"))]
+                        let event = crate::platform::Event::Platform(crate::platform::PlatformCommand::Open(url));
+                        match ui.try_send(event) {
+                            Ok(()) => Ok(linear.snapshot.connection.clone()),
+                            Err(_) => {
+                                let (cancel_reply, _) = tokio::sync::oneshot::channel();
+                                linear.configure("cancel".into(), None, cancel_reply);
+                                Err("Could not open the browser on the host computer. Try again.".into())
+                            }
+                        }
+                    }
+                    Err(error) => Err(error),
+                };
+                state.linear = linear.snapshot.clone();
+                state.revision += 1;
+                publish(&published, &mut state, &github);
+                let _ = reply.send(result);
+                continue;
+            }
+            Command::LinearConnection { operation, token, reply } => {
+                linear.configure(operation, token, reply);
+                if state.linear != linear.snapshot {
+                    state.linear = linear.snapshot.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                continue;
+            }
+            Command::LinearIssue { client, session, identifier, force, reply } => {
+                let result = linear.request(&state, &session, identifier, force).await;
+                if result.is_ok() || state.linear != linear.snapshot {
+                    if result.is_ok() { state.linear_selection.insert(client, session); }
+                    state.linear = linear.snapshot.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                let _ = reply.send(result);
+                continue;
             }
             Command::PinSession { session, pinned, reply } => {
                 let result = if let Some(key) = pinned_sessions::key(&state, &session, pinned) {

@@ -290,7 +290,10 @@ impl Runtime {
             self.observed
                 .borrow()
                 .get(&session.id)
-                .is_some_and(|view| view.activity == Activity::Idle && view.pending.is_empty()),
+                .is_some_and(|view| {
+                    matches!(view.activity, Activity::Idle | Activity::Unknown)
+                        && view.pending.is_empty()
+                }),
             "Message not sent: terminal session is unavailable or busy."
         );
         let (result, receiver) = mpsc::sync_channel(1);
@@ -2009,6 +2012,51 @@ mod tests {
             write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
         }).is_ok());
     }
+    #[test]
+    fn runtime_admits_explicit_messages_after_system_error_but_not_while_running() {
+        for (activity, admitted) in [
+            (Activity::Unknown, true),
+            (Activity::Idle, true),
+            (Activity::Working, false),
+            (Activity::Confirmation, false),
+        ] {
+            let (wanted, _requests) = tokio::sync::watch::channel(HashSet::new());
+            let (_published, observed) = tokio::sync::watch::channel(Arc::new(HashMap::from([(
+                "terminal".into(),
+                View {
+                    activity,
+                    pending: vec![],
+                    progress: None,
+                    item: None,
+                    summary: String::new(),
+                    activities: Default::default(),
+                    question_items: vec![],
+                },
+            )])));
+            let (submit, commands) = mpsc::sync_channel(1);
+            let runtime = Runtime {
+                wanted,
+                observed,
+                submit,
+                vscode: false,
+            };
+            let worker = thread::spawn(move || {
+                runtime.send_message_with_images(&session(), "Synthetic message", &[])
+            });
+            if admitted {
+                let Command::Message(message) =
+                    commands.recv_timeout(Duration::from_secs(2)).unwrap()
+                else {
+                    panic!("Wrong command");
+                };
+                assert_eq!(message.session, "terminal");
+                assert_eq!(message.text, "Synthetic message");
+                message.result.send(Ok(())).unwrap();
+            }
+            assert_eq!(worker.join().unwrap().is_ok(), admitted);
+        }
+    }
+
     #[test]
     fn a_new_explicit_message_can_start_after_a_terminal_system_error() {
         assert!(message_probe_with_state(vec![], Activity::Unknown, |ws| {

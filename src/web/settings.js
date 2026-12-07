@@ -94,7 +94,10 @@
         return `<h2 class="engi-integration-heading">${icon('applications')}Applications</h2><p class="engi-settings-help">Show sessions in the monitor.</p><div class="engi-settings-section">${[...apps.values()].map(app=>`<label class="engi-setting-row engi-setting-app"><img src="${esc(app.icon)}" alt="" width="24" height="24"><strong>${esc(app.name)}</strong><input type="checkbox" role="switch" aria-label="Show ${esc(app.name)} sessions" data-application="${esc(app.id)}" ${preferences.applications[app.id]===false?'':'checked'}></label>`).join('')||'<p class="engi-settings-help">No applications detected yet.</p>'}</div>`;
       }
       function integrations() {
-        return `<section class="engi-integration-section" data-render-key="integration-applications">${applications()}</section><section class="engi-integration-section" data-render-key="integration-agents">${agents()}</section><section class="engi-integration-section" data-render-key="integration-github">${github()}</section><section class="engi-integration-section" data-render-key="integration-telegram">${telegram()}</section>`;
+        return `<section class="engi-integration-section" data-render-key="integration-applications">${applications()}</section><section class="engi-integration-section" data-render-key="integration-agents">${agents()}</section><section class="engi-integration-section" data-render-key="integration-github">${github()}</section><section class="engi-integration-section" data-render-key="integration-linear">${linear()}</section><section class="engi-integration-section" data-render-key="integration-telegram">${telegram()}</section>`;
+      }
+      function linear() {
+        return `<h2 class="engi-integration-heading">${icon('integrations')}Linear</h2><p class="engi-settings-help">Connect Linear in the live monitor to read linked tasks and comments.</p>`;
       }
       function github() {
         return `<h2 class="engi-integration-heading">${icon('repositories')}GitHub</h2><p class="engi-settings-help">Connect GitHub in the live monitor to load pull requests, reviews and CI checks.</p>`;
@@ -277,7 +280,7 @@
       const tabs=[['general','General'],['repositories','Repositories'],['integrations','Integrations'],['web','Web']];
       let snapshot={},pane='general',signature='',busy=false,note='',report=null,selected='',deadline=0,timer=null,destroyed=false,listScroll=0;
       let providerOpen=new Set(),providerEditing=new Set();
-      const drafts={bot:'',ngrok:'',tuna:'',github:'',repository:''};
+      const drafts={bot:'',ngrok:'',tuna:'',github:'',linear:'',linearClient:null,repository:''};
       let repositoryPaths=[],repositoryLookupTimer,repositoryLookupSerial=0;
       let username='engiairplane_'+Math.random().toString(36).slice(2,8)+'_bot';
       const settings=()=>snapshot.settings;
@@ -294,7 +297,39 @@
         return `<h2 class="engi-integration-heading">${icon('applications')}Applications</h2><p class="engi-settings-help">Show sessions in the monitor.</p><div class="engi-settings-section">${settings().applications.map(app=>`<label class="engi-setting-row engi-setting-app">${app.icon?`<img src="${esc(app.icon)}" width="24" height="24" alt="">`:''}<strong>${esc(app.name)}</strong><input type="checkbox" role="switch" data-live-app="${esc(app.id)}" aria-label="Show ${esc(app.name)} sessions" ${app.enabled?'checked':''} ${busy?'disabled':''}></label>`).join('')||'<p class="engi-settings-help">No applications detected yet.</p>'}</div>`;
       }
       function integrations() {
-        return `<section class="engi-integration-section" data-render-key="integration-applications">${applications()}</section><section class="engi-integration-section" data-render-key="integration-agents">${agents()}</section><section class="engi-integration-section" data-render-key="integration-github">${github()}</section><section class="engi-integration-section" data-render-key="integration-telegram">${telegram()}</section>`;
+        return `<section class="engi-integration-section" data-render-key="integration-applications">${applications()}</section><section class="engi-integration-section" data-render-key="integration-agents">${agents()}</section><section class="engi-integration-section" data-render-key="integration-github">${github()}</section><section class="engi-integration-section" data-render-key="integration-linear">${linear()}</section><section class="engi-integration-section" data-render-key="integration-telegram">${telegram()}</section>`;
+      }
+      function linear() {
+        const connection = settings().linear || {};
+        const clientId = drafts.linearClient ?? connection.clientId ?? '';
+        const waiting = connection.authorizing === true;
+        const status = waiting ? 'Waiting for Linear sign-in…' : connection.connected
+          ? `Connected${connection.name ? ' as ' + esc(connection.name) : ''}` : 'Connect Linear to read tasks and comments.';
+        return `<h2 class="engi-integration-heading">${icon('integrations')}Linear</h2>
+          <p class="engi-settings-help">${status}</p>
+          ${connection.error ? `<p class="engi-settings-help" role="status">${esc(connection.error)}</p>` : ''}
+          <div class="engi-settings-actions">
+            ${button(waiting ? 'Waiting for sign-in…' : 'Sign in with Linear', 'linear-oauth', busy || waiting ? 'disabled' : '')}
+            ${waiting ? button('Cancel', 'linear-cancel', busy ? 'disabled' : '') : ''}
+            ${connection.connected && !waiting ? button('Disconnect', 'linear-disconnect', busy ? 'disabled' : '') : ''}
+          </div>
+          <p class="engi-settings-help">${window.EngiNative ? 'Sign-in opens in your browser.' : 'Complete sign-in in the browser on the host computer.'} Only read access is requested.</p>
+          <details class="engi-linear-oauth-setup" ${connection.clientId ? '' : 'open'}>
+            <summary>OAuth application setup</summary>
+            <p class="engi-settings-help">Register an OAuth application in Linear → Settings → Administration → API.
+              Use this exact redirect URI: <code>http://localhost:43821/oauth/linear/callback</code>.
+              Enter its public Client ID below. No client secret is needed.</p>
+            <input type="text" autocomplete="off" data-live-linear-client data-render-key="linear-client-id"
+              value="${esc(clientId)}" aria-label="Linear OAuth Client ID" placeholder="OAuth Client ID" maxlength="256" ${busy || waiting ? 'disabled' : ''}>
+          </details>
+          <details><summary>Use a personal API key instead</summary>
+            <form data-live-form="linear"><div class="engi-provider-form">
+              <input type="password" autocomplete="new-password" data-live-secret="linear" data-render-key="linear-token"
+                aria-label="Linear API key" placeholder="Linear personal API key" maxlength="4096" ${busy || waiting ? 'disabled' : ''}>
+              <button type="submit" class="engi-action" ${busy || waiting || !drafts.linear.trim() ? 'disabled' : ''}>Connect</button>
+            </div></form>
+          </details>
+          <p class="engi-settings-help">Credentials are stored in the host computer’s system keychain.</p>`;
       }
       function github() {
         const connection = settings().github || {};
@@ -398,7 +433,7 @@
         if(!report.urls?.includes(selected))selected=report.urls?.find(url=>url===location.origin+'/')||report.urls?.[0]||'';
         deadline=performance.now()+1000*(report.pairingExpiresIn||0);render();
       }
-      function close() {clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;repositoryPaths=[];screen.hidden=true;modal.sync();product.classList.remove('is-settings');product.querySelector('.engi-list').inert=false;product.querySelector('.engi-list').scrollTop=listScroll;gear.setAttribute('aria-expanded','false');drafts.bot=drafts.ngrok=drafts.tuna=drafts.github='';for(const field of screen.querySelectorAll('[data-live-secret]')){field.value='';field.removeAttribute('value');}gear.focus({preventScroll:true});layout();}
+      function close() {clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;repositoryPaths=[];screen.hidden=true;modal.sync();product.classList.remove('is-settings');product.querySelector('.engi-list').inert=false;product.querySelector('.engi-list').scrollTop=listScroll;gear.setAttribute('aria-expanded','false');drafts.bot=drafts.ngrok=drafts.tuna=drafts.github=drafts.linear='';for(const field of screen.querySelectorAll('[data-live-secret]')){field.value='';field.removeAttribute('value');}gear.focus({preventScroll:true});layout();}
       screen.addEventListener('click',async event=>{
         const tab=event.target.closest('[data-live-pane]');if(tab){pane=tab.dataset.livePane;screen.scrollTop=0;note='';render();if(pane==='web')await webCommand('pair');return;}
         const disclosure=event.target.closest('[data-live-provider]');if(disclosure){const name=disclosure.dataset.liveProvider;providerOpen.has(name)?providerOpen.delete(name):providerOpen.add(name);render();return;}
@@ -410,6 +445,29 @@
         if(action==='github-import'||action==='github-disconnect'){
           const result=await command({action:'github',operation:action==='github-import'?'import':'disconnect'});
           if(result?.github){snapshot.settings.github=result.github;render();}
+        }
+        if(action==='linear-oauth'){
+          const clientId = drafts.linearClient?.trim() || settings().linear?.clientId;
+          if (!clientId) {
+            note = 'Enter the public Client ID of your registered Linear OAuth application below.';
+            render();
+            const setup = screen.querySelector('.engi-linear-oauth-setup');
+            if (setup) setup.open = true;
+            const input = screen.querySelector('[data-live-linear-client]');
+            input?.focus({preventScroll:true});
+            input?.scrollIntoView({block:'center',behavior:'smooth'});
+            return;
+          }
+          const result = await command({action:'linear_oauth',client_id:clientId || null});
+          if(result?.linear){drafts.linearClient=null;snapshot.settings.linear=result.linear;render();}
+        }
+        if(action==='linear-cancel'){
+          const result = await command({action:'linear',operation:'cancel'});
+          if(result?.linear){snapshot.settings.linear=result.linear;render();}
+        }
+        if(action==='linear-disconnect'){
+          const result=await command({action:'linear',operation:'disconnect'});
+          if(result?.linear){snapshot.settings.linear=result.linear;render();}
         }
         if(action.startsWith('bot-'))await command({action:'telegram',operation:action.slice(4)});
         if(action==='regenerate'){username='engiairplane_'+Math.random().toString(36).slice(2,8)+'_bot';render();}
@@ -434,12 +492,22 @@
         if(input.dataset.liveUrl){selected=input.dataset.liveUrl;render();}
         if(input.dataset.liveWeb==='stop'&&!input.checked)await webCommand('stop');
       });
+      screen.addEventListener('input', event => {
+        if (!event.target.matches('[data-live-linear-client]')) return;
+        drafts.linearClient = event.target.value;
+        const connect = screen.querySelector('[data-live-action="linear-oauth"]');
+        if (connect) connect.disabled = busy || settings().linear?.authorizing;
+      });
       screen.addEventListener('submit',async event=>{
         event.preventDefault();event.stopPropagation();const name=event.target.dataset.liveForm;if(!name||!drafts[name].trim()||busy)return;
         if(name==='repository'){await command({action:'repository',path:drafts.repository.trim(),add:true});}
         else if(name==='github'){
           const result=await command({action:'github',operation:'connect',token:drafts.github.trim()});
           if(result?.github){drafts.github='';snapshot.settings.github=result.github;}
+        }
+        else if(name==='linear'){
+          const result=await command({action:'linear',operation:'connect',token:drafts.linear.trim()});
+          if(result?.linear){drafts.linear='';snapshot.settings.linear=result.linear;}
         }
         else if(name==='bot'){const result=await command({action:'telegram',operation:'connect',token:drafts.bot.trim()});if(result)drafts.bot='';}
         else {await webCommand(name,{token:drafts[name].trim()});if(!note){drafts[name]='';providerEditing.delete(name);}}
@@ -457,7 +525,7 @@
         open(){listScroll=product.querySelector('.engi-list').scrollTop;product.classList.add('is-settings');product.querySelector('.engi-list').inert=true;screen.hidden=false;modal.sync();gear.setAttribute('aria-expanded','true');render();screen.focus({preventScroll:true});if(pane==='web')webCommand('pair');},
         close,
         update(value){snapshot=value;const next=JSON.stringify(value.settings);if(next!==signature){signature=next;if(!textEditing()){render();syncToggles();}}},
-        destroy(){destroyed=true;clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;clearInterval(timer);drafts.bot=drafts.ngrok=drafts.tuna=drafts.github='';modal.destroy();screen.remove();},
+        destroy(){destroyed=true;clearTimeout(repositoryLookupTimer);++repositoryLookupSerial;clearInterval(timer);drafts.bot=drafts.ngrok=drafts.tuna=drafts.github=drafts.linear='';modal.destroy();screen.remove();},
       };
     },
   };

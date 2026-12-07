@@ -147,7 +147,7 @@
     if (selected && (session.branch || session.pullRequest?.local_changes || session.pullRequest?.pull_request?.local_changes || session.pullRequest?.pull_request?.number)) {
       actions.push(command('local-diff', 'Changes'));
     }
-    if (selected && session.failure && session.authoritative === false) {
+    if (selected && session.failure && session.authoritative === false && presentation.resumeReady === true) {
       actions.unshift(command('resume-session', 'Resume', {disabled:sending}));
     }
     if (session.canRename) actions.push(command('rename', 'Rename…', {separator: true}));

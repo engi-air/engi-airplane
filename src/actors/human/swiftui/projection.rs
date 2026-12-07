@@ -33,6 +33,7 @@ pub(crate) fn project(state: &State, error: Option<&str>) -> Value {
     json!({
         "repositoryEntries": repository_entries(state),
         "pinnedSessions": state.pinned_sessions,
+        "linear": crate::web::linear_snapshot(state, crate::actors::monitor::HistoryClient::Window),
         "repositoryAction": state.repository_action,
         "revision": state.revision,
         "version": state.versions.current,
@@ -243,6 +244,7 @@ pub(super) fn delta(previous: &Value, current: &Value, revision: u64) -> Value {
         "pullRequestDetails",
         "repositoryEntries",
         "pinnedSessions",
+        "linear",
         "repositoryAction",
     ] {
         if previous[key] != current[key] {

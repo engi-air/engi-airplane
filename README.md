@@ -127,6 +127,23 @@ The counters use **green** for working sessions and **orange** for pending reque
 
 Select a session to open its conversation. On macOS and in the browser, older messages load as you scroll back. The session list shows the latest message; wide windows show the list and selected chat side by side, with PR details and Run tools in the right panel. Permission decisions stay outside the conversation history. Your messages appear on the right.
 
+The right panel also includes a **Linear** tab. Connect under
+**Settings → Integrations → Linear** using **Sign in with Linear** (OAuth with PKCE)
+or a personal API key. OAuth requires a registered Linear application's public
+Client ID and the exact callback `http://localhost:43821/oauth/linear/callback`.
+Enter the Client ID under **OAuth application setup**; no client secret is needed.
+Sign-in opens in the browser on the monitor's host computer, including when
+initiated from the paired web interface. Access and refresh tokens stay together
+in the host keychain. Tokens refresh on demand; expired or revoked refresh tokens
+require signing in again. Engi detects task IDs such as `ENG-123` in
+the session title, branch or PR title; ambiguous contexts require a manual link.
+You can also paste a task ID or Linear URL. Manual links survive restarts.
+The tab reads the task description, status, assignee, priority, project and latest
+50 comments. Tasks load on demand, use a 30-second monitor cache, and can be
+refreshed explicitly. This integration currently reads tasks; it does not change
+statuses or post comments. Credentials stay in the host system keychain.
+
+
 When an agent requests permission or asks a question, the available responses appear in the session panel.
 
 On macOS and in browser access, the arrow inside **Allow once** reveals the full command; the arrow inside **Allow similar** reveals its scope. These arrows only show details. Click the action text to send the decision.

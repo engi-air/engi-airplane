@@ -77,6 +77,7 @@ fn query_for(name: &str) -> Result<(Owned, Owned, Owned, Symbols)> {
         "tuna-api-key" => "com.melsomino.engi-airplane.tuna",
         "ngrok-authtoken" => "com.melsomino.engi-airplane.ngrok",
         "github-api-token" => "com.melsomino.engi-airplane.github",
+        "linear-api-token" => "com.melsomino.engi-airplane.linear",
         _ => bail!("Unknown credential account"),
     });
     let account = string(name);
@@ -107,7 +108,7 @@ pub fn load_named(name: &str) -> Result<Option<String>> {
     let data = Owned(result);
     let length = unsafe { CFDataGetLength(data.0) };
     anyhow::ensure!(
-        length > 0 && length <= 4096,
+        length > 0 && length <= 32 * 1024,
         "Invalid credential in Keychain"
     );
     let bytes = unsafe { std::slice::from_raw_parts(CFDataGetBytePtr(data.0), length as usize) };
@@ -149,6 +150,15 @@ pub fn delete_named(name: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn linear_credentials_have_a_registered_keychain_account() {
+        let (query, service, account, _) = super::query_for(crate::app::linear::CREDENTIAL).unwrap();
+        assert!(!query.0.is_null());
+        assert!(!service.0.is_null());
+        assert!(!account.0.is_null());
+        assert!(super::query_for("unknown-provider").is_err());
+    }
+
     #[test]
     fn framework_constants_are_resolved_without_loading_credentials() {
         let symbols = super::Symbols::load().unwrap();

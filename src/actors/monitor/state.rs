@@ -71,6 +71,8 @@ pub struct Notice {
 #[derive(Clone, Default)]
 pub struct State {
     pub pinned_sessions: Vec<String>,
+    pub linear: super::linear::Snapshot,
+    pub linear_selection: HashMap<HistoryClient, String>,
     pub frontend_reload: u64,
     pub frontend_assets: String,
     pub repository_action: crate::domain::repository_action::Status,

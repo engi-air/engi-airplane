@@ -36,3 +36,5 @@ pub(crate) mod local_git;
 pub(crate) mod github_auth;
 
 pub(crate) mod local_diff;
+
+pub(crate) mod linear;

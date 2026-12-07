@@ -61,6 +61,7 @@
     sparkles:'<path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM3 2v4M1 4h4"/>',
     power:'<path d="M12 2v10m-6.4-7.4a9 9 0 1 0 12.8 0"/>',
     settings:'<path d="m9 3 1-2h4l1 2 3 2 2 0 2 4-1 2v3l1 2-2 4-2 0-3 2-1 2h-4l-1-2-3-2H4l-2-4 1-2v-3L2 9l2-4h2Z"/><circle cx="12" cy="12" r="3"/>',
+    linear:'<circle cx="12" cy="12" r="9"/><path d="m5 7 12 12M3 11l10 10M8 4l12 12"/>',
     pin:'<path d="M16 9V4l1-1H7l1 1v5l-3 3v2h6v7m2-7h6v-2l-3-3Z"/>',
     more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
     info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10h.01"/>',
@@ -685,6 +686,7 @@
         diffDialog.open(source, relative);
       },
       refreshPullRequest: () => requestPullRequestDetails(true),
+      openSettings: () => settings.open(),
       refreshRun: () => requestScripts(true),
       runScript: launchScript,
       editScriptLaunch, confirmScriptLaunch,
@@ -1176,6 +1178,9 @@
     const historySignatures = new Map(), drafts = new Map(), composerSizes = new WeakMap();
     let snapshot = {sessions:[],usage:[],version:'',loading:true}, query = '', counter = 0, composing = false, resetsExpanded = false, resetsPendingGeneration = null;
     let layoutPending = false, destroyed = false, selectedSession = null, listQuery = '', listScroll = 0, listReading = null;
+    const resumeAvailability = window.EngiViews.createResumeAvailability(() => {
+      if (!destroyed) setSnapshot(snapshot);
+    });
     const emit = message => send(message);
     let repositorySelection = null, repositoryDraft = null, repositoryOptionsKey = '';
     if (options.live && !options.preview) {
@@ -1872,6 +1877,7 @@
       if (root.dataset.theme !== theme) root.dataset.theme = theme;
       product.classList.toggle('reduce-motion',snapshot.animate === false);
       const ids = new Set(snapshot.sessions.map(session => session.id));
+      resumeAvailability.retain(ids);
       for (const node of groups.querySelectorAll('.engi-session')) if (!ids.has(node.dataset.session)) { initializedSessions.delete(node.dataset.session); expanded.delete(node.dataset.session); drafts.delete(node.dataset.session); clearHistoryLoad(node.dataset.session); automaticHistoryPaused.delete(node.dataset.session); historyFailures.delete(node.dataset.session); recentStarts.delete(node.dataset.session); accumulating.delete(node.dataset.session); retainedMessages.delete(node.dataset.session); histories.delete(node.dataset.session); acknowledgedCompletions.delete(node.dataset.session); historyInitialized.delete(node.dataset.session); node.remove(); }
       const nodes=new Map([...groups.querySelectorAll('.engi-session')].map(node=>[node.dataset.session,node]));
       const previousSessions = new Map(viewModel.sessions.map(session => [session._key, session]));
@@ -1902,6 +1908,7 @@
         };
         const model = window.EngiViews.sessionModel(session, {
           ...window.EngiViews.sessionPin(snapshot, session),
+          resumeReady: resumeAvailability.update(session, selectedSession === session.id),
           native: options.native === true,
           splitMode,
           selected: selectedSession === session.id,
@@ -3305,6 +3312,7 @@
       if(value.focusSession)reveal(value.focusSession,true);
     }
     function destroy() {
+      resumeAvailability.dispose();
       clearTimeout(newFolderTimer); ++newFolderLookup;
       if (options.observeChats) {
         document.removeEventListener('visibilitychange', observerVisibilityChanged);

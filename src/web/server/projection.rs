@@ -173,6 +173,27 @@ fn pull_request_details(state: &monitor::State, client: HistoryClient) -> Value 
         "loading":status.loading, "error":status.error,
     }))).collect::<serde_json::Map<String, Value>>().into()
 }
+pub(crate) fn linear_issue_html(issue: &crate::app::linear::Issue) -> Value {
+    let mut value = serde_json::to_value(issue).expect("serializable Linear task");
+    value["html"] = json!(html(&issue.description, &[], "linear"));
+    for (row, comment) in value["comments"].as_array_mut().expect("comments array").iter_mut().zip(&issue.comments) {
+        row["html"] = json!(html(&comment.body, &[], "linear"));
+    }
+    value
+}
+pub(crate) fn linear_snapshot(state: &monitor::State, client: HistoryClient) -> Value {
+    let source = state.linear_selection.get(&client);
+    let identifier = source.and_then(|id| state.linear.selections.get(id));
+    let issues: serde_json::Map<String, Value> = identifier.into_iter().filter_map(|id| {
+        let entry = state.linear.issues.get(id)?;
+        let value = serde_json::to_value(entry.as_ref()).ok()?;
+        Some((id.clone(), value))
+    }).collect();
+    let selections: serde_json::Map<String, Value> = source.into_iter().filter_map(|id| {
+        state.linear.selections.get(id).map(|key| (id.clone(), json!(key)))
+    }).collect();
+    json!({"connection":state.linear.connection, "bindings":state.linear.bindings, "selections":selections, "issues":issues})
+}
 fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
     let mut ordered: Vec<_> = state
         .sessions
@@ -199,7 +220,7 @@ fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
             app.as_object_mut().unwrap().remove("icon_path");
         }
     }
-    json!({"pinnedSessions":state.pinned_sessions,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+    json!({"linear":linear_snapshot(state,client),"pinnedSessions":state.pinned_sessions,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
 }
 fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Value> {
     state.repository_candidates().into_iter().map(|entry| {
@@ -424,4 +445,27 @@ pub(crate) fn native_snapshot(state: &monitor::State, error: Option<&str>) -> Va
         (id.clone(),json!({"session":send.session,"phase":phase,"error":error}))
     }).collect::<std::collections::BTreeMap<_,_>>());
     value
+}
+
+#[cfg(test)]
+mod linear_tests {
+    use super::*;
+    #[test]
+    fn cached_task_details_are_projected_only_for_the_requesting_client() {
+        let mut state = monitor::State::default();
+        state.linear_selection.insert(HistoryClient::Window, "codex:one".into());
+        state.linear_selection.insert(HistoryClient::Web(7), "codex:two".into());
+        for (session, identifier) in [("codex:one", "ENG-1"), ("codex:two", "ENG-2")] {
+            state.linear.selections.insert(session.into(), identifier.into());
+            state.linear.issues.insert(identifier.into(), std::sync::Arc::new(monitor::linear::Entry {
+                data:Some(json!({"identifier":identifier})), ..Default::default()
+            }));
+        }
+        let native = linear_snapshot(&state, HistoryClient::Window);
+        let web = linear_snapshot(&state, HistoryClient::Web(7));
+        assert_eq!(native["issues"]["ENG-1"]["data"]["identifier"], "ENG-1");
+        assert!(native["issues"].get("ENG-2").is_none());
+        assert!(web["issues"].get("ENG-1").is_none());
+        assert!(linear_snapshot(&state, HistoryClient::Web(8))["issues"].as_object().unwrap().is_empty());
+    }
 }
