@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const paths = {
+    close:'<path d="m6 6 12 12M18 6 6 18"/>',
     'wrap-lines':'<path d="M3 5h18M3 10h13a4 4 0 0 1 0 8h-4m3-3-3 3 3 3M3 15h4"/>',
     'line-numbers':'<g fill="currentColor" stroke="none" font-size="6" font-family="ui-monospace,monospace"><text x="2" y="7">1</text><text x="2" y="14">2</text><text x="2" y="21">3</text></g><path d="M9 5h12M9 12h12M9 19h12"/>',
     'diff-unified':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h10M7 12h10M7 16h10"/>',
@@ -81,7 +82,7 @@
       const language=element.tagName==='PRE'?element.getAttribute('data-code-language'):null;
       const syntax=element.tagName==='SPAN'&&element.parentElement?.tagName==='CODE'&&element.parentElement.parentElement?.tagName==='PRE'&&/^[0-9a-f]{6}$/.test(dark||'')&&/^[0-9a-f]{6}$/.test(light||'');
       if (!syntax && !allowed.has(element.tagName)) { element.replaceWith(document.createTextNode(element.textContent)); continue; }
-      for (const attribute of Array.from(element.attributes)) if (!(element.tagName === 'A' && attribute.name === 'href' && /^(https?:|mailto:)/i.test(attribute.value)) && !(element.tagName === 'IMG' && attribute.name === 'src' && /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) element.removeAttribute(attribute.name);
+      for (const attribute of Array.from(element.attributes)) if (!(element.tagName === 'A' && attribute.name === 'href' && (/^(https?:|mailto:)/i.test(attribute.value) || /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) && !(element.tagName === 'IMG' && attribute.name === 'src' && /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) element.removeAttribute(attribute.name);
       if(language&&Array.from(language).length<=64&&!/[\x00-\x1f\x7f]/.test(language))element.setAttribute('data-code-language',language);
       if(syntax){element.className='engi-code-token';element.style.setProperty('--engi-code-dark','#'+dark);element.style.setProperty('--engi-code-light','#'+light);}
     }
@@ -934,6 +935,28 @@
     });
     newDialog.addEventListener('close', () => { if (!newDialog.open) { clearTimeout(newFolderTimer); ++newFolderLookup; } });
     newDialog.addEventListener('keydown', event => event.stopPropagation());
+    const imageViewer = document.createElement('dialog');
+    imageViewer.className = 'engi-image-viewer';
+    imageViewer.setAttribute('aria-label', 'Image preview');
+    imageViewer.tabIndex = -1;
+    imageViewer.innerHTML = `<button type="button" class="engi-icon-button" aria-label="Close image preview" title="Close">${icon('close')}</button><img alt="Agent image">`;
+    product.append(imageViewer);
+    imageViewer.querySelector('button').addEventListener('click', () => imageViewer.close());
+    imageViewer.addEventListener('keydown', event => event.stopPropagation());
+    imageViewer.addEventListener('click', event => {
+      event.stopPropagation();
+      if (event.target === imageViewer) {
+        const box = imageViewer.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) imageViewer.close();
+      }
+    });
+    imageViewer.addEventListener('close', () => imageViewer.querySelector('img').removeAttribute('src'));
+    function previewImage(url) {
+      if (!/^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(url || '')) return;
+      imageViewer.querySelector('img').src = url;
+      if (!imageViewer.open) imageViewer.showModal();
+      imageViewer.focus({preventScroll:true});
+    }
     const repositoryDialog=document.createElement('dialog');repositoryDialog.className='engi-repository-operation';repositoryDialog.setAttribute('aria-labelledby','engi-repository-operation-title');product.append(repositoryDialog);
     let previewRepositoryOperation=null,operationMessage='';
     let renameTarget = null;
@@ -2589,6 +2612,8 @@
       }
       if (event.target.closest('[data-command="open-pr"]')) { openPullRequest(); return; }
       if (event.target.closest('[data-command="pr-back"]')) { backToChat(); return; }
+      const linkedImage = event.target.closest('a')?.getAttribute('href') || event.target.closest('.engi-message img')?.getAttribute('src');
+      if (/^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(linkedImage || '')) {event.preventDefault();previewImage(linkedImage);return;}
       const link=event.target.closest('a');if(link){event.preventDefault();if(/^(https?:|mailto:)/i.test(link.href))emit({type:'link',url:link.href});return;}
       const button=event.target.closest('button, input.engi-only-latest');if(!button||button.disabled)return;
       if (button.hasAttribute('data-remove-image')) {
@@ -3370,7 +3395,67 @@
       if(value.clearFocus||value.resignEditing)document.activeElement?.blur();
       if(value.focusSession)reveal(value.focusSession,true);
     }
+    function selectedMenuContext() {
+      const source = snapshot.sessions.find(row => row.id === selectedSession) ||
+        (snapshot.repositoryEntries || []).find(row => row.id === selectedSession);
+      const model = [...viewModel.sessions, ...viewModel.repositoryEntries].find(row => row.id === selectedSession);
+      return {source, actions:model?.actions?.items || []};
+    }
+    function applicationMenu() {
+      const {source, actions} = selectedMenuContext();
+      const items = [];
+      for (const action of actions) {
+        if (['session', 'session-back'].includes(action.command)) continue;
+        if (action.repositoryAction === 'choose_chat') {
+          items.push({id:'resume', title:'Resume', enabled:!action.disabled});
+        } else {
+          items.push({id:`action:${action._key}`, title:action.label, enabled:!action.disabled, separator:Boolean(action.separator)});
+        }
+      }
+      if (source && (source.fullDirectory || source.directory)) {
+        items.splice(items[0]?.title === 'Resume' ? 1 : 0, 0, {id:'new-chat', title:'New Chat', enabled:!newBusy});
+      }
+      if (source) {
+        const pin = window.EngiViews.sessionPin(snapshot, source);
+        items.push({id:'pin-session', title:pin.pinned ? 'Unpin Session' : 'Pin Session', separator:true});
+      }
+      const panel = selectedSession ? window.EngiViews.rightPanelModel(snapshot, selectedSession, {tab:rightPanelTab}) : null;
+      return {session:items, view:[
+        {id:'sessions', title:'Sessions', checked:!selectedSession},
+        {id:'chat', title:'Chat', enabled:Boolean(source), checked:Boolean(source) && !compactPullRequest},
+        {id:'right-panel', title:'Right Panel', enabled:Boolean(panel?.tabs.length)},
+        {id:'right-panel-tabs', title:'Right Panel Tab', enabled:Boolean(panel?.tabs.length), separator:true,
+          children:(panel?.tabs || []).map(tab => ({id:`tab:${tab._key}`, title:({'pull-request':'Pull Request',scripts:'Run',agent:'Agent',linear:'Linear'})[tab._key] || tab.label, checked:tab.selected}))},
+      ]};
+    }
+    function performMenuCommand(command) {
+      const {source, actions} = selectedMenuContext();
+      if (command.id === 'add-repository' && command.directory) {
+        return emit({type:'settings',setting:{action:'repository',path:command.directory,add:true}});
+      }
+      if (command.id === 'quit') return emit({type:'quit'});
+      if (command.id === 'sessions') { backToSessions(); return; }
+      if (command.id === 'chat' && source) { backToChat(); return; }
+      if (command.id === 'right-panel') { openRightPanel(); return; }
+      if (command.id.startsWith('tab:')) { openRightPanel(command.id.slice(4)); return; }
+      if (!source) return;
+      if (command.id === 'new-chat') { createNewConversation(source.fullDirectory || source.directory); return; }
+      if (command.id === 'resume' && source.savedSession) {
+        return requestRepository({action:'open',candidate:source.id,target:'monitor'});
+      }
+      if (command.id === 'pin-session') {
+        const pin = window.EngiViews.sessionPin(snapshot, source);
+        return emit({type:'pin_session',session:pin.pinKey,pinned:!pin.pinned});
+      }
+      const action = actions.find(item => `action:${item._key}` === command.id);
+      if (!action || action.disabled) return;
+      const button = [...(sessionNode(selectedSession)?.querySelectorAll('.engi-session-actions button') || [])].find(button =>
+        action.command ? button.dataset.command === action.command :
+          button.dataset.repositoryAction === action.repositoryAction && button.dataset.target === action.target && button.dataset.operation === action.operation);
+      button?.click();
+    }
     function destroy() {
+      if (imageViewer.open) imageViewer.close();
       resumeAvailability.dispose();
       clearTimeout(newFolderTimer); ++newFolderLookup;
       if (options.observeChats) {
@@ -3406,6 +3491,8 @@
     }
 
     return {
+      applicationMenu,
+      performMenuCommand,
       refreshChatObservers() { observedChats = null; reportObservedChats(); },
       presentation,
       restorePresentation,

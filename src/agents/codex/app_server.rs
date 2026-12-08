@@ -861,7 +861,21 @@ impl Connection {
                         }
                     }
                 }
-                if let Some(text) = super::progress::caption(item) {
+                let generated = super::images::generated_images(item);
+                if !generated.is_empty() {
+                    upsert(
+                        &mut view.activities,
+                        SessionActivity::Message(SessionMessage {
+                            id: super::message_activity_id(item_id),
+                            started_at: time,
+                            updated_at: time,
+                            role: MessageRole::Agent,
+                            text: "[Image]".into(),
+                            images: generated,
+                            question_replies: vec![],
+                        }),
+                    );
+                } else if let Some(text) = super::progress::caption(item) {
                     let kind = match item["type"].as_str() {
                         Some("commandExecution") => ActionKind::Command,
                         Some("reasoning") => ActionKind::Reasoning,
@@ -2315,6 +2329,18 @@ mod tests {
             published,
             updates: Arc::new(tokio::sync::Notify::new()),
         };
+        let fixture = super::super::images::fixture();
+        let url = fixture["payload"]["output"][0]["image_url"].as_str().unwrap();
+        let image = json!({"type":"imageGeneration","id":"picture","status":"completed","result":url.split_once(',').unwrap().1});
+        for _ in 0..2 {
+            connection.event(json!({"method":"item/completed","params":{"threadId":"terminal","item":image}}));
+        }
+        let images: Vec<_> = connection.views["terminal"].activities.iter().filter_map(|activity| {
+            if let crate::domain::session_activity::SessionActivity::Message(message) = activity { Some(message) } else { None }
+        }).collect();
+        assert_eq!(images.len(), 1, "A repeated completion must not duplicate the image");
+        assert_eq!(images[0].id, "rollout-message:picture");
+        assert_eq!(images[0].images[0].dimensions(), Some((1, 1)));
         connection.event(json!({"method":"item/started","params":{"threadId":"terminal","item":{"type":"commandExecution","id":"cmd","status":"inProgress","command":"cargo test"}}}));
         assert_eq!(
             connection.views["terminal"].progress.as_deref(),

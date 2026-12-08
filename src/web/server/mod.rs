@@ -1570,6 +1570,7 @@ async fn image(
                         .cloned()
                 })
         })
+        .or_else(|| crate::agents::codex::generated_image(&session, &id))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Image not found"))?;
     Ok((
         [(header::CONTENT_TYPE, image.mime)],

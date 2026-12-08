@@ -374,6 +374,10 @@ pub(crate) async fn run(
                 let _ = reply.send(result);
                 continue;
             }
+            Command::CheckForUpdates { reply } => {
+                releases.request(reply);
+                continue;
+            }
             Command::ReloadFrontend => {
                 state.frontend_reload = state.frontend_reload.saturating_add(1);
             }

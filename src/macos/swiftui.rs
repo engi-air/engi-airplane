@@ -168,6 +168,8 @@ unsafe extern "C" fn native_image(
                 .flat_map(|m| m.images.iter()),
         )
         .find(|i| i.id == image_id)
+        .cloned()
+        .or_else(|| crate::agents::codex::generated_image(&session, image_id))
     else {
         return std::ptr::null_mut();
     };

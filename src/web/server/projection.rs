@@ -25,6 +25,45 @@ pub fn request_context(session: &Session) -> Option<String> {
     .expect("serializable request");
     Some(format!("{:x}", Sha256::digest(bytes)))
 }
+fn generated_image_url(destination: &str, session: &str) -> Option<String> {
+    let path = if destination.starts_with("file:") {
+        url::Url::parse(destination).ok()?.to_file_path().ok()?
+    } else {
+        std::path::PathBuf::from(destination)
+    };
+    let directory = crate::app::core::codex_home().join("generated_images");
+    let relative = path.strip_prefix(directory).ok()?;
+    let parts: Vec<_> = relative.components().collect();
+    if parts.len() != 2
+        || parts
+            .iter()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let thread = parts[0].as_os_str().to_str()?;
+    let file = std::path::Path::new(parts[1].as_os_str());
+    if !matches!(file.extension()?.to_str()?, "png" | "jpg" | "jpeg" | "webp") {
+        return None;
+    }
+    let item = file.file_stem()?.to_str()?;
+    if thread.len() > 64
+        || !thread
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || !item.starts_with("exec-")
+        || item.len() > 128
+        || !item.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    Some(format!(
+        "/api/image/{}/{}",
+        URL_SAFE_NO_PAD.encode(session),
+        URL_SAFE_NO_PAD.encode(format!("codex-generated:{thread}:{item}"))
+    ))
+}
+
 pub fn html(text: &str, images: &[crate::domain::media::Image], session: &str) -> String {
     use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html::push_html};
     let text = if text.trim() == "[Image]" && !images.is_empty() {
@@ -49,6 +88,10 @@ pub fn html(text: &str, images: &[crate::domain::media::Image], session: &str) -
                     }
                 }
                 Event::Html(code_html(language, &code).into())
+            }
+            Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+                let destination = generated_image_url(&dest_url, session).map(Into::into).unwrap_or(dest_url);
+                Event::Start(Tag::Link { link_type, dest_url:destination, title, id })
             }
             Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
             other => other,
@@ -409,6 +452,19 @@ mod tests {
         assert_eq!(json["versions"]["available"]["version"], "v1.3.0");
         assert_eq!(json["versions"]["checked_at"], 100);
     }
+    #[test]
+    fn generated_png_links_use_conversation_images_without_host_file_urls() {
+        let path = crate::app::core::codex_home().join("generated_images/thread-one/exec-picture.png");
+        let rendered = html(&format!("[Open PNG]({})", path.display()), &[], "codex:thread-one");
+        let session = URL_SAFE_NO_PAD.encode("codex:thread-one");
+        let image = URL_SAFE_NO_PAD.encode("codex-generated:thread-one:exec-picture");
+        assert!(rendered.contains(&format!("href=\"/api/image/{session}/{image}\"")));
+        assert!(!rendered.contains(&path.to_string_lossy().to_string()));
+        assert!(generated_image_url("/etc/secret.png", "codex:thread-one").is_none());
+        let escaping = crate::app::core::codex_home().join("generated_images/thread-one/../exec-picture.png");
+        assert!(generated_image_url(escaping.to_str().unwrap(), "codex:thread-one").is_none());
+    }
+
     #[test]
     fn messages_escape_raw_html_and_do_not_include_local_paths_for_images() {
         let rendered = html("<script>alert(1)</script>\n\n**Hello**", &[], "s");

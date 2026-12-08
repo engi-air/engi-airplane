@@ -23,6 +23,12 @@ pub(super) async fn execute(
     if id.len() > 128 {
         return Err("Invalid command ID".into());
     }
+    if kind == "check_updates" {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        handle.enqueue(crate::actors::monitor::Command::CheckForUpdates { reply }).await?;
+        let versions = result.await.map_err(|_| "Update checker stopped")??;
+        return serde_json::to_value(versions).map_err(|error| error.to_string());
+    }
     if kind == "observe_chats" {
         let sessions: Vec<String> = serde_json::from_value(event["sessions"].clone())
             .map_err(|_| "Invalid chat observer list")?;

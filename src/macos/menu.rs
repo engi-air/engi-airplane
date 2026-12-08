@@ -2385,6 +2385,10 @@ impl MenuController {
     }
 
     fn show(&self) {
+        if super::swiftui::using_webkit() && settings::standalone_window() {
+            self.open_webkit_pinned();
+            return;
+        }
         let state = self.ivars();
         let popup = state.popup.borrow().clone();
         if let Some(popup) = popup.as_ref()
@@ -2507,6 +2511,7 @@ impl MenuController {
         self.remember_detached_frame();
         self.resume_host_editors();
         self.set_detached_application_policy(true);
+        if self.persists_window_geometry() { settings::set_standalone_window(true); }
         // Activation happens after menuDidClose returns, so the old tracking
         // window cannot steal focus back while it completes dismissal.
         if let Some(owner) = state.popup_owner.get().and_then(|o| o.load()) {
@@ -2700,6 +2705,11 @@ impl MenuController {
         let Some(root) = popup.ivars().root.get() else {
             return;
         };
+        if settings::standalone_window() {
+            popup.detach_window();
+            popup.receive_sessions();
+            return;
+        }
         let Some(button) = self
             .ivars()
             .status
@@ -2867,6 +2877,7 @@ impl MenuController {
 
     fn reattach_window(&self) {
         let state = self.ivars();
+        if self.persists_window_geometry() { settings::set_standalone_window(false); }
         self.remember_detached_frame();
         let Some(window) = state.detached_window.borrow_mut().take() else {
             return;
@@ -8878,9 +8889,8 @@ pub fn start(mtm: MainThreadMarker, show: bool) -> Result<Option<Resident>> {
     let controller =
         MenuController::create(mtm, lock, actors.monitor.clone(), ui.clone(), incoming);
     controller.ivars().runtime.set(actors.runtime_handle()).ok();
-    // Wait for launch completion before an explicit CLI request opens the menu.
-    // The regular app launch keeps only its status icon, with no popup window.
-    if show {
+    // Restore the last presentation mode after AppKit has finished launching.
+    if show || settings::standalone_window() {
         // SAFETY: The controller implements showSessions: and is retained below.
         unsafe {
             NSNotificationCenter::defaultCenter().addObserver_selector_name_object(

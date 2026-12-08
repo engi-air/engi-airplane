@@ -248,3 +248,24 @@ session specification for provider and persistence limits.
 
 Permission decisions (Allow once, Allow similar, Deny) do not enter conversation
 history. Ordinary typed messages and structured question answers do.
+
+## Standalone window menu
+
+The WebKit standalone window installs the native application, File, Edit,
+Session, View, Window, and Help menus. Edit keeps the existing responder-chain
+commands. Session availability comes from the same web view model as the chat
+header, with Pin/Unpin added for the selected conversation. File contains only
+Add Repository/Folder, using the native directory chooser. Window → Attach to
+Menu Bar returns to the transient panel. Closing a standalone window preserves
+that mode; the next opening restores its saved frame. The mode is stored in
+`MonitorStandaloneWindow` in macOS preferences, separately from window geometry.
+
+Manual update checks reuse the monitor's existing release checker and coalesce
+with an in-flight check. The native menu displays its success or error result.
+
+Menu structure and dispatch can be checked without showing a window:
+
+```sh
+xcrun swiftc -swift-version 6 -parse-as-library src/macos/swiftui/WebKit/ApplicationMenu.swift tests/macos_application_menu.swift -o /tmp/engi-application-menu-tests
+/tmp/engi-application-menu-tests
+```

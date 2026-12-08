@@ -122,8 +122,35 @@ fn open_path(path: &Path, thread: &str) -> Result<Option<Database>> {
     }))
 }
 
+pub(super) fn generated_image(
+    home: &Path,
+    thread: &str,
+    item: &str,
+) -> Result<Option<crate::domain::media::Image>> {
+    let Some(database) = open(home, thread)? else {
+        return Ok(None);
+    };
+    let mut statement = database.connection.prepare(
+        "SELECT item_json FROM thread_items WHERE thread_id = ?1 AND item_id = ?2
+         AND item_type = 'imageGeneration' AND length(CAST(item_json AS BLOB)) <= ?3",
+    )?;
+    let mut rows = statement.query(params![thread, item, super::images::MAX_RECORD as i64])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_str(&row.get::<_, String>(0)?)?;
+    Ok(super::images::generated_images(&value).into_iter().next())
+}
+
 fn record(text: &str) -> Option<Record> {
     let item: Value = serde_json::from_str(text).ok()?;
+    if item["type"] == "imageGeneration" {
+        let images = super::images::generated_images(&item);
+        return (!images.is_empty()).then_some(Record {
+            text: "[Image]".into(), kind:4, role:MessageRole::Agent,
+            images, question_replies:vec![],
+        });
+    }
     let payload = match item["type"].as_str()? {
         "agentMessage" => json!({
             "type": "message", "role": "assistant", "phase": item["phase"],
@@ -180,10 +207,10 @@ impl Database {
             || anchor.is_none_or(|value| value.text.is_empty() && value.images.is_empty());
         let mut statement = self.connection.prepare(
             "SELECT item_id, rollout_ordinal, item_json FROM thread_items
-             WHERE thread_id = ?1 AND item_type IN ('agentMessage', 'userMessage')
+             WHERE thread_id = ?1 AND item_type IN ('agentMessage', 'userMessage', 'imageGeneration')
                AND (?2 IS NULL OR rollout_ordinal < ?2 OR (rollout_ordinal = ?2 AND item_id < ?3))
                AND length(CAST(item_json AS BLOB)) <= ?4
-               AND (?5 IS NULL OR item_type = ?5)
+               AND (?5 IS NULL OR item_type = ?5 OR (?5 = 'agentMessage' AND item_type = 'imageGeneration'))
              ORDER BY rollout_ordinal DESC, item_id DESC",
         )?;
         let mut rows = statement.query(params![
@@ -317,6 +344,68 @@ mod tests {
         };
         assert!(error.to_string().contains(path.to_str().unwrap()));
         assert!(error.downcast_ref::<rusqlite::Error>().is_some());
+    }
+
+    #[test]
+    #[ignore = "reads a locally specified chat without printing its contents"]
+    fn inspect_local_generated_images() {
+        let thread = std::env::var("ENGI_AIRPLANE_HISTORY_THREAD_ID").expect("Set ENGI_AIRPLANE_HISTORY_THREAD_ID");
+        let database = open(&crate::app::core::codex_home(), &thread).unwrap().unwrap();
+        let mut cursor = None;
+        let mut images = 0;
+        for _ in 0..30 {
+            let Some(message) = database.previous(cursor.as_deref(), None, true).unwrap() else { break };
+            images += message.images.len();
+            if let Some(item) = message.source_id().filter(|item| item.starts_with("exec-")) {
+                let alias = format!("codex-generated:{thread}:{item}");
+                let linked = super::super::generated_image_at(&crate::app::core::codex_home(), &thread, &alias).unwrap();
+                assert_eq!(linked.id, message.images[0].id);
+            }
+            cursor = Some(message.cursor);
+        }
+        assert!(images > 0, "No images in the latest thirty saved messages");
+    }
+
+    #[test]
+    fn generated_image_links_are_scoped_to_their_thread() {
+        let (home, connection) = fixture();
+        let fixture = super::super::images::fixture();
+        let url = fixture["payload"]["output"][0]["image_url"].as_str().unwrap();
+        insert(&connection, "generated", 1, json!({"type":"imageGeneration","status":"completed","result":url}));
+        connection.execute("UPDATE thread_items SET item_id = 'exec-picture'", []).unwrap();
+        let image = super::super::generated_image_at(home.path(), "generated", "codex-generated:generated:exec-picture").unwrap();
+        assert_eq!(image.dimensions(), Some((1, 1)));
+        assert!(super::super::generated_image_at(home.path(), "another-thread", "codex-generated:generated:exec-picture").is_none());
+        assert!(super::super::generated_image_at(home.path(), "generated", "codex-generated:generated:exec-missing").is_none());
+        assert!(super::super::generated_image_at(home.path(), "generated", "codex-generated:generated:exec-../../secret").is_none());
+    }
+
+    #[test]
+    fn generated_images_keep_timeline_order_and_survive_reopening() {
+        let (home, connection) = fixture();
+        let fixture = super::super::images::fixture();
+        let url = fixture["payload"]["output"][0]["image_url"].as_str().unwrap();
+        insert(&connection, "generated", 1, json!({"type":"agentMessage","text":"Before"}));
+        insert(&connection, "generated", 2, json!({"type":"imageGeneration","status":"completed","result":url.split_once(',').unwrap().1}));
+        insert(&connection, "generated", 3, json!({"type":"imageGeneration","status":"inProgress","result":url}));
+        insert(&connection, "generated", 4, json!({"type":"agentMessage","text":"After"}));
+        let database = open(home.path(), "generated").unwrap().unwrap();
+        let latest = database.previous(None, None, true).unwrap().unwrap();
+        assert_eq!(latest.text, "After");
+        let image = database.previous(Some(&latest.cursor), None, true).unwrap().unwrap();
+        assert_eq!(image.role, MessageRole::Agent);
+        assert_eq!(image.images.len(), 1);
+        assert_eq!(image.images[0].dimensions(), Some((1, 1)));
+        assert_eq!(image.source_id().as_deref(), Some("item-2"));
+        drop(database);
+        let database = open(home.path(), "generated").unwrap().unwrap();
+        let earlier = database.previous(Some(&image.cursor), None, true).unwrap().unwrap();
+        assert_eq!(earlier.text, "Before");
+        assert!(database.previous(Some(&earlier.cursor), None, true).unwrap().is_none());
+        assert!(database.previous_filtered(None, None, Some(MessageRole::User)).unwrap().is_none());
+        // savedPath must not turn a missing inline result into local file access.
+        assert!(record(&json!({"type":"imageGeneration","status":"completed","savedPath":"/etc/passwd"}).to_string()).is_none());
+        assert!(record(&json!({"type":"imageGeneration","status":"completed","result":"invalid"}).to_string()).is_none());
     }
 
     #[test]

@@ -33,6 +33,28 @@ pub fn input_images(content: &Value) -> Vec<Image> {
     crate::domain::message_input::validate("Image attachment", &urls).unwrap_or_default()
 }
 
+/// App Server stores generated pixels inline, separately from agent text.
+/// Ignore savedPath: displaying an image must never grant arbitrary file access.
+pub fn generated_images(item: &Value) -> Vec<Image> {
+    if item["type"] != "imageGeneration" || item["status"] != "completed" {
+        return vec![];
+    }
+    let Some(result) = item["result"].as_str().filter(|result| !result.is_empty()) else {
+        return vec![];
+    };
+    if result.len() > MAX_IMAGE.div_ceil(3) * 4 + 128 {
+        return vec![];
+    }
+    let url = if result.starts_with("data:image/") {
+        result.to_owned()
+    } else {
+        format!("data:image/png;base64,{result}")
+    };
+    output_images(&serde_json::json!({"type":"response_item","payload":{
+        "type":"custom_tool_call_output","output":[{"type":"image","image_url":url}]
+    }}))
+}
+
 pub fn output_images(value: &Value) -> Vec<Image> {
     let payload = &value["payload"];
     if value["type"] != "response_item"

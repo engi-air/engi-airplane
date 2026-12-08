@@ -24,6 +24,7 @@ pub(super) struct Checker {
     state: Versions,
     next: Instant,
     checking: Option<Check>,
+    replies: Vec<tokio::sync::oneshot::Sender<Result<Versions, String>>>,
 }
 impl Checker {
     pub async fn new() -> Self {
@@ -47,7 +48,13 @@ impl Checker {
             state: cache.map(|cache| cache.state()).unwrap_or_default(),
             next: Instant::now() + delay,
             checking: None,
+            replies: vec![],
         }
+    }
+    pub fn request(&mut self, reply: tokio::sync::oneshot::Sender<Result<Versions, String>>) {
+        self.replies.retain(|reply| !reply.is_closed());
+        self.replies.push(reply);
+        self.next = Instant::now();
     }
     pub fn state(&self) -> Versions {
         self.state.clone()
@@ -77,9 +84,11 @@ impl Checker {
                     tokio::task::spawn_blocking(move || {
                         let _ = save(&cache_path(), &cache);
                     });
+                    for reply in self.replies.drain(..) { let _ = reply.send(Ok(self.state.clone())); }
                     return self.state.clone();
                 }
-                Err(_) => {
+                Err(error) => {
+                    for reply in self.replies.drain(..) { let _ = reply.send(Err(error.to_string())); }
                     self.next = Instant::now() + RETRY;
                 }
             }
@@ -189,6 +198,7 @@ mod tests {
         let count = started.clone();
         let mut checker = Checker {
             enabled: true,
+            replies: vec![],
             state: Versions::default(),
             next: Instant::now(),
             checking: Some(Box::pin(async move {
@@ -196,6 +206,10 @@ mod tests {
                 rx.await.unwrap()
             })),
         };
+        let (first, first_result) = tokio::sync::oneshot::channel();
+        let (second, second_result) = tokio::sync::oneshot::channel();
+        checker.request(first);
+        checker.request(second);
         // Cancel the wait as the monitor does whenever another command arrives.
         assert!(
             tokio::time::timeout(Duration::from_millis(5), checker.next())
@@ -204,16 +218,22 @@ mod tests {
         );
         tx.send(Ok(Release::stable("v99.0.0"))).unwrap();
         let known = checker.next().await;
+        assert_eq!(first_result.await.unwrap().unwrap(), known);
+        assert_eq!(second_result.await.unwrap().unwrap(), known);
         assert_eq!(started.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(known.available.as_ref().unwrap().version, "v99.0.0");
         assert!(known.checked_at.is_some());
         assert!(checker.next > Instant::now() + Duration::from_secs(3500));
         checker.checking = Some(Box::pin(async { anyhow::bail!("offline") }));
+        let (failed, failed_result) = tokio::sync::oneshot::channel();
+        checker.request(failed);
         assert!(
             tokio::time::timeout(Duration::from_millis(5), checker.next())
                 .await
                 .is_err()
         );
+        assert_eq!(failed_result.await.unwrap().unwrap_err(), "offline");
+        assert!(checker.replies.is_empty());
         assert_eq!(checker.state, known);
         assert!(checker.next > Instant::now() + Duration::from_secs(800));
     }

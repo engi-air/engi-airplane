@@ -498,6 +498,37 @@ pub(crate) fn initial_directory(id: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Resolve an image link only through this conversation's saved generated output.
+pub(crate) fn generated_image(
+    session: &Session,
+    alias: &str,
+) -> Option<crate::domain::media::Image> {
+    if session.agent != "codex" {
+        return None;
+    }
+    generated_image_at(&crate::app::core::codex_home(), &session.id, alias)
+}
+
+fn generated_image_at(
+    home: &Path,
+    session: &str,
+    alias: &str,
+) -> Option<crate::domain::media::Image> {
+    let (thread, item) = alias.strip_prefix("codex-generated:")?.split_once(':')?;
+    if thread != session
+        || item.len() > 128
+        || !item.starts_with("exec-")
+        || !item
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return None;
+    }
+    history_db::generated_image(home, thread, item)
+        .ok()
+        .flatten()
+}
+
 fn conversation_page_at(
     home: &Path,
     session: &Session,

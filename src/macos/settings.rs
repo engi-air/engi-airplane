@@ -92,6 +92,14 @@ pub fn open_login_settings() {
     }
 }
 
+pub fn standalone_window() -> bool {
+    NSUserDefaults::standardUserDefaults().boolForKey(ns_string!("MonitorStandaloneWindow"))
+}
+
+pub fn set_standalone_window(standalone: bool) {
+    NSUserDefaults::standardUserDefaults().setBool_forKey(standalone, ns_string!("MonitorStandaloneWindow"));
+}
+
 pub fn menu_animation() -> bool {
     let defaults = NSUserDefaults::standardUserDefaults();
     let key = ns_string!("AnimateMenuBar");

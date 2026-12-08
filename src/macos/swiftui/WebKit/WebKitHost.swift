@@ -18,6 +18,8 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     var state: [String: Any]
     var presentation: [String: Any] = [:]
     var configuration: [String: Any] = [:]
+    var applicationMenuModel: [String: Any] = [:]
+    lazy var applicationMenu = ApplicationMenu(host: self)
     var ready = false
     var sized = false
     var closed = false
@@ -156,6 +158,15 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         guard !closed, message.frameInfo.isMainFrame, message.frameInfo.securityOrigin.host == "ui",
             let body = message.body as? [String: Any]
         else { return }
+        if body["native"] as? String == "update-check-result", let result = body["value"] as? [String: Any] {
+            applicationMenu.showUpdateResult(result)
+            return
+        }
+        if body["native"] as? String == "application-menu", let model = body["value"] as? [String: Any] {
+            applicationMenuModel = model
+            applicationMenu.update(model)
+            return
+        }
         if body["native"] as? String == "ready" {
             ready = true
             let initialConfiguration = configuration
@@ -297,6 +308,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         defer { syncingSurface = false }
         web.frame = view.bounds
         syncWindowControls()
+        if configuration["detached"] as? Bool == true, web.window != nil { applicationMenu.install() }
     }
 
     private func syncWindowControls() {
@@ -336,6 +348,9 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
         if let transient = value["transient"] as? Bool {
             self.transient = transient
             syncOutsideTracking()
+        }
+        if let detached = value["detached"] as? Bool {
+            if detached { applicationMenu.install() } else { applicationMenu.uninstall() }
         }
         // A focus request is a one-shot command, not a preference to replay on reload.
         configuration.merge(value.filter { $0.key != "focusSession" || !self.ready }) { _, new in new }
@@ -444,6 +459,7 @@ final class WebKitHost: NSObject, WKScriptMessageHandler, WKNavigationDelegate, 
     }
     func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
     func dispose() {
+        applicationMenu.uninstall()
         closed = true
         stopOutsideTracking()
         web.stopLoading()

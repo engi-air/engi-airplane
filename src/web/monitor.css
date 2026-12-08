@@ -2952,3 +2952,15 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview .engi-linear-oauth-setup summary {cursor:pointer;color:var(--engi-secondary);}
 #engi-ui-preview .engi-linear-oauth-setup code {overflow-wrap:anywhere;user-select:all;}
 #engi-ui-preview .engi-linear-oauth-setup input {width:100%;max-width:440px;padding:8px 12px;border:1px solid var(--engi-line);border-radius:999px;background:transparent;color:inherit;font:inherit;}
+
+#engi-ui-preview .engi-image-viewer {
+  position:fixed; inset:20px; margin:auto; width:fit-content; height:fit-content;
+  max-width:calc(100vw - 40px); max-height:calc(100dvh - 40px); padding:36px 12px 12px;
+  border:1px solid var(--engi-line); border-radius:16px;
+  background:var(--engi-panel-surface, #211e2c); color:var(--engi-text); outline:none;
+  box-shadow:0 12px 48px #0006; overflow:auto;
+}
+#engi-ui-preview .engi-image-viewer::backdrop {background:#08061099;}
+#engi-ui-preview .engi-image-viewer > button {position:absolute;top:4px;right:4px;}
+#engi-ui-preview .engi-image-viewer > img {display:block;max-width:100%;max-height:calc(100dvh - 100px);object-fit:contain;}
+#engi-ui-preview .engi-message img {cursor:zoom-in;}

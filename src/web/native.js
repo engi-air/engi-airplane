@@ -2,10 +2,12 @@
 (() => {
   'use strict';
   const root=document.getElementById('engi-ui-preview'), pending=new Map(), messages=new Map(), submissions=new Map();
-  let state=null, saved=null, configured={}, serial=0, lastSize=0;
+  let state=null, saved=null, configured={}, serial=0, lastSize=0, menuSignature="";
   const post=value=>window.webkit.messageHandlers.monitor.postMessage(value);
   const checkpointPresentation=()=>{
     if(!window.engi||!state||saved)return;
+    const menu=window.engi.applicationMenu(), signature=JSON.stringify(menu);
+    if(signature!==menuSignature){menuSignature=signature;post({native:'application-menu',value:menu});}
     const value=window.engi.presentation();value.pendingMessages=[...messages];post({native:'presentation',value});
   };
   function request(event){
@@ -93,6 +95,16 @@
     },
     restore(value){if(!value||!Array.isArray(value.expanded))return;saved=value;for(const [id,message] of value.pendingMessages||[])messages.set(id,message);if(state){saved=null;window.engi.restorePresentation(value);render();}},
     configure(value){if(state)window.engi.configure(value);else configured.pending={...(configured.pending||{}),...value};},
+    menuCommand(value){
+      if(value.id==='updates'){
+        request({type:'check_updates'}).then(
+          versions=>post({native:'update-check-result',value:versions}),
+          error=>post({native:'update-check-result',value:{error:error.message}}));
+        return;
+      }
+      Promise.resolve(window.engi.performMenuCommand(value)).catch(showError);
+      queueMicrotask(checkpointPresentation);
+    },
     escape(){document.activeElement?.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));},
     recordShortcut(){const button=root.querySelector('[data-live-action="shortcut-record"]');if(button)button.textContent='Press shortcut…';return send({type:'shortcut-record'});},
     readClipboard:()=>request({type:'clipboard'}),

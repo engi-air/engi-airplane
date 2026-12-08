@@ -1,5 +1,6 @@
 use super::*;
 pub enum Command {
+    CheckForUpdates { reply: tokio::sync::oneshot::Sender<Result<crate::domain::versions::Versions, String>> },
     LinearOAuth { client_id: Option<String>, reply: linear::Reply },
     LinearConnection { operation: String, token: Option<String>, reply: linear::Reply },
     LinearIssue { client: HistoryClient, session: String, identifier: Option<String>, force: bool, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
