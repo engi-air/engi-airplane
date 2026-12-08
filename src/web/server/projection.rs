@@ -90,7 +90,9 @@ pub fn html(text: &str, images: &[crate::domain::media::Image], session: &str) -
                 Event::Html(code_html(language, &code).into())
             }
             Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
-                let destination = generated_image_url(&dest_url, session).map(Into::into).unwrap_or(dest_url);
+                let destination = generated_image_url(&dest_url, session).or_else(|| {
+                    crate::app::source_files::target(&dest_url).map(|_| format!("/api/source/{}/{}", URL_SAFE_NO_PAD.encode(session), URL_SAFE_NO_PAD.encode(dest_url.as_bytes())))
+                }).map(Into::into).unwrap_or(dest_url);
                 Event::Start(Tag::Link { link_type, dest_url:destination, title, id })
             }
             Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
@@ -452,6 +454,16 @@ mod tests {
         assert_eq!(json["versions"]["available"]["version"], "v1.3.0");
         assert_eq!(json["versions"]["checked_at"], 100);
     }
+    #[test]
+    fn local_source_links_preserve_the_file_and_line_in_the_preview_command() {
+        let target = "/repo/tests/test_launch_prepared_pin.py:454";
+        let rendered = html(&format!("[Example]({target})"), &[], "codex:thread");
+        let expected = format!("/api/source/{}/{}", URL_SAFE_NO_PAD.encode("codex:thread"), URL_SAFE_NO_PAD.encode(target));
+        assert!(rendered.contains(&format!("href=\"{expected}\"")));
+        assert!(rendered.contains("Example</a>"));
+        assert!(html("[Website](https://example.com/file.py)", &[], "codex:thread").contains("href=\"https://example.com/file.py\""));
+    }
+
     #[test]
     fn generated_png_links_use_conversation_images_without_host_file_urls() {
         let path = crate::app::core::codex_home().join("generated_images/thread-one/exec-picture.png");

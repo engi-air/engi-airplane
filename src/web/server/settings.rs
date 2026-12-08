@@ -5,6 +5,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Action {
+    ReadSource { session: String, target: String },
     RepositorySuggestions {
         query: String,
     },
@@ -56,6 +57,7 @@ pub(super) enum WebAction {
 }
 fn command(state: &monitor::State, action: Action) -> Result<Command> {
     Ok(match action {
+        Action::ReadSource { .. } => bail!("Source preview requires an asynchronous worker"),
         Action::RepositorySuggestions { .. } => {
             bail!("Folder lookup requires an asynchronous worker")
         }
@@ -167,6 +169,17 @@ pub(super) async fn apply_monitor(monitor: &monitor::Handle, action: Action) -> 
         monitor.enqueue(Command::GitHub { operation, token, reply }).await.map_err(anyhow::Error::msg)?;
         let status = response.await.context("GitHub settings worker stopped")?.map_err(anyhow::Error::msg)?;
         return Ok(json!({"github":status}));
+    }
+    if let Action::ReadSource { session, target } = action {
+        let state = monitor.snapshot();
+        let source = state.history_source(&session).context("Conversation is no longer available")?;
+        anyhow::ensure!(state.preferences.applications.enabled(source.client), "Conversation is unavailable");
+        let directory = source.working_directory().to_owned();
+        let mut roots = vec![directory.clone()];
+        roots.extend(state.repositories.iter().map(|repo| std::path::PathBuf::from(&repo.path)));
+        roots.extend(state.repository_inventory.iter().flat_map(|repo| &repo.worktrees).map(|tree| std::path::PathBuf::from(&tree.path)));
+        let preview = tokio::task::spawn_blocking(move || crate::app::source_files::read(&directory, &roots, &target)).await.context("Source reader stopped")??;
+        return serde_json::to_value(preview).context("Could not encode source preview");
     }
     if let Action::RepositorySuggestions { query } = action {
         let paths = crate::app::repositories::suggestions(query.clone()).await?;

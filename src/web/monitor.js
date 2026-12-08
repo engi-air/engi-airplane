@@ -82,7 +82,7 @@
       const language=element.tagName==='PRE'?element.getAttribute('data-code-language'):null;
       const syntax=element.tagName==='SPAN'&&element.parentElement?.tagName==='CODE'&&element.parentElement.parentElement?.tagName==='PRE'&&/^[0-9a-f]{6}$/.test(dark||'')&&/^[0-9a-f]{6}$/.test(light||'');
       if (!syntax && !allowed.has(element.tagName)) { element.replaceWith(document.createTextNode(element.textContent)); continue; }
-      for (const attribute of Array.from(element.attributes)) if (!(element.tagName === 'A' && attribute.name === 'href' && (/^(https?:|mailto:)/i.test(attribute.value) || /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) && !(element.tagName === 'IMG' && attribute.name === 'src' && /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) element.removeAttribute(attribute.name);
+      for (const attribute of Array.from(element.attributes)) if (!(element.tagName === 'A' && attribute.name === 'href' && (/^(https?:|mailto:)/i.test(attribute.value) || /^\/api\/(?:image|source)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) && !(element.tagName === 'IMG' && attribute.name === 'src' && /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(attribute.value))) element.removeAttribute(attribute.name);
       if(language&&Array.from(language).length<=64&&!/[\x00-\x1f\x7f]/.test(language))element.setAttribute('data-code-language',language);
       if(syntax){element.className='engi-code-token';element.style.setProperty('--engi-code-dark','#'+dark);element.style.setProperty('--engi-code-light','#'+light);}
     }
@@ -952,10 +952,61 @@
     });
     imageViewer.addEventListener('close', () => imageViewer.querySelector('img').removeAttribute('src'));
     function previewImage(url) {
-      if (!/^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(url || '')) return;
+      const stored = /^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(url || '');
+      const inline = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url || '');
+      if (!stored && !inline) return;
       imageViewer.querySelector('img').src = url;
       if (!imageViewer.open) imageViewer.showModal();
       imageViewer.focus({preventScroll:true});
+    }
+    const sourceViewer = document.createElement('dialog');
+    sourceViewer.className = 'engi-source-viewer';
+    sourceViewer.tabIndex = -1;
+    sourceViewer.setAttribute('aria-label', 'File preview');
+    sourceViewer.innerHTML = `<header><div><strong data-source-title>Preview</strong><small data-source-path></small></div><button type="button" class="engi-icon-button" aria-label="Close source preview" title="Close">${icon('close')}</button></header><div class="engi-source-body" role="region" aria-label="Source code"></div>`;
+    product.append(sourceViewer);
+    let sourceRequest = 0;
+    sourceViewer.querySelector('button').addEventListener('click', () => sourceViewer.close());
+    sourceViewer.addEventListener('keydown', event => event.stopPropagation());
+    sourceViewer.addEventListener('click', event => event.stopPropagation());
+    sourceViewer.addEventListener('close', () => { ++sourceRequest; });
+    async function previewSource(url) {
+      const match = /^\/api\/source\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(url || '');
+      if (!match) return;
+      const decode = value => {
+        const encoded = value.replace(/-/g, '+').replace(/_/g, '/');
+        return new TextDecoder().decode(Uint8Array.from(atob(encoded + '='.repeat((4 - encoded.length % 4) % 4)), char => char.charCodeAt(0)));
+      };
+      const serial = ++sourceRequest;
+      const body = sourceViewer.querySelector('.engi-source-body');
+      sourceViewer.querySelector('[data-source-title]').textContent = 'Preview';
+      sourceViewer.querySelector('[data-source-path]').textContent = '';
+      body.textContent = 'Loading…';
+      if (!sourceViewer.open) sourceViewer.showModal();
+      sourceViewer.focus({preventScroll:true});
+      try {
+        const source = await emit({type:'settings',setting:{action:'read_source',session:decode(match[1]),target:decode(match[2])}});
+        if (serial !== sourceRequest || !sourceViewer.open) return;
+        if (source.image) {sourceViewer.close();previewImage(source.image);return;}
+        sourceViewer.querySelector('[data-source-title]').textContent = source.path.split('/').pop() + (source.line ? `:${source.line}` : '');
+        sourceViewer.querySelector('[data-source-path]').textContent = source.path.replace(/^\/Users\/[^/]+(?=\/)/, '~');
+        const lines = source.text.split('\n');
+        const target = Math.max(1, Math.min(source.line || 1, lines.length));
+        const fragment = document.createDocumentFragment();
+        let selected = null;
+        for (const [index, text] of lines.entries()) {
+          const row = document.createElement('div');
+          row.className = 'engi-source-line';
+          const number = document.createElement('span'); number.textContent = index + 1;
+          const code = document.createElement('code'); code.textContent = text || ' ';
+          row.append(number, code); fragment.append(row);
+          if (index + 1 === target) { row.classList.add('is-target'); selected = row; }
+        }
+        body.replaceChildren(fragment);
+        requestAnimationFrame(() => { if (serial === sourceRequest) selected?.scrollIntoView({block:'center'}); });
+      } catch (error) {
+        if (serial === sourceRequest) body.textContent = error.message || 'Could not open source file.';
+      }
     }
     const repositoryDialog=document.createElement('dialog');repositoryDialog.className='engi-repository-operation';repositoryDialog.setAttribute('aria-labelledby','engi-repository-operation-title');product.append(repositoryDialog);
     let previewRepositoryOperation=null,operationMessage='';
@@ -2612,6 +2663,8 @@
       }
       if (event.target.closest('[data-command="open-pr"]')) { openPullRequest(); return; }
       if (event.target.closest('[data-command="pr-back"]')) { backToChat(); return; }
+      const sourceLink = event.target.closest('a')?.getAttribute('href');
+      if (/^\/api\/source\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(sourceLink || '')) {event.preventDefault();previewSource(sourceLink);return;}
       const linkedImage = event.target.closest('a')?.getAttribute('href') || event.target.closest('.engi-message img')?.getAttribute('src');
       if (/^\/api\/image\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(linkedImage || '')) {event.preventDefault();previewImage(linkedImage);return;}
       const link=event.target.closest('a');if(link){event.preventDefault();if(/^(https?:|mailto:)/i.test(link.href))emit({type:'link',url:link.href});return;}
@@ -3456,6 +3509,7 @@
     }
     function destroy() {
       if (imageViewer.open) imageViewer.close();
+      if (sourceViewer.open) sourceViewer.close();
       resumeAvailability.dispose();
       clearTimeout(newFolderTimer); ++newFolderLookup;
       if (options.observeChats) {
