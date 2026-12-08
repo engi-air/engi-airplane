@@ -1448,6 +1448,7 @@ button:disabled { cursor: default; opacity: .45; }
   font:inherit;
 }
 #engi-ui-preview .engi-session-menu-item:first-child { position:sticky; top:0; z-index:1; padding-right:42px; background:var(--engi-menu-surface); }
+#engi-ui-preview .engi-chat-launch-menu .engi-session-menu-item:first-child { position:relative; padding-right:10px; }
 #engi-ui-preview .engi-session-menu-item [data-menu-icon] { display:flex; flex:0 0 16px; }
 #engi-ui-preview .engi-session-menu-item .engi-icon { width:16px; height:16px; }
 #engi-ui-preview .engi-engi-icon { position:relative; }

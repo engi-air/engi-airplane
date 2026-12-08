@@ -14,6 +14,10 @@ struct Conversation {
     title: String,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    left: bool,
+    #[serde(default)]
+    awaiting_first_message: bool,
 }
 
 fn registry_path() -> PathBuf {
@@ -53,27 +57,94 @@ pub(crate) fn leave(session: &Session) -> Result<()> {
         session.agent == "codex" && session.client == Client::Monitor,
         "Only Engi conversations can be left"
     );
-    leave_at(&registry_path(), &session.id)
+    leave_at(
+        &registry_path(),
+        Conversation {
+            id: session.id.clone(),
+            cwd: session.cwd.clone(),
+            title: session.title.clone(),
+            model: session.model.clone(),
+            left: true,
+            awaiting_first_message: false,
+        },
+    )
 }
 
-fn leave_at(path: &Path, id: &str) -> Result<()> {
+fn leave_at(path: &Path, mut conversation: Conversation) -> Result<()> {
     let _lock = REGISTRY_LOCK
         .lock()
         .map_err(|_| anyhow::anyhow!("Conversation registry is busy"))?;
     let mut conversations = read_registry(path)?;
-    ensure!(
-        conversations
-            .iter()
-            .any(|conversation| conversation.id == id),
-        "This Engi conversation is no longer open"
-    );
-    conversations.retain(|conversation| conversation.id != id);
+    conversation.left = true;
+    if let Some(record) = conversations
+        .iter_mut()
+        .find(|record| record.id == conversation.id)
+    {
+        record.left = true;
+    } else {
+        conversations.push(conversation);
+    }
     save_registry(path, &conversations)
+}
+
+/// A saved failure or a still-loaded daemon thread must not reopen a left chat.
+pub(super) fn exclude_left(sessions: &mut Vec<Session>) -> Result<()> {
+    exclude_left_at(&registry_path(), sessions)
+}
+
+fn exclude_left_at(path: &Path, sessions: &mut Vec<Session>) -> Result<()> {
+    let left: HashSet<_> = read_registry(path)?
+        .into_iter()
+        .filter(|record| record.left)
+        .map(|record| record.id)
+        .collect();
+    sessions.retain(|session| !left.contains(&session.id));
+    Ok(())
+}
+
+/// A freshly created thread has no durable transcript until its first message.
+pub(super) fn is_empty(home: &Path, session: &Session) -> Result<bool> {
+    is_empty_at(&home.join("engi-airplane/managed-sessions.json"), session)
+}
+
+fn is_empty_at(path: &Path, session: &Session) -> Result<bool> {
+    if session.activities.iter().any(|activity| {
+        matches!(
+            activity,
+            crate::domain::session_activity::SessionActivity::Message(_)
+        )
+    }) {
+        return Ok(false);
+    }
+    Ok(read_registry(path)?
+        .iter()
+        .any(|record| record.id == session.id && record.awaiting_first_message))
+}
+
+/// Clear before submitting input: an uncertain delivery must not hide missing history.
+pub(super) fn begin_message(id: &str) -> Result<()> {
+    begin_message_at(&registry_path(), id)
+}
+
+fn begin_message_at(path: &Path, id: &str) -> Result<()> {
+    let _lock = REGISTRY_LOCK
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Conversation registry is busy"))?;
+    let mut records = read_registry(path)?;
+    if let Some(record) = records
+        .iter_mut()
+        .find(|record| record.id == id && record.awaiting_first_message)
+    {
+        record.awaiting_first_message = false;
+        save_registry(path, &records)?;
+    }
+    Ok(())
 }
 
 pub(super) fn ids() -> Result<HashSet<String>> {
     Ok(read_registry(&registry_path())?
         .into_iter()
+        .filter(|c| !c.left)
         .map(|c| c.id)
         .collect())
 }
@@ -84,9 +155,13 @@ pub(super) fn include_sessions(sessions: &mut Vec<Session>) -> Result<()> {
 
 fn include_sessions_from(home: &Path, path: &Path, sessions: &mut Vec<Session>) -> Result<()> {
     let records = read_registry(path)?;
-    let ids = records.iter().map(|c| c.id.clone()).collect();
+    let ids = records
+        .iter()
+        .filter(|c| !c.left)
+        .map(|c| c.id.clone())
+        .collect();
     let stored = read_open(home, &ids)?;
-    for record in records {
+    for record in records.into_iter().filter(|record| !record.left) {
         let mut session = sessions
             .iter()
             .find(|s| s.id == record.id)
@@ -217,7 +292,7 @@ fn open_at_with_images_mode(
             .or_else(|| {
                 conversations
                     .iter()
-                    .find(|c| c.cwd == cwd)
+                    .find(|c| !c.left && c.cwd == cwd)
                     .map(|c| c.id.as_str())
             })
             .map(str::to_owned)
@@ -257,11 +332,19 @@ fn open_at_with_images_mode(
                 thread["cwd"].as_str().map(Path::new) == Some(cwd),
                 "Codex conversation belongs to another folder"
             );
-            if !conversations.iter().any(|c| c.id == id) {
+            if let Some(record) = conversations.iter_mut().find(|c| c.id == id) {
+                record.left = false;
+                if outgoing_message.is_some() {
+                    record.awaiting_first_message = false;
+                }
+                save_registry(path, &conversations)?;
+            } else {
                 conversations.push(Conversation {
                     id: id.clone(),
                     cwd: cwd.to_owned(),
                     model: result["model"].as_str().map(str::to_owned),
+                    left: false,
+                    awaiting_first_message: fresh,
                     title: thread["name"]
                         .as_str()
                         .filter(|s| !s.trim().is_empty())
@@ -294,18 +377,83 @@ mod tests {
                 cwd: directory.path().to_owned(),
                 title: id.into(),
                 model: None,
+                left: false,
+                awaiting_first_message: false,
             })
             .collect();
         save_registry(&path, &conversations).unwrap();
-        leave_at(&path, "one").unwrap();
+        leave_at(&path, conversations[0].clone()).unwrap();
         let records = read_registry(&path).unwrap();
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].id, "two");
-        assert!(leave_at(&path, "missing").is_err());
+        assert_eq!(records.len(), 2);
+        assert!(records[0].left);
+        assert!(!records[1].left);
         let mut sessions = vec![];
         include_sessions_from(directory.path(), &path, &mut sessions).unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, "two");
+        let mut resurrected = sessions[0].clone();
+        resurrected.id = "one".into();
+        sessions.push(resurrected);
+        exclude_left_at(&path, &mut sessions).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].id, "two");
+        // Metadata can identify an Engi thread whose registry entry was lost.
+        let mut recovered = conversations[0].clone();
+        recovered.id = "recovered".into();
+        leave_at(&path, recovered).unwrap();
+        assert!(
+            read_registry(&path)
+                .unwrap()
+                .iter()
+                .any(|c| c.id == "recovered" && c.left)
+        );
+    }
+
+    #[test]
+    fn new_chat_history_is_empty_until_input_but_missing_old_history_is_an_error() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("engi-airplane/managed-sessions.json");
+        save_registry(
+            &path,
+            &[Conversation {
+                id: "fresh".into(),
+                cwd: home.path().to_owned(),
+                title: "New chat".into(),
+                model: None,
+                left: false,
+                awaiting_first_message: true,
+            }],
+        )
+        .unwrap();
+        let mut sessions = vec![];
+        include_sessions_from(home.path(), &path, &mut sessions).unwrap();
+        let session = &sessions[0];
+        let page =
+            super::super::conversation_page_at(home.path(), session, None, 20, None).unwrap();
+        assert!(page.messages.is_empty());
+        assert!(page.exhausted);
+        assert!(page.error.is_none());
+        // A cursor proves earlier content existed, even for an inconsistent marker.
+        assert!(
+            super::super::conversation_page_at(home.path(), session, Some("1:2:3:4:5"), 20, None)
+                .is_err()
+        );
+        begin_message_at(&path, "fresh").unwrap();
+        assert!(super::super::conversation_page_at(home.path(), session, None, 20, None).is_err());
+        let transcript = home.path().join("fresh.jsonl");
+        fs::write(&transcript, "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Hello\"}]}}\n").unwrap();
+        let db = Connection::open(home.path().join("state_5.sqlite")).unwrap();
+        db.execute_batch("CREATE TABLE threads (id TEXT, rollout_path TEXT);")
+            .unwrap();
+        db.execute(
+            "INSERT INTO threads VALUES ('fresh', ?1)",
+            [transcript.to_str().unwrap()],
+        )
+        .unwrap();
+        let page =
+            super::super::conversation_page_at(home.path(), session, None, 20, None).unwrap();
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(page.messages[0].text, "Hello");
     }
 
     #[test]
@@ -318,6 +466,8 @@ mod tests {
             cwd: directory.path().to_owned(),
             title: "Task".into(),
             model: None,
+            left: false,
+            awaiting_first_message: false,
         };
         save_registry(&path, &[record]).unwrap();
         let restored = read_registry(&path).unwrap();

@@ -86,10 +86,9 @@ fn rollout_client(value: &serde_json::Value) -> Client {
         .is_some_and(|s| s.contains("Desktop"))
     {
         DESKTOP
-    } else if matches!(
-        meta["originator"].as_str(),
-        Some("codex-tui" | "engi_airplane")
-    ) {
+    } else if meta["originator"] == "engi_airplane" {
+        Client::Monitor
+    } else if meta["originator"] == "codex-tui" {
         Client::Terminal
     } else {
         match meta["source"].as_str() {
@@ -114,9 +113,11 @@ impl SessionProvider for Codex {
             &self.rollouts,
         )?;
         managed::include_sessions(&mut sessions)?;
+        managed::exclude_left(&mut sessions)?;
         self.app_server.observe(&mut sessions);
         self.vscode_app_server.observe(&mut sessions);
         self.failures.borrow_mut().include(&crate::app::core::codex_home(), &mut sessions);
+        managed::exclude_left(&mut sessions)?;
         Ok(sessions)
     }
 
@@ -147,21 +148,10 @@ impl SessionProvider for Codex {
     fn conversation_page(
         &self, session: &Session, before: Option<&str>, count: usize, stop_at: Option<&str>,
     ) -> crate::domain::history::Page {
-        let read = || -> Result<crate::domain::history::Page> {
-            let home = crate::app::core::codex_home();
-            if let Some(database) = history_db::open_for_page(&home, &session.id, before)? {
-                return Ok(crate::agents::history::conversation_page(before.map(str::to_owned), count, stop_at, |cursor| {
-                    database.previous(cursor, None, true)
-                }));
-            }
-            let path = history_path(&home, &session.id)?;
-            Ok(crate::agents::history::conversation_page(before.map(str::to_owned), count, stop_at, |cursor| {
-                crate::agents::history::jsonl_from(&path, cursor, None, crate::agents::history::codex_conversation)
-            }))
-        };
-        read().unwrap_or_else(|error| crate::domain::history::Page {
-            error: Some(error.to_string()), ..Default::default()
-        })
+        conversation_page_at(&crate::app::core::codex_home(), session, before, count, stop_at)
+            .unwrap_or_else(|error| crate::domain::history::Page {
+                error: Some(error.to_string()), ..Default::default()
+            })
     }
 
     fn previous_message(
@@ -247,6 +237,8 @@ impl SessionProvider for Codex {
         text: &str,
         images: &[String],
     ) -> Result<()> {
+        crate::domain::message_input::validate(text, images)?;
+        managed::begin_message(&session.id)?;
         if self.vscode_app_server.handles(session) {
             self.vscode_app_server
                 .send_message_with_images(session, text, images)
@@ -506,6 +498,59 @@ pub(crate) fn initial_directory(id: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+fn conversation_page_at(
+    home: &Path,
+    session: &Session,
+    before: Option<&str>,
+    count: usize,
+    stop_at: Option<&str>,
+) -> Result<crate::domain::history::Page> {
+    if let Some(database) = history_db::open_for_page(home, &session.id, before)? {
+        return Ok(crate::agents::history::conversation_page(
+            before.map(str::to_owned),
+            count,
+            stop_at,
+            |cursor| database.previous(cursor, None, true),
+        ));
+    }
+    let path = match history_path(home, &session.id) {
+        Ok(path) => path,
+        Err(error)
+            if error.is::<MissingTranscript>()
+                && before.is_none()
+                && managed::is_empty(home, session)? =>
+        {
+            return Ok(crate::domain::history::Page {
+                exhausted: true,
+                ..Default::default()
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    Ok(crate::agents::history::conversation_page(
+        before.map(str::to_owned),
+        count,
+        stop_at,
+        |cursor| {
+            crate::agents::history::jsonl_from(
+                &path,
+                cursor,
+                None,
+                crate::agents::history::codex_conversation,
+            )
+        },
+    ))
+}
+
+#[derive(Debug)]
+struct MissingTranscript;
+impl std::fmt::Display for MissingTranscript {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("No transcript found for this Codex session")
+    }
+}
+impl std::error::Error for MissingTranscript {}
+
 fn history_path(home: &Path, id: &str) -> Result<PathBuf> {
     let mut databases: Vec<_> = fs::read_dir(home)?
         .filter_map(|entry| {
@@ -542,7 +587,7 @@ fn history_path(home: &Path, id: &str) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    anyhow::bail!("No transcript found for this Codex session")
+    anyhow::bail!(MissingTranscript)
 }
 
 fn read(path: &Path, ids: &HashSet<String>) -> Result<Vec<Session>> {
@@ -1235,7 +1280,7 @@ mod tests {
         for (source, originator, client) in [
             ("cli", "codex-tui", Client::Terminal),
             ("vscode", "codex-tui", Client::Terminal),
-            ("vscode", "engi_airplane", Client::Terminal),
+            ("vscode", "engi_airplane", Client::Monitor),
             ("vscode", "codex_vscode", Client::VSCode),
             ("vscode", "Codex Desktop", DESKTOP),
         ] {

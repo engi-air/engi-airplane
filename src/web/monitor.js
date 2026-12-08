@@ -911,7 +911,10 @@
         if (snapshot.sessions.some(session => session.id === newConversationId)) {
           const id = newConversationId; newConversationId = null; openSession(id);
         }
-      } catch (error) { newConversationError(error.message || 'Could not open the conversation.'); }
+      } catch (error) {
+        newConversationError(error.message || 'Could not open the conversation.');
+        if (!newDialog.open) { newDirectory.value = directory; newDialog.showModal(); }
+      }
       finally {
         newBusy = false; newButton.disabled = false;
         for (const button of newDialog.querySelectorAll('button')) button.disabled = false;
@@ -992,6 +995,57 @@
       event.stopPropagation();
       closeRename();
     });
+    const chatLaunchMenu = document.createElement('div');
+    chatLaunchMenu.className = 'engi-session-actions-popover engi-chat-launch-menu';
+    chatLaunchMenu.setAttribute('popover', 'auto');
+    chatLaunchMenu.setAttribute('role', 'menu');
+    chatLaunchMenu.setAttribute('aria-label', 'Open conversation');
+    chatLaunchMenu.innerHTML = `
+      <button type="button" class="engi-session-menu-item" role="menuitem" data-chat-launch="monitor">${icon('engi')}<span>Resume</span></button>
+      <button type="button" class="engi-session-menu-item" role="menuitem" data-chat-launch="monitor-new">${icon('plus')}<span>New chat</span></button>`;
+    product.append(chatLaunchMenu);
+    let chatLaunchTrigger = null;
+    let chatLaunchCandidate = null;
+    let chatLaunchWasOpen = false;
+    product.addEventListener('pointerdown', event => {
+      chatLaunchWasOpen = event.target.closest('[data-repository-action="choose_chat"]') === chatLaunchTrigger && chatLaunchMenu.matches(':popover-open');
+    }, true);
+    chatLaunchMenu.addEventListener('toggle', event => {
+      chatLaunchTrigger?.setAttribute('aria-expanded', String(event.newState === 'open'));
+    });
+    chatLaunchMenu.addEventListener('click', event => {
+      event.stopPropagation();
+      const button = event.target.closest('[data-chat-launch]');
+      if (!button || button.disabled || !chatLaunchCandidate || newBusy || snapshot.repositoryAction?.phase === 'opening') return;
+      const candidate = chatLaunchCandidate;
+      const entry = (snapshot.repositoryEntries || []).find(row => row.id === candidate);
+      closeSessionMenus();
+      if (!entry?.directory || entry.worktree?.available === false) return;
+      if (button.dataset.chatLaunch === 'monitor-new') {
+        createNewConversation(entry.directory);
+      } else {
+        requestRepository({action:'open', candidate, target:'monitor'});
+      }
+    });
+    function openChatLaunchMenu(trigger, entry, keyboard) {
+      const wasOpen = keyboard ? chatLaunchMenu.matches(':popover-open') && chatLaunchTrigger === trigger : chatLaunchWasOpen;
+      closeSessionMenus();
+      if (wasOpen) return;
+      chatLaunchTrigger = trigger;
+      chatLaunchCandidate = entry.id;
+      trigger.setAttribute('aria-haspopup', 'menu');
+      trigger.setAttribute('aria-expanded', 'true');
+      for (const button of chatLaunchMenu.querySelectorAll('button')) button.disabled = newBusy || snapshot.repositoryAction?.phase === 'opening';
+      chatLaunchMenu.showPopover();
+      const anchor = trigger.getBoundingClientRect();
+      const rect = chatLaunchMenu.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = viewport?.offsetLeft || 0, top = viewport?.offsetTop || 0;
+      const width = viewport?.width || window.innerWidth, height = viewport?.height || window.innerHeight;
+      chatLaunchMenu.style.left = `${Math.max(left + 8, Math.min(anchor.right - rect.width, left + width - rect.width - 8))}px`;
+      chatLaunchMenu.style.top = `${Math.max(top + 8, Math.min(anchor.bottom + 4, top + height - rect.height - 8))}px`;
+      if (keyboard) chatLaunchMenu.querySelector('button').focus({preventScroll:true});
+    }
     repositoryDialog.addEventListener('cancel',event=>{event.preventDefault();if(readyTarget){closeReady();return;}if(renameTarget){closeRename();return;}if(!repositoryDialog.querySelector('[data-repository-cancel]')?.disabled)requestRepository({action:'cancel'});});
     repositoryDialog.addEventListener('input',event=>{if(event.target.hasAttribute('data-repository-message')){operationMessage=event.target.value;repositoryDialog.querySelectorAll('[data-repository-choice]').forEach(button=>button.disabled=!operationMessage.trim());}event.stopPropagation();});
     repositoryDialog.addEventListener('keydown',event=>event.stopPropagation());
@@ -1051,6 +1105,11 @@
       if (!button || button.disabled) return;
       event.stopPropagation();
       const request = {action: button.dataset.repositoryAction, candidate: button.dataset.candidate};
+      if (request.action === 'choose_chat') {
+        const entry = (snapshot.repositoryEntries || []).find(row => row.id === request.candidate);
+        if (entry?.savedSession) openChatLaunchMenu(button, entry, event.detail === 0);
+        return;
+      }
       if (request.action === 'plan') request.operation = button.dataset.operation;
       if (request.action === 'open') request.target = button.dataset.target;
       if (request.action === 'open' && request.target === 'monitor') {
@@ -1299,9 +1358,9 @@
     function closeSessionMenus(restoreFocus = false) {
       for (const menu of product.querySelectorAll('.engi-session-actions-popover:popover-open')) {
         menu.hidePopover();
-        const trigger = menu.parentElement.querySelector('[data-session-menu-toggle]');
-        trigger.setAttribute('aria-expanded', 'false');
-        if (restoreFocus) trigger.focus({preventScroll: true});
+        const trigger = menu === chatLaunchMenu ? chatLaunchTrigger : menu.parentElement.querySelector('[data-session-menu-toggle]');
+        trigger?.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) trigger?.focus({preventScroll: true});
       }
     }
     function openSessionMenu(trigger, keyboard = false) {

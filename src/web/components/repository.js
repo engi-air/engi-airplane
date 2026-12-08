@@ -77,7 +77,7 @@
     const buttons = available ? [
       {
         _key: 'monitor', title: entry.savedSession ? 'Resume' : 'Start',
-        action: 'open', target: 'monitor', candidate: entry.id,
+        action: entry.savedSession ? 'choose_chat' : 'open', target: 'monitor', candidate: entry.id,
         disabled: presentation.opening,
       },
       button(tree.prunable ? 'Remove worktree registration…' : 'Remove worktree…', 'delete', entry.directory === entry.repository || tree.locked),
