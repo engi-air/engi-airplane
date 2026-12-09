@@ -1300,6 +1300,8 @@
     // Append mode retains messages already shown, including those evicted from live snapshots.
     const accumulating = new Set();
     const retainedMessages = new Map();
+    const visibleChatTails = new Map();
+    const tailKey = source => source.savedSession?.id ? `codex:${source.savedSession.id}` : source.id;
     const repositoryMessageStarts = new Map();
     const historyLoads = new Map(), automaticHistoryPaused = new Set(), historyFailures = new Set();
     const mutedHistoryScroll = new WeakSet();
@@ -1832,6 +1834,18 @@
     function presentationChanged() {
       queueMicrotask(() => { if (!destroyed) options.onPresentationChange?.(); });
     }
+    function compactChatCache(id) {
+      const source = snapshot.sessions.find(row => row.id === id) || (snapshot.repositoryEntries || []).find(row => row.id === id);
+      if (!source) return false;
+      const trimmed = (source.history?.messages?.length || 0) > 10 ||
+        (source.conversation?.length || 0) > 10 || (retainedMessages.get(id)?.length || 0) > 10;
+      if (trimmed) chatPositions.delete(id);
+      clearHistoryLoad(id);
+      retainedMessages.set(id, (retainedMessages.get(id) || []).slice(-10));
+      recentStarts.delete(id);
+      repositoryMessageStarts.delete(id);
+      return trimmed;
+    }
     function openSession(id) {
       if (selectedSession === id) return;
       if (compactPullRequest) { compactPullRequest = false; root.classList.remove('engi-pr-mode'); }
@@ -1842,7 +1856,10 @@
       closeSessionMenus();
       if (selectedSession) markChatRead(selectedSession);
       markChatRead(id);
-      if (selectedSession) chatPositions.set(selectedSession, readingPosition(sessionNode(selectedSession)));
+      if (selectedSession && !compactChatCache(selectedSession)) {
+        chatPositions.set(selectedSession, readingPosition(sessionNode(selectedSession)));
+      }
+      automaticHistoryPaused.delete(id);
       const restoreChat = () => {
         const position = chatPositions.get(id);
         restoreReadingPosition(sessionNode(id), position, !position || position.followsLatest);
@@ -1885,6 +1902,7 @@
         if(listReading.start===undefined)recentStarts.delete(id);else recentStarts.set(id,listReading.start);
       }
       listReading=null;document.activeElement?.blur();
+      compactChatCache(id);
       selectedSession=null;query=listQuery;root.classList.remove('engi-session-mode');
       presentationChanged();
       setSnapshot(snapshot);
@@ -1904,13 +1922,14 @@
             .map(node => node.dataset.session)
             .filter(id => id === selectedSession || expanded.has(id) || expandedRepositoryEntries.has(id))
             .slice(0, 32).sort();
-        const signature = JSON.stringify(sessions);
+        const selected = selectedSession;
+        const signature = JSON.stringify([selected, sessions]);
         if (signature === observedChats) return;
         for (const id of historyLoads.keys()) {
           if (!sessions.includes(id)) clearHistoryLoad(id);
         }
         observedChats = signature;
-        Promise.resolve(emit({type:'observe_chats',sessions})).catch(() => {
+        Promise.resolve(emit({type:'observe_chats',sessions,selected})).catch(() => {
           if (observedChats === signature) observedChats = null;
         });
       });
@@ -1936,14 +1955,17 @@
       if (!value || !Array.isArray(value.sessions)) return;
       observeChatMessages(value);
       const project = session => {
+        if (session.id !== selectedSession) session = window.EngiViews.compactChatCache(session);
         const activities = (session.activities || []).filter(activity =>
           activity.type !== 'message' || window.EngiViews.isConversationMessage(activity)).sort((a,b) => a.startedAt.localeCompare(b.startedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const message = activities.findLast(a => a.type === 'message' && a.role === 'agent');
         const request = activities.find(a => a.type === 'request' && a.status === 'pending');
         const action = activities.findLast(a => a.type === 'action' && a.current);
         let conversation=activities.filter(a=>a.type==='message'&&((a.html||a.text||'').trim()));
+        if (session.id !== selectedSession) conversation = conversation.slice(-10);
         if (histories.has(session.id)) {
-          const retained = (retainedMessages.get(session.id) || []).filter(window.EngiViews.isConversationMessage);
+          const cached = retainedMessages.get(session.id) || [];
+          const retained = (session.id === selectedSession ? cached : cached.slice(-10)).filter(window.EngiViews.isConversationMessage);
           const byId = new Map(retained.map(message => [message.id, message]));
           const currentIds = new Set(conversation.map(message => message.id));
           const pairedEchoes = new Set();
@@ -1965,6 +1987,7 @@
           }
           for (const message of conversation) byId.set(message.id, enrichedEchoes.get(message.id) || message);
           conversation = [...byId.values()].sort((a, b) => (a.startedAt || '').localeCompare(b.startedAt || '') || a.id.localeCompare(b.id));
+          if (session.id !== selectedSession) conversation = conversation.slice(-10);
           retainedMessages.set(session.id, conversation.slice(conversationStart({...session, conversation})));
         } else {
           retainedMessages.delete(session.id);
@@ -1973,7 +1996,8 @@
           ? 'idle' : session.status;
         return {...session, sending:Boolean(session.sending || repositoryLaunchPending === session.id || (value.repositoryAction?.phase === 'opening' && selectedSession === session.id)), status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
       };
-      snapshot = {...value,sessions:value.sessions.map(project)};
+      snapshot = {...value,sessions:value.sessions.map(project), repositoryEntries:(value.repositoryEntries || []).map(entry =>
+        entry.id === selectedSession ? entry : window.EngiViews.compactChatCache(entry))};
       if (newConversationId && snapshot.sessions.some(session => session.id === newConversationId)) {
         const id = newConversationId; newConversationId = null;
         queueMicrotask(() => { if (!destroyed) openSession(id); });
@@ -2010,6 +2034,8 @@
       if (root.dataset.theme !== theme) root.dataset.theme = theme;
       product.classList.toggle('reduce-motion',snapshot.animate === false);
       const ids = new Set(snapshot.sessions.map(session => session.id));
+      const tailKeys = new Set([...snapshot.sessions, ...(snapshot.repositoryEntries || [])].map(tailKey));
+      for (const key of visibleChatTails.keys()) if (!tailKeys.has(key)) visibleChatTails.delete(key);
       resumeAvailability.retain(ids);
       for (const node of groups.querySelectorAll('.engi-session')) if (!ids.has(node.dataset.session)) { initializedSessions.delete(node.dataset.session); expanded.delete(node.dataset.session); drafts.delete(node.dataset.session); clearHistoryLoad(node.dataset.session); automaticHistoryPaused.delete(node.dataset.session); historyFailures.delete(node.dataset.session); recentStarts.delete(node.dataset.session); accumulating.delete(node.dataset.session); retainedMessages.delete(node.dataset.session); histories.delete(node.dataset.session); acknowledgedCompletions.delete(node.dataset.session); historyInitialized.delete(node.dataset.session); node.remove(); }
       const nodes=new Map([...groups.querySelectorAll('.engi-session')].map(node=>[node.dataset.session,node]));
@@ -2047,6 +2073,7 @@
           selected: selectedSession === session.id,
           expanded: expanded.has(session.id),
           history,
+          retainedTail: visibleChatTails.get(tailKey(session)),
           historyVisible: histories.has(session.id),
           fileHistoryVisible: histories.has(session.id) && !accumulating.has(session.id) && conversationStart(session) === 0,
           conversationStart: conversationStart(session),
@@ -2063,6 +2090,10 @@
           counts,
           contexts: [...contexts],
         });
+        if (selectedSession === session.id) {
+          const key = tailKey(session);
+          visibleChatTails.set(key, window.EngiViews.rememberVisibleTail(model.messages.items, visibleChatTails.get(key), session.conversation));
+        }
         model.runCounts = runCounts(session.id);
         const saved = preserve(node);
         if (!node) node = document.createElement('article');
@@ -2172,6 +2203,7 @@
         images: imageModels(entry.id),
         imageError: imageErrors.get(entry.id),
         inputHistoryError: inputHistoryErrors.get(entry.id),
+        retainedTail: visibleChatTails.get(tailKey(entry)),
         historyVisible: repositoryHistoryMode.has(entry.id),
         messageStart: repositoryMessageStarts.get(entry.id),
         hideEarlierMessages: repositoryMessageStarts.has(entry.id),
@@ -2180,7 +2212,14 @@
         selected: selectedSession === entry.id,
       }));
       models.sort((a, b) => a.pinOrder - b.pinOrder);
-      for (const model of models) model.runCounts = runCounts(model.id);
+      for (const model of models) {
+        model.runCounts = runCounts(model.id);
+        if (model.id === selectedSession) {
+          const entry = entries.find(entry => entry.id === model.id);
+          const key = tailKey(entry);
+          visibleChatTails.set(key, window.EngiViews.rememberVisibleTail(model.messages.items, visibleChatTails.get(key)));
+        }
+      }
       const reading = entries.some(entry => entry.id === selectedSession)
         ? readingPosition(sessionNode(selectedSession)) : null;
       const load = historyLoads.get(selectedSession);
@@ -2929,6 +2968,7 @@
       if (session) return window.EngiViews.sessionModel(session, {
           ...window.EngiViews.sessionPin(snapshot, session),
           native: options.native === true,
+        retainedTail:visibleChatTails.get(tailKey(session)),
         selected:true, expanded:true, splitMode:false, history:session.history || {},
         historyVisible:true, fileHistoryVisible:true, conversationStart:0,
         draft:drafts.get(sessionId) || '', images:imageModels(sessionId),
@@ -2939,7 +2979,7 @@
       return entry && window.EngiViews.repositoryModel(entry, {
         ...window.EngiViews.sessionPin(snapshot, entry),
         native: options.native === true,
-        session:repositorySession(entry), history:entry.history || {}, selected:true, expanded:true,
+        session:repositorySession(entry), retainedTail:visibleChatTails.get(tailKey(entry)), history:entry.history || {}, selected:true, expanded:true,
         historyVisible:true, draft:repositoryDrafts.get(sessionId) || '', images:imageModels(sessionId),
       });
     }

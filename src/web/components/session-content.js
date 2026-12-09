@@ -36,6 +36,8 @@
     }
 
     function updateMessages(root, model, previous = null) {
+      // Retire a long chat in one DOM operation when it returns to a preview.
+      if (previous?.selected && !model.selected && previous.items.length > 10) previous = null;
       if (equal(model, previous)) return;
       if (previous === null) {
         root.className = 'engi-messages';

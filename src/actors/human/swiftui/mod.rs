@@ -252,6 +252,7 @@ async fn run_projected(
     let _ = handle.send(crate::actors::monitor::Command::ObserveChats {
         client: crate::actors::monitor::HistoryClient::Window,
         sessions: Vec::new(),
+        selected: None,
     });
 
 }

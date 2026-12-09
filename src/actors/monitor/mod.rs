@@ -287,8 +287,9 @@ pub(crate) async fn run(
                     (reply, result)
                 });
             },
-            Command::ObserveChats { client, sessions } => {
+            Command::ObserveChats { client, sessions, selected } => {
                 chats.observe(&mut state, client, sessions);
+                chats.select(&mut state, client, selected);
             }
             Command::ReadSentMessages { session, client, before, reply } => {
                 let hidden = state.sessions.iter().any(|source| source.key() == session

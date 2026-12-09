@@ -86,6 +86,89 @@
       pinKey: index === -1 ? source.id : keys[index]};
   };
 
+  const inactiveMessages = 10;
+  window.EngiViews.compactChatCache = function compactChatCache(source) {
+    const history = source.history;
+    const old = history?.messages || [];
+    const recent = source.conversation || [];
+    if (old.length <= inactiveMessages && recent.length <= inactiveMessages) return source;
+    return {...source,
+      ...(old.length > inactiveMessages ? {history:{...history, messages:old.slice(-inactiveMessages), exhausted:false, loading:false}} : {}),
+      ...(recent.length > inactiveMessages ? {conversation:recent.slice(-inactiveMessages)} : {}),
+    };
+  };
+
+  function sameVisibleMessage(left, right) {
+    if (left.id && right.id && messageIdentity(left) === messageIdentity(right)) return true;
+    const acknowledgement = (left.id || '').startsWith('monitor-input:') || (left.id || '').startsWith('monitor-answer:');
+    return acknowledgement && !(right.id || '').startsWith('monitor-') && left.role === 'user' && right.role === 'user' &&
+      Date.parse(right.startedAt) >= Date.parse(left.startedAt) && sameUserMessageContent(left, right, {allowMissingImages:true});
+  }
+
+  function preferCurrentMessage(cached, current) {
+    const cachedTime = Date.parse(cached.updatedAt), currentTime = Date.parse(current.updatedAt);
+    const plain = message => (message.html || '').replace(/<[^>]*>/g, '');
+    const oldText = plain(cached), newText = plain(current);
+    const newer = Number.isFinite(cachedTime) && Number.isFinite(currentTime) && currentTime > cachedTime;
+    const regressed = currentTime < cachedTime ||
+      (!newer && oldText.length > newText.length && oldText.startsWith(newText));
+    const lostImage = /<img\b/.test(cached.html || '') && !/<img\b/.test(current.html || '');
+    return regressed || lostImage ? {...current, ...cached, id:current.id} : mergeMessageContent(cached, current);
+  }
+
+  function savedPosition(message) {
+    if (!(message?.id || '').startsWith('codex-db:')) return null;
+    try { return JSON.parse(message.id.slice(9)); } catch { return null; }
+  }
+
+  // Fill gaps in a temporarily stale head without rebuilding the older archive.
+  function mergeVisibleTail(messages, retained = []) {
+    if (!retained.length) return messages;
+    const prefix = messages.slice(0, Math.max(0, messages.length - 100));
+    const head = messages.slice(-100);
+    const tail = retained.slice(-inactiveMessages);
+    const hasOverlap = tail.some(cached => head.some(current => sameVisibleMessage(cached, current)));
+    if (!hasOverlap && head.length) {
+      const current = head.at(-1), cached = tail.at(-1);
+      const currentPosition = savedPosition(current), cachedPosition = savedPosition(cached);
+      const newerSavedHead = currentPosition && cachedPosition && currentPosition.thread === cachedPosition.thread && currentPosition.ordinal > cachedPosition.ordinal;
+      const newerLiveHead = Date.parse(current.startedAt) > Date.parse(cached.startedAt);
+      if (newerSavedHead || newerLiveHead) return messages;
+    }
+    let previous = -1;
+    for (let index = 0; index < tail.length; index++) {
+      const cached = tail[index];
+      const current = head.findIndex(message => sameVisibleMessage(cached, message));
+      if (current !== -1) {
+        head[current] = preferCurrentMessage(cached, head[current]);
+        previous = current;
+        continue;
+      }
+      let following = -1;
+      for (let next = index + 1; next < tail.length && following === -1; next++) {
+        following = head.findIndex(message => sameVisibleMessage(tail[next], message));
+      }
+      const position = following !== -1 ? following : previous !== -1 ? previous + 1 : head.length;
+      head.splice(position, 0, cached);
+      previous = position;
+    }
+    return prefix.concat(head);
+  }
+
+  function rememberVisibleTail(items, previous = [], recent = []) {
+    const metadata = new Map();
+    for (const message of [...previous, ...recent.slice(-50)]) {
+      if (!message.id) continue;
+      const key = messageIdentity(message), known = metadata.get(key);
+      metadata.set(key, known ? preferCurrentMessage(known, message) : message);
+    }
+    return items.slice(-inactiveMessages).filter(message => message.id).map(message => ({
+      ...metadata.get(messageIdentity(message)), ...message,
+    }));
+  }
+  window.EngiViews.mergeVisibleTail = mergeVisibleTail;
+  window.EngiViews.rememberVisibleTail = rememberVisibleTail;
+
   window.EngiViews.sessionModel = function sessionModel(session, presentation) {
     const {
       selected, expanded, history, historyVisible, conversationStart, draft, filter, composerFocused,
@@ -96,7 +179,10 @@
       ? session.branch + (targetBranch ? ` → ${targetBranch}` : '') : null;
     const recent = (session.conversation || []).slice(conversationStart);
     const fileHistoryVisible = presentation.fileHistoryVisible ?? historyVisible;
-    const displayed = mergeMessages(fileHistoryVisible ? history.messages || [] : [], recent);
+    const saved = fileHistoryVisible ? history.messages || [] : [];
+    const displayed = mergeVisibleTail(
+      mergeMessages(selected ? saved : saved.slice(-inactiveMessages), selected ? recent : recent.slice(-inactiveMessages)),
+      presentation.retainedTail);
     if (displayed.length === 0) displayed.push({role: 'agent', html: session.html});
 
     const visibleMessages = selected ? displayed : displayed.slice(-1);

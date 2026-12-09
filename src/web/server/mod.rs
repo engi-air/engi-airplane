@@ -999,7 +999,7 @@ impl Drop for ChatObserver {
             if *count == 0 {
                 observers.remove(&self.device);
                 let _ = self.context.monitor.send(Command::ObserveChats {
-                    client: HistoryClient::Web(self.device), sessions: Vec::new(),
+                    client: HistoryClient::Web(self.device), sessions: Vec::new(), selected: None,
                 });
             }
         }
@@ -1184,7 +1184,7 @@ enum Input {
         generation: u64,
     },
     SentMessages { session: String, before: Option<String> },
-    ObserveChats { sessions: Vec<String> },
+    ObserveChats { sessions: Vec<String>, #[serde(default)] selected: Option<String> },
     History {
         session: String,
         #[serde(default)]
@@ -1248,14 +1248,15 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
             return Ok(json!({"accepted":true}));
         }
-        Input::ObserveChats { sessions } => {
+        Input::ObserveChats { sessions, selected } => {
             anyhow::ensure!(sessions.len() <= 32 && sessions.iter().all(|session| session.len() <= 8192), "Invalid chat observer list");
-            for session in &sessions {
+            anyhow::ensure!(selected.as_ref().is_none_or(|id| id.len() <= 8192), "Invalid selected chat");
+            for session in sessions.iter().chain(selected.iter()) {
                 visible_session(&state, session).or_else(|error| {
                     state.history_source(session).filter(|_| !state.sessions.iter().any(|source| source.key() == *session)).ok_or(error)
                 })?;
             }
-            Command::ObserveChats { client: HistoryClient::Web(device.id), sessions }
+            Command::ObserveChats { client: HistoryClient::Web(device.id), sessions, selected }
         }
         Input::Script { request } => {
             let reply = context.monitor.script(HistoryClient::Web(device.id), request).await.map_err(anyhow::Error::msg)?;

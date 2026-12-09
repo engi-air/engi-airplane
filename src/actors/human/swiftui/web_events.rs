@@ -37,6 +37,7 @@ pub(super) async fn execute(
         }
         handle.enqueue(crate::actors::monitor::Command::ObserveChats {
             client: crate::actors::monitor::HistoryClient::Window, sessions,
+            selected: event["selected"].as_str().filter(|id| id.len() <= 8192).map(str::to_owned),
         }).await?;
         return Ok(json!({"accepted": true}));
     }

@@ -52,6 +52,7 @@ pub enum Command {
     ObserveChats {
         client: HistoryClient,
         sessions: Vec<String>,
+        selected: Option<String>,
     },
     ConversationHistory {
         key: HistoryKey,

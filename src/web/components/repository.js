@@ -9,7 +9,9 @@
     const messages = history.messages || [];
     const start = presentation.hideEarlierMessages
       ? Math.max(0, messages.findIndex(message => message.id === presentation.messageStart)) : 0;
-    const displayed = presentation.selected ? messages.slice(start) : messages.slice(-1);
+    const retained = window.EngiViews.mergeVisibleTail(
+      presentation.selected ? messages.slice(start) : messages.slice(-10), presentation.retainedTail);
+    const displayed = presentation.selected ? retained : retained.slice(-1);
     const historyError = history.error || presentation.historyError;
     const model = window.EngiViews.sessionModel(session, {
       ...presentation,

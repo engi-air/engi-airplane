@@ -5,6 +5,7 @@ use crate::domain::session_activity::MessageRole;
 use std::time::{Duration, Instant};
 
 const READ_AHEAD: usize = 100;
+const INACTIVE_MESSAGES: usize = 10;
 const HEAD_INTERVAL: Duration = Duration::from_secs(5);
 
 type InputReply = tokio::sync::oneshot::Sender<Result<InputPage, String>>;
@@ -13,6 +14,8 @@ struct Reader {
     source: String,
     boundary: Option<String>,
     agents_only: bool,
+    // Selected readers keep their requested range; previews retain a short tail.
+    keep: Option<usize>,
 }
 
 struct Chat {
@@ -64,6 +67,15 @@ pub(super) struct Chats {
     readers: HashMap<HistoryKey, Reader>,
     pending: Vec<Request>,
     next_token: u64,
+    selected: HashMap<HistoryClient, Option<String>>,
+}
+
+fn compact_history(history: &mut History, keep: usize) {
+    if history.messages.len() > keep {
+        history.messages.drain(..history.messages.len() - keep);
+        history.exhausted = false;
+    }
+    history.cursor = history.messages.first().map(|message| message.cursor.clone());
 }
 
 impl Chats {
@@ -90,6 +102,83 @@ impl Chats {
             }
         }
     }
+    pub fn select(&mut self, state: &mut State, client: HistoryClient, selected: Option<String>) {
+        let previous = self.selected.insert(client, selected.clone()).flatten();
+        self.pending.retain(|request| {
+            let key = request.key();
+            key.client != client
+                || selected.as_ref() == Some(&key.session)
+                || (previous.as_ref() != Some(&key.session)
+                    && state
+                        .history
+                        .get(key)
+                        .is_none_or(|history| history.messages.len() <= INACTIVE_MESSAGES))
+        });
+        for (key, reader) in &mut self.readers {
+            if key.client == client {
+                reader.keep =
+                    (selected.as_ref() != Some(&key.session)).then_some(INACTIVE_MESSAGES);
+            }
+        }
+        for (key, history) in &mut state.history {
+            if key.client != client || selected.as_ref() == Some(&key.session) {
+                continue;
+            }
+            let history = Arc::make_mut(history);
+            if history.messages.len() > INACTIVE_MESSAGES || previous.as_ref() == Some(&key.session)
+            {
+                history.generation = history.generation.saturating_add(1);
+                history.loading = false;
+            }
+            compact_history(history, INACTIVE_MESSAGES);
+            if let Some(reader) = self.readers.get_mut(key) {
+                reader.boundary = history.cursor.clone();
+            }
+        }
+        self.trim_inactive_models(state);
+    }
+
+    fn trim_inactive_models(&self, state: &mut State) {
+        for (source, model) in &mut state.tracked_chats {
+            let readers: Vec<_> = self
+                .readers
+                .values()
+                .filter(|reader| &reader.source == source)
+                .collect();
+            if !readers.iter().any(|reader| reader.keep.is_some())
+                || self
+                    .pending
+                    .iter()
+                    .any(|request| request.source() == source)
+                || self.chats.get(source).is_some_and(|chat| chat.refreshing)
+            {
+                continue;
+            }
+            let mut first_needed = model.messages.len().saturating_sub(INACTIVE_MESSAGES);
+            let mut missing = false;
+            for reader in readers {
+                if let Some(cursor) = &reader.boundary {
+                    if let Some(index) = model
+                        .messages
+                        .iter()
+                        .position(|message| &message.cursor == cursor)
+                    {
+                        first_needed = first_needed.min(index);
+                    } else {
+                        missing = true;
+                        break;
+                    }
+                }
+            }
+            let discard = first_needed.saturating_sub(READ_AHEAD);
+            if !missing && discard > 0 {
+                let model = Arc::make_mut(model);
+                model.messages.drain(..discard);
+                model.has_older = true;
+            }
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.chats.is_empty()
     }
@@ -106,6 +195,7 @@ impl Chats {
             source: source.clone(),
             boundary: None,
             agents_only: false,
+            keep: self.selected.get(&key.client).and_then(|selected| (selected.as_deref() != Some(&key.session)).then_some(INACTIVE_MESSAGES)),
         });
         self.chats.entry(source.clone()).or_insert_with(|| Chat {
             session,
@@ -199,6 +289,7 @@ impl Chats {
     }
 
     pub fn forget(&mut self, client: HistoryClient) {
+        self.selected.remove(&client);
         self.pending
             .retain(|request| request.key().client != client);
         self.readers.retain(|key, _| key.client != client);
@@ -316,9 +407,9 @@ impl Chats {
         }
     }
 
-    fn publish_refreshed_history(&self, state: &mut State, source: &str) {
+    fn publish_refreshed_history(&mut self, state: &mut State, source: &str) {
         let messages = &state.tracked_chats[source].messages;
-        for (key, reader) in &self.readers {
+        for (key, reader) in &mut self.readers {
             if reader.source != source {
                 continue;
             }
@@ -348,6 +439,10 @@ impl Chats {
                 let history = Arc::make_mut(history);
                 history.cursor = refreshed.first().map(|message| message.cursor.clone());
                 history.messages = refreshed;
+                if let Some(keep) = reader.keep {
+                    compact_history(history, keep);
+                    reader.boundary = history.cursor.clone();
+                }
             }
         }
     }
@@ -412,6 +507,7 @@ impl Chats {
                 }
             }
         }
+        self.trim_inactive_models(state);
         let sources: Vec<_> = self.chats.keys().cloned().collect();
         for source in sources {
             let model = &state.tracked_chats[&source];
@@ -530,6 +626,12 @@ impl Chats {
                         history.messages.splice(0..0, page.messages);
                         history.exhausted = page.exhausted;
                         history.error = page.error;
+                        if let Some(reader) = self.readers.get_mut(&key) {
+                            if let Some(keep) = reader.keep {
+                                compact_history(history, keep);
+                                reader.boundary = history.cursor.clone();
+                            }
+                        }
                     }
                     Err(error) => history.error = Some(error),
                 }
@@ -1094,6 +1196,48 @@ mod tests {
             5
         );
         assert_eq!(f.state.tracked_chats.len(), 1);
+    }
+
+    #[test]
+    fn inactive_preview_loads_are_not_cancelled_when_selection_is_unchanged() {
+        let mut f = Fixture::new();
+        f.chats.select(&mut f.state, HistoryClient::Window, None);
+        f.request(HistoryClient::Window, 1);
+        f.chats.select(&mut f.state, HistoryClient::Window, None);
+        assert!(f.state.history[&HistoryKey::window("codex:one".into())].loading);
+        f.fill();
+        let history = &f.state.history[&HistoryKey::window("codex:one".into())];
+        assert_eq!(history.messages.len(), 5);
+        assert!(!history.loading);
+    }
+
+    #[test]
+    fn leaving_a_chat_keeps_ten_messages_without_discarding_another_readers_history() {
+        let mut f = Fixture::new();
+        let id = "codex:one".to_owned();
+        f.chats.select(&mut f.state, HistoryClient::Window, Some(id.clone()));
+        f.chats.select(&mut f.state, HistoryClient::Web(7), Some(id.clone()));
+        for generation in 1..=30 { f.request(HistoryClient::Window, generation); f.fill(); }
+        for generation in 1..=25 { f.request(HistoryClient::Web(7), generation); f.fill(); }
+        let window = HistoryKey::window(id.clone());
+        let web = HistoryKey {session:id.clone(), client:HistoryClient::Web(7)};
+        let other_history = f.state.history[&web].messages.clone();
+        assert_eq!(f.state.history[&window].messages.len(), 150);
+        f.chats.select(&mut f.state, HistoryClient::Window, None);
+        assert_eq!(f.state.history[&window].messages.len(), 10);
+        assert_eq!(f.state.history[&web].messages, other_history);
+        assert!(!f.state.history[&window].exhausted);
+        f.chats.select(&mut f.state, HistoryClient::Web(7), None);
+        assert_eq!(f.state.history[&web].messages.len(), 10);
+        assert!(f.state.tracked_chats[&id].messages.len() <= READ_AHEAD + 10);
+        let boundary = f.state.history[&window].cursor.clone();
+        f.chats.select(&mut f.state, HistoryClient::Window, Some(id.clone()));
+        let generation = f.state.history[&window].generation + 1;
+        f.request(HistoryClient::Window, generation);
+        f.fill();
+        assert_eq!(f.state.history[&window].messages.len(), 15);
+        assert_ne!(f.state.history[&window].cursor, boundary);
+        assert_eq!(f.state.history[&web].messages.len(), 10);
     }
 
     #[test]
