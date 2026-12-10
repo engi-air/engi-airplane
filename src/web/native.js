@@ -15,13 +15,16 @@
     if(event.type==='size'){
       const height=Math.round(event.height),key=height+":"+event.ready;if(key===lastSize)return Promise.resolve(true);lastSize=key;
     }
-    if(event.type==='submit'){submissions.set(event.context,{control:event.control||'submit',busy:false,revision:state?.revision||0});render();}
-    if(event.type==='message'){messages.set(id,{session:event.session,text:event.text,images:event.images || []});render();}
-    checkpointPresentation();
-    return new Promise((resolve,reject)=>{
+    if(event.type==='submit')submissions.set(event.context,{control:event.control||'submit',busy:false,revision:state?.revision||0});
+    if(event.type==='message')messages.set(id,{session:event.session,text:event.text,images:event.images || []});
+    const result = new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Monitor did not acknowledge the command.'));},30000);
       pending.set(id,{resolve,reject,timer,event});post({id,event});
     });
+    // Admit the command before projecting a potentially long conversation.
+    if(event.type==='submit'||event.type==='message')render();
+    checkpointPresentation();
+    return result;
   }
   function showError(error){
     let note=root.querySelector('.engi-native-error');

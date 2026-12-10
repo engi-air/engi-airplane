@@ -3,12 +3,22 @@ use crate::agents::interaction::{Interaction, Response};
 pub use crate::domain::session::{Activity, Approval, Client, Session};
 use anyhow::{Context, Result};
 
+/// Independent, read-only history access. It must not own the live transport.
+pub type ConversationReader = std::sync::Arc<
+    dyn Fn(&Session, Option<&str>, usize, Option<&str>) -> crate::domain::history::Page
+        + Send
+        + Sync,
+>;
+
 /// A provider-owned opaque token plus the information needed by the UI.
 /// The provider must revalidate this snapshot before sending any response.
 /// Backend boundary: discovery is read-only; approval is an explicit action.
 pub trait SessionProvider: Send {
     fn id(&self) -> &'static str;
     fn sessions(&self) -> Result<Vec<Session>>;
+    fn conversation_reader(&self) -> Option<ConversationReader> {
+        None
+    }
     /// Wake the provider actor when its local live observation changes.
     fn live_updates(&self) -> Option<std::sync::Arc<tokio::sync::Notify>> {
         None

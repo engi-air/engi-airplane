@@ -7,6 +7,7 @@
     if (id.startsWith('codex-db:')) {
       try { return 'rollout-message:' + JSON.parse(id.slice(9)).item; } catch {}
     }
+    if (/^\d+:\d+:\d+:\d+:\d+$/.test(id)) return id.slice(0, id.lastIndexOf(':'));
     return id;
   }
 
@@ -43,33 +44,7 @@
   window.EngiViews.isConversationMessage = isConversationMessage;
 
   function mergeMessages(saved, recent) {
-    saved = saved.filter(isConversationMessage);
-    recent = recent.filter(isConversationMessage);
-    const used = new Set();
-    const exact = new Map(recent.map((message, index) => [messageIdentity(message), index]));
-    const matches = saved.map(message => exact.get(messageIdentity(message)));
-    for (const index of matches) if (index !== undefined) used.add(index);
-    // Transcript positions have no provider ID. Codex also mirrors a user
-    // input under a UUID and a msg_ ID. Pair these one-to-one, preserving repeats.
-    for (let at = saved.length - 1; at >= 0; at--) {
-      if (matches[at] !== undefined) continue;
-      const message = saved[at], identity = messageIdentity(message);
-      for (let index = recent.length - 1; index >= 0; index--) {
-        if (used.has(index)) continue;
-        const candidate = recent[index], other = messageIdentity(candidate);
-        const transcript = /^\d+:\d+:\d+:\d+:\d+$/.test(message.id || '');
-        const alias = message.role === 'user' &&
-          ((/^rollout-message:msg_/.test(identity) && /^rollout-message:[0-9a-f-]{36}$/.test(other)) ||
-           (/^rollout-message:msg_/.test(other) && /^rollout-message:[0-9a-f-]{36}$/.test(identity)));
-        const timedEcho = Math.abs(Date.parse(message.startedAt) - Date.parse(candidate.startedAt)) <= 1000;
-        if ((transcript || alias) && message.role === candidate.role &&
-            (message.html === candidate.html || sameUserMessageContent(message, candidate, {allowMissingImages:timedEcho}))) {
-          matches[at] = index; used.add(index); break;
-        }
-      }
-    }
-    return saved.map((message, index) => matches[index] === undefined ? message :
-      {...mergeMessageContent(message, recent[matches[index]]), id: message.id}).concat(recent.filter((_, index) => !used.has(index)));
+    return mergeMessageSequences(saved.filter(isConversationMessage), recent.filter(isConversationMessage));
   }
 
   // Conversation identities survive moving between live and saved worktree rows.
@@ -100,6 +75,18 @@
 
   function sameVisibleMessage(left, right) {
     if (left.id && right.id && messageIdentity(left) === messageIdentity(right)) return true;
+    if (left.role !== right.role) return false;
+    const transcript = message => /^\d+:\d+:\d+:\d+:\d+$/.test(message.id || '');
+    const leftId = messageIdentity(left), rightId = messageIdentity(right);
+    const userAlias = left.role === 'user' &&
+      ((/^rollout-message:msg_/.test(leftId) && /^rollout-message:[0-9a-f-]{36}$/.test(rightId)) ||
+       (/^rollout-message:msg_/.test(rightId) && /^rollout-message:[0-9a-f-]{36}$/.test(leftId)));
+    if (transcript(left) || transcript(right) || userAlias) {
+      const timeDifference = Math.abs(Date.parse(left.startedAt) - Date.parse(right.startedAt));
+      if (userAlias && Number.isFinite(timeDifference) && timeDifference > 1000) return false;
+      const timedEcho = timeDifference <= 1000;
+      if (left.html === right.html || sameUserMessageContent(left, right, {allowMissingImages:timedEcho})) return true;
+    }
     const acknowledgement = (left.id || '').startsWith('monitor-input:') || (left.id || '').startsWith('monitor-answer:');
     return acknowledgement && !(right.id || '').startsWith('monitor-') && left.role === 'user' && right.role === 'user' &&
       Date.parse(right.startedAt) >= Date.parse(left.startedAt) && sameUserMessageContent(left, right, {allowMissingImages:true});
@@ -116,43 +103,104 @@
     return regressed || lostImage ? {...current, ...cached, id:current.id} : mergeMessageContent(cached, current);
   }
 
-  function savedPosition(message) {
-    if (!(message?.id || '').startsWith('codex-db:')) return null;
-    try { return JSON.parse(message.id.slice(9)); } catch { return null; }
+  function storagePosition(message) {
+    const id = message?.id || '';
+    if (id.startsWith('codex-db:')) {
+      try {
+        const cursor = JSON.parse(id.slice(9));
+        if (Number.isFinite(cursor.ordinal)) return {source:`db:${cursor.thread}`, position:cursor.ordinal};
+      } catch {}
+    }
+    if (/^\d+:\d+:\d+:\d+:\d+$/.test(id)) {
+      const [device, inode, offset] = id.split(':');
+      return {source:`file:${device}:${inode}`, position:BigInt(offset)};
+    }
+    return null;
   }
 
-  // Fill gaps in a temporarily stale head without rebuilding the older archive.
-  function mergeVisibleTail(messages, retained = []) {
-    if (!retained.length) return messages;
-    const prefix = messages.slice(0, Math.max(0, messages.length - 100));
-    const head = messages.slice(-100);
-    const tail = retained.slice(-inactiveMessages);
-    const hasOverlap = tail.some(cached => head.some(current => sameVisibleMessage(cached, current)));
-    if (!hasOverlap && head.length) {
-      const current = head.at(-1), cached = tail.at(-1);
-      const currentPosition = savedPosition(current), cachedPosition = savedPosition(cached);
-      const newerSavedHead = currentPosition && cachedPosition && currentPosition.thread === cachedPosition.thread && currentPosition.ordinal > cachedPosition.ordinal;
-      const newerLiveHead = Date.parse(current.startedAt) > Date.parse(cached.startedAt);
-      if (newerSavedHead || newerLiveHead) return messages;
+  function compareMessageOrder(left, right) {
+    const a = storagePosition(left), b = storagePosition(right);
+    if (a && b && a.source === b.source) return a.position < b.position ? -1 : a.position > b.position ? 1 : 0;
+    const leftTime = Date.parse(left?.startedAt), rightTime = Date.parse(right?.startedAt);
+    if (Number.isFinite(leftTime) && Number.isFinite(rightTime)) return Math.sign(leftTime - rightTime);
+    return null;
+  }
+
+  // The primary sequence owns chronology and visible IDs. Supplemental messages
+  // fill gaps using storage positions or neighbouring matches, never an old tail
+  // blindly appended after the newest saved message.
+  function mergeMessageSequences(primary, supplemental, cached = false) {
+    if (!supplemental.length) return primary.slice();
+    if (!primary.length) return supplemental.slice();
+    const exact = new Map(primary.map(message => [messageIdentity(message), message]));
+    const positions = new Map(primary.map((message, index) => [message, index]));
+    const byHtml = new Map(), byUserText = new Map();
+    const addCandidate = (index, key, message) => {
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(message);
+    };
+    for (const message of primary) {
+      addCandidate(byHtml, `${message.role}:${message.html || ''}`, message);
+      if (message.role === 'user' && typeof message.text === 'string') {
+        addCandidate(byUserText, message.text.trimEnd(), message);
+      }
     }
-    let previous = -1;
-    for (let index = 0; index < tail.length; index++) {
-      const cached = tail[index];
-      const current = head.findIndex(message => sameVisibleMessage(cached, message));
-      if (current !== -1) {
-        head[current] = preferCurrentMessage(cached, head[current]);
-        previous = current;
+    const matches = supplemental.map(message => message.id ? exact.get(messageIdentity(message)) : undefined);
+    const used = new Set(matches.filter(Boolean));
+    for (let index = supplemental.length - 1; index >= 0; index--) {
+      if (matches[index]) continue;
+      const message = supplemental[index];
+      const candidates = [...(byHtml.get(`${message.role}:${message.html || ''}`) || []),
+        ...(message.role === 'user' && typeof message.text === 'string' ? byUserText.get(message.text.trimEnd()) || [] : [])];
+      let current;
+      for (const candidate of candidates) {
+        if (!used.has(candidate) && (!current || positions.get(candidate) > positions.get(current)) && sameVisibleMessage(message, candidate)) current = candidate;
+      }
+      if (current) { matches[index] = current; used.add(current); }
+    }
+    const overlaps = matches.some(Boolean);
+    if (cached && !overlaps) {
+      const order = compareMessageOrder(primary.at(-1), supplemental.at(-1));
+      // An older cache is outside this refreshed window. An unrelated cache with
+      // no ordering evidence must not resurrect old messages at the bottom.
+      if (order === null || order >= 0) return primary;
+    }
+    const result = [];
+    let nextPrimary = 0;
+    for (let index = 0; index < supplemental.length; index++) {
+      const message = supplemental[index], matched = matches[index];
+      if (matched) {
+        const position = positions.get(matched);
+        if (position < nextPrimary) continue;
+        result.push(...primary.slice(nextPrimary, position));
+        const content = cached ? preferCurrentMessage(message, matched) : preferCurrentMessage(matched, message);
+        result.push({...content, id:matched.id});
+        nextPrimary = position + 1;
         continue;
       }
-      let following = -1;
-      for (let next = index + 1; next < tail.length && following === -1; next++) {
-        following = head.findIndex(message => sameVisibleMessage(tail[next], message));
+      let following = primary.length;
+      for (let next = index + 1; next < matches.length; next++) {
+        if (matches[next]) { following = positions.get(matches[next]); break; }
       }
-      const position = following !== -1 ? following : previous !== -1 ? previous + 1 : head.length;
-      head.splice(position, 0, cached);
-      previous = position;
+      let position = nextPrimary;
+      while (position < following) {
+        const order = compareMessageOrder(primary[position], message);
+        if (order === null || order > 0) break;
+        position++;
+      }
+      // Without a shared clock, preserve gaps in the supplemental sequence before
+      // its next anchor. A wholly new live sequence follows the saved window.
+      if (!overlaps && !cached && position === nextPrimary &&
+          compareMessageOrder(primary[position], message) === null) position = following;
+      result.push(...primary.slice(nextPrimary, position), message);
+      nextPrimary = position;
     }
-    return prefix.concat(head);
+    result.push(...primary.slice(nextPrimary));
+    return result;
+  }
+
+  function mergeVisibleTail(messages, retained = []) {
+    return mergeMessageSequences(messages, retained.slice(-inactiveMessages), true);
   }
 
   function rememberVisibleTail(items, previous = [], recent = []) {

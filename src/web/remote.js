@@ -212,8 +212,8 @@
     return;
    }
    if(event.type==='message'){
-    if(pending.has(event.session))return;pending.set(event.session,event.text);if(snapshot)render(snapshot);
-    try{await api('/api/command',{...event,id:operationId()});window.engi.messageResult(event.session,event.text,true,event.images);}
+    if(pending.has(event.session))return;pending.set(event.session,event.text);
+    try{const delivery=api('/api/command',{...event,id:operationId()});if(snapshot)render(snapshot);await delivery;window.engi.messageResult(event.session,event.text,true,event.images);}
     catch(error){window.engi.messageResult(event.session,event.text,false,event.images);throw error;}
     finally{pending.delete(event.session);if(snapshot)render(snapshot);}return;
    }
@@ -224,9 +224,9 @@
    }
    if(event.type==='submit'){
     if(submissions.has(event.context))return;
-    submissions.set(event.context,{control:event.control||'submit',busy:false,revision:snapshot?.revision||0});if(snapshot)render(snapshot);
+    submissions.set(event.context,{control:event.control||'submit',busy:false,revision:snapshot?.revision||0});
     const {control,...command}=event;
-    try{await api('/api/command',command);}catch(error){submissions.delete(event.context);if(snapshot)render(snapshot);throw error;}return;
+    try{const delivery=api('/api/command',command);if(snapshot)render(snapshot);await delivery;}catch(error){submissions.delete(event.context);if(snapshot)render(snapshot);throw error;}return;
    }
    if(['sent_messages','scripts','script','local_diff','local_diff_contents','agent_activity','agent_activity_detail'].includes(event.type))return await api('/api/command',event);
    if(event.type==='history'){await requestHistory(event.session,event.count,event.anchor);return true;}

@@ -145,6 +145,16 @@ impl SessionProvider for Codex {
         }
     }
 
+    fn conversation_reader(&self) -> Option<crate::agents::sessions::ConversationReader> {
+        let home = crate::app::core::codex_home();
+        Some(std::sync::Arc::new(move |session, before, count, stop_at| {
+            conversation_page_at(&home, session, before, count, stop_at)
+                .unwrap_or_else(|error| crate::domain::history::Page {
+                    error: Some(error.to_string()), ..Default::default()
+                })
+        }))
+    }
+
     fn conversation_page(
         &self, session: &Session, before: Option<&str>, count: usize, stop_at: Option<&str>,
     ) -> crate::domain::history::Page {

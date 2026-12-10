@@ -3,6 +3,37 @@ use super::monitor::{AgentCommand, Command, Handle};
 use crate::app::core;
 use std::time::Duration;
 use tokio::sync::mpsc;
+
+struct HistoryWorker {
+    sender: mpsc::Sender<AgentCommand>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl HistoryWorker {
+    fn new(reader: crate::agents::sessions::ConversationReader, monitor: Handle) -> Self {
+        let (sender, mut input) = mpsc::channel(64);
+        let task = tokio::spawn(async move {
+            while let Some(AgentCommand::ChatPage { session, source, token, cursor, stop_at }) = input.recv().await {
+                if monitor.snapshot().stopping { break; }
+                let reader = reader.clone();
+                let page = tokio::task::spawn_blocking(move || {
+                    reader(&session, cursor.as_deref(), 20, stop_at.as_deref())
+                }).await.unwrap_or_else(|_| crate::domain::history::Page {
+                    error: Some("Conversation history reader stopped. Try again.".into()),
+                    ..Default::default()
+                });
+                if monitor.enqueue(Command::ChatPageObserved { source, token, page }).await.is_err() { break; }
+            }
+        });
+        Self { sender, task }
+    }
+}
+
+impl Drop for HistoryWorker {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
 pub(crate) async fn supervise(
     provider: Box<dyn crate::agents::sessions::SessionProvider>,
     rx: mpsc::Receiver<AgentCommand>,
@@ -27,6 +58,7 @@ pub(crate) async fn run(
 ) {
     let source = provider.id();
     let live_updates = provider.live_updates();
+    let history = provider.conversation_reader().map(|reader| HistoryWorker::new(reader, monitor.clone()));
     let mut cached: Option<Vec<crate::agents::sessions::Session>> = None;
     let mut cached_usage = None;
     let mut usage_reader = crate::agents::codex::usage::Reader::default();
@@ -37,6 +69,18 @@ pub(crate) async fn run(
             _=tick.tick()=>AgentCommand::Refresh,
             _=async { match &live_updates { Some(updates)=>updates.notified().await, None=>std::future::pending::<()>().await } }=>AgentCommand::LiveRefresh,
         };
+        if matches!(&cmd, AgentCommand::ChatPage { .. }) && let Some(worker) = &history {
+            if let Err(error) = worker.sender.try_send(cmd)
+                && let AgentCommand::ChatPage { source, token, .. } = error.into_inner()
+            {
+                let page = crate::domain::history::Page {
+                    error: Some("Conversation history queue is busy. Try again.".into()),
+                    ..Default::default()
+                };
+                let _ = monitor.enqueue(Command::ChatPageObserved { source, token, page }).await;
+            }
+            continue;
+        }
         let handle = monitor.clone();
         let task = tokio::task::spawn_blocking(move || {
             match cmd {
@@ -141,6 +185,78 @@ fn publish_live(
 mod tests {
     use super::*;
     use crate::agents::sessions::{Session, SessionProvider};
+    #[tokio::test]
+    async fn sending_does_not_wait_for_a_blocked_history_read() {
+        use std::sync::{Arc, Condvar, Mutex};
+        struct Release(Arc<(Mutex<bool>, Condvar)>);
+        impl Drop for Release {
+            fn drop(&mut self) {
+                let (ready, wake) = &*self.0;
+                *ready.lock().unwrap() = true;
+                wake.notify_all();
+            }
+        }
+        struct SlowHistory(crate::agents::sessions::ConversationReader);
+        impl SessionProvider for SlowHistory {
+            fn id(&self) -> &'static str { "history-test" }
+            fn sessions(&self) -> anyhow::Result<Vec<Session>> { Ok(vec![]) }
+            fn pending_count(&self) -> usize { 0 }
+            fn open_target(&self, _: &Session) -> String { String::new() }
+            fn allow(&self, _: &Session) -> bool { false }
+            fn conversation_reader(&self) -> Option<crate::agents::sessions::ConversationReader> { Some(self.0.clone()) }
+            fn send_message(&self, _: &Session, _: &str) -> anyhow::Result<()> { Ok(()) }
+        }
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let release = Release(gate.clone());
+        let (entered, waiting) = tokio::sync::oneshot::channel();
+        let entered = Mutex::new(Some(entered));
+        let reader = Arc::new(move |_: &Session, _: Option<&str>, _: usize, _: Option<&str>| {
+            if let Some(entered) = entered.lock().unwrap().take() { let _ = entered.send(()); }
+            let (ready, wake) = &*gate;
+            let _guard = wake.wait_while(ready.lock().unwrap(), |ready| !*ready).unwrap();
+            crate::domain::history::Page { exhausted: true, ..Default::default() }
+        });
+        let session = Session {
+            agent: "history-test", id: "chat".into(), title: "Chat".into(), cwd: "/tmp".into(),
+            workspace: None, git_branch: None, model: None, model_display_name: None,
+            reasoning_effort: None, updated_at: 0, client: crate::domain::session::Client::Terminal,
+            activity: crate::domain::session::Activity::Idle, target: None,
+            connection: crate::domain::session::ConnectionState::live(true), activities: Default::default(),
+        };
+        let (tx, mut events) = mpsc::channel(16);
+        let monitor = Handle { updates: None, tx,
+            state: tokio::sync::watch::channel(Arc::new(crate::actors::monitor::State::default())).1 };
+        let (commands, input) = mpsc::channel(16);
+        let task = tokio::spawn(run(Box::new(SlowHistory(reader)), input, monitor));
+        commands.send(AgentCommand::ChatPage { session: Box::new(session.clone()), source: "chat".into(),
+            token: 1, cursor: None, stop_at: None }).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), waiting).await.unwrap().unwrap();
+        let started = std::time::Instant::now();
+        commands.send(AgentCommand::SendMessage { session: Box::new(session), id: "send".into(),
+            text: "Synthetic test".into(), images: vec![] }).await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                if let Some(Command::MessageSent { id, result, .. }) = events.recv().await {
+                    assert_eq!(id, "send");
+                    assert!(result.is_ok());
+                    break;
+                }
+            }
+        }).await.expect("Sending must complete while the history read remains blocked");
+        println!("Synthetic message delivered in {:?} while history was blocked", started.elapsed());
+        drop(release);
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if let Some(Command::ChatPageObserved { token, .. }) = events.recv().await {
+                    assert_eq!(token, 1);
+                    break;
+                }
+            }
+        }).await.unwrap();
+        drop(commands);
+        tokio::time::timeout(Duration::from_secs(1), task).await.unwrap().unwrap();
+    }
+
     struct Broken;
     impl SessionProvider for Broken {
         fn id(&self) -> &'static str {

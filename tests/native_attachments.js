@@ -11,6 +11,7 @@ for (const sent of [true, false]) {
     const calls = [];
     const monitor = {
       setSnapshot() {},
+      applicationMenu: () => ({}),
       presentation: () => ({expanded: [], imageDrafts: [['chat', images]]}),
       restorePresentation: value => { images = value.imageDrafts[0][1]; },
       messageResult: (session, text, delivered, attachments) => {
@@ -22,6 +23,7 @@ for (const sent of [true, false]) {
     const root = {dataset: {}, addEventListener() {}, querySelector: () => ({focus() {}, append() {}})};
     const context = {
       window: {
+        addEventListener() {},
         EngiMonitor: {mount: () => monitor},
         webkit: {messageHandlers: {monitor: {postMessage() {}}}},
       },
