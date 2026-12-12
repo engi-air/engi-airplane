@@ -68,11 +68,10 @@ final class Check: NSObject, WKNavigationDelegate {
             [...other.querySelectorAll('.engi-agent-rename')].some(button => getComputedStyle(button).visibility !== 'hidden')) throw Error('Agent rename buttons do not follow the selected task');
         const dimensions = element => { const style = getComputedStyle(element); return [element.getBoundingClientRect().width,style.paddingLeft,style.paddingRight]; };
         if (!selected?.classList.contains('is-current')) throw Error('Task is not selected');
+        const shape = selected.querySelector(':scope > .engi-card-selection .engi-card-shape');
+        if (!shape || !shape.getAttribute('d') || !shape.getAttribute('filter') || getComputedStyle(shape).stroke === 'none') throw Error('Selected task SVG lacks its shape, outline or shadow');
         if (JSON.stringify(dimensions(selected)) !== JSON.stringify(dimensions(other))) throw Error('Selected task changes card width or padding');
         if (getComputedStyle(selected).clipPath !== 'none') throw Error('Selected card clips its contents');
-        const backdrop = getComputedStyle(selected, '::after');
-        if (backdrop.content === 'none' || backdrop.clipPath === 'none' || backdrop.position !== 'absolute' || parseFloat(backdrop.right) >= 0) throw Error('Missing selection backdrop and pointer');
-        if (parseFloat(backdrop.borderTopLeftRadius) <= 0 || parseFloat(backdrop.borderBottomLeftRadius) <= 0) throw Error('Selection backdrop lost its rounded left corners');
         const request = selected.querySelector('.engi-question');
         if (!request || getComputedStyle(request).boxShadow === 'none') throw Error('Sibling request or its shadow is missing');
         const rowButtons = selected.querySelectorAll('.engi-agent-row-heading > .engi-agent-chip');
@@ -85,6 +84,11 @@ final class Check: NSObject, WKNavigationDelegate {
         selected.querySelector('[data-rename-agent="b"]').click();
         const dialog = root.querySelector('dialog:has([data-agent-name-form])');
         if (!dialog?.open) throw Error('Agent rename dialog did not open');
+        const nameInput = dialog.querySelector('[data-agent-name-input]');
+        const enter = new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true});
+        nameInput.dispatchEvent(enter);
+        if (enter.defaultPrevented) throw Error('Enter is intercepted before the rename form can submit');
+        if (nameInput.getBoundingClientRect().width < dialog.querySelector('[data-agent-name-form]').getBoundingClientRect().width - 1) throw Error('Rename input does not fill the form');
         dialog.querySelector('[data-agent-name-input]').value = 'Ревьюер';
         dialog.querySelector('[data-agent-name-form]').requestSubmit();
         await new Promise(resolve => setTimeout(resolve, 50));
@@ -209,10 +213,10 @@ final class Check: NSObject, WKNavigationDelegate {
         await new Promise(resolve => setTimeout(resolve, 50));
         dialogNew.querySelector('[data-new-reasoning-options]').lastElementChild.click();
         if (dialogNew.querySelector('[data-new-reasoning-caption]').textContent !== 'High') throw Error('Reasoning could not be selected');
-        if (!captureDialog) dialogNew.close();
+        if (!captureDialog || captureCard) dialogNew.close();
         else { dialogNew.style.maxHeight = ''; dialogNew.style.margin = ''; dialogNew.style.top = ''; dialogNew.style.bottom = ''; dialogNew.scrollTop = 0; }
         return 'PASS: shared chat and opaque model/reasoning menus';
-        """, arguments:["captureDialog":ProcessInfo.processInfo.environment["ENGI_DIALOG_SCREENSHOT"] != nil], in:nil, in:.page) { result in
+        """, arguments:["captureDialog":ProcessInfo.processInfo.environment["ENGI_DIALOG_SCREENSHOT"] != nil, "captureCard":ProcessInfo.processInfo.environment["ENGI_CARD_SCREENSHOT"] != nil], in:nil, in:.page) { result in
             switch result {
             case .success(let value):
                 print(value)

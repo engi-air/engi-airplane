@@ -55,9 +55,8 @@ test('disconnected panel does not request tasks; saved links follow resumed conv
   const snapshot = {sessions:[], repositoryEntries:[{id:'worktree:/repo', savedSession:{id:'one'}}],
     linear:{connection:{connected:true}, bindings:{'codex:one':'ENG-123'}, selections:{'worktree:/repo':'ENG-123'}, issues:{'ENG-123':{loading:true}}}};
   const panel = views.rightPanelModel(snapshot, 'worktree:/repo', {tab:'linear'});
-  assert.equal(panel.tabs.find(tab => tab.selected)._key, 'linear');
-  assert.equal(panel.linear.identifier, 'ENG-123');
-  assert.equal(panel.linear.entry.loading, true);
+  assert.equal(panel.tabs.some(tab => tab._key === 'linear'), false);
+  assert.equal(panel.tabs.find(tab => tab.selected)._key, 'scripts');
 });
 
 

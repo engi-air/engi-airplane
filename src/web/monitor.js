@@ -934,7 +934,7 @@
       newDialog.querySelector('[data-new-agent-fields]').hidden = !agent;
       newAgentName.required = agent;
       newAgentName.disabled = !agent;
-      newDialog.querySelector('#engi-new-title').textContent = agent ? 'New agent' : 'Choose a folder';
+      newDialog.querySelector('#engi-new-title').textContent = agent ? 'Add agent to chat' : 'Choose a folder';
       newDialog.querySelector('[data-new-intro]').textContent = agent ? directory.replace(/^\/Users\/[^/]+(?=\/|$)/, '~') :
         'Start a new Codex conversation. Existing conversations stay open.';
       const submit = newDialog.querySelector('[type="submit"]');
@@ -1170,6 +1170,7 @@
       <button type="button" class="engi-action" data-agent-name-cancel>Cancel</button></div></form>`;
     product.append(agentNameDialog);
     let agentNameTarget = null;
+    agentNameDialog.addEventListener('keydown', event => event.stopPropagation());
     agentNameDialog.addEventListener('click', event => {
       if (event.target.closest('[data-agent-name-cancel]') && !agentNameTarget?.pending) agentNameDialog.close();
     });

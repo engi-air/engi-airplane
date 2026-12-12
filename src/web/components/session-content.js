@@ -152,7 +152,7 @@
 
       const footer = root.querySelector('.engi-session-footer');
       const agents = value => value?.selected && value.agentDirectory ? [...(value.agents || []),
-        {_key:'add-agent', add:true, label:'+', title:'New agent in this folder', directory:value.agentDirectory}] : null;
+        {_key:'add-agent', add:true, label:'+', title:'Add agent to chat', directory:value.agentDirectory}] : null;
       updatePart(footer, 'agents', agents(model), agents(previous), updateAgents);
       updatePart(footer, 'scroll-latest', model.selected ? {} : null,
         previous?.selected ? {} : null, updateScrollLatest);

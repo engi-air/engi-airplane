@@ -39,7 +39,7 @@ test('the plus chip is a folder launch action, not an existing session switch', 
   const root = {setAttribute() {}};
   context.window.EngiViews.createAgentChips()(root, [
     {_key:'one',id:'codex:existing',label:'Agent 1',selected:true,status:'idle'},
-    {_key:'add-agent',add:true,label:'+',title:'New agent in this folder',directory:'/project'},
+    {_key:'add-agent',add:true,label:'+',title:'Add agent to chat',directory:'/project'},
   ]);
   assert.equal(root.buttons[0].dataset.agentSession, 'codex:existing');
   assert.equal(root.buttons[1].dataset.command, 'new-folder-agent');

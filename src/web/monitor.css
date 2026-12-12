@@ -2278,17 +2278,19 @@ button:disabled { cursor: default; opacity: .45; }
 }
 #engi-ui-preview.engi-split-mode .engi-menu > .engi-brand {padding-inline:16px;}
 #engi-ui-preview.engi-split-mode .engi-session-rail:not([hidden]) {padding:6px 10px 12px;}
-#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current {
-  --engi-current-card-background:light-dark(#786c981b,#b8a0e61a);
-  border-color:transparent;
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current {border-color:transparent;}
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-card-selection {
+  display:none;position:absolute;inset:-1px -14px -1px -1px;width:calc(100% + 16px);height:calc(100% + 2px);
+  overflow:visible;pointer-events:none;z-index:-1;
 }
-#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current::after {
-  content:"";position:absolute;inset:0 -14px 0 0;z-index:-1;pointer-events:none;
-  border-radius:12px 0 0 12px;
-  background:var(--engi-current-card-background);
-  clip-path:polygon(0 0,calc(100% - 26px) 0,calc(100% - 20px) 2px,calc(100% - 16px) 6px,calc(100% - 14px) 12px,calc(100% - 14px) calc(50% - 18px),calc(100% - 13.8px) calc(50% - 16px),calc(100% - 13px) calc(50% - 14px),calc(100% - 12px) calc(50% - 12px),100% 50%,calc(100% - 12px) calc(50% + 12px),calc(100% - 13px) calc(50% + 14px),calc(100% - 13.8px) calc(50% + 16px),calc(100% - 14px) calc(50% + 18px),calc(100% - 14px) calc(100% - 12px),calc(100% - 16px) calc(100% - 6px),calc(100% - 20px) calc(100% - 2px),calc(100% - 26px) 100%,0 100%);
-  clip-path:shape(from 0 0, line to calc(100% - 26px) 0, curve to calc(100% - 14px) 12px with calc(100% - 19px) 0 / calc(100% - 14px) 5px, line to calc(100% - 14px) calc(50% - 25px), curve to calc(100% - 9px) calc(50% - 9px) with calc(100% - 14px) calc(50% - 18px) / calc(100% - 13px) calc(50% - 13px), line to 100% 50%, line to calc(100% - 9px) calc(50% + 9px), curve to calc(100% - 14px) calc(50% + 25px) with calc(100% - 13px) calc(50% + 13px) / calc(100% - 14px) calc(50% + 18px), line to calc(100% - 14px) calc(100% - 12px), curve to calc(100% - 26px) 100% with calc(100% - 14px) calc(100% - 5px) / calc(100% - 19px) 100%, line to 0 100%, close);
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current > .engi-card-selection {display:block;}
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-card-shape {
+  fill:light-dark(#786c981b,#b8a0e61a);stroke:light-dark(#73569c38,#d4c3ff38);stroke-width:1;
 }
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session[data-status="working"] .engi-card-shape {fill:light-dark(#299b702c,#65d6a630);}
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session[data-status="request"] .engi-card-shape {fill:var(--engi-request-fill);}
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-card-request-start {stop-color:light-dark(#b879181e,#ffc57424);}
+#engi-ui-preview.engi-split-mode .engi-session-rail .engi-card-request-end {stop-color:light-dark(#b879180e,#ffc57412);}
 #engi-ui-preview.engi-split-mode .engi-session-rail:not([hidden]) {padding-right:24px;}
 /* A quiet green tint distinguishes working sessions in either list layout. */
 #engi-ui-preview.engi-split-mode .engi-session-rail .engi-session[data-status="working"],
@@ -2298,12 +2300,6 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview.engi-split-mode .engi-session-rail .engi-session[data-status="working"]:is(:hover,.is-current),
 #engi-ui-preview:not(.engi-split-mode):not(.engi-session-mode) .engi-list .engi-session[data-status="working"]:hover {
   background:light-dark(#299b702c,#65d6a630);
-}
-#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current[data-status="working"] {
-  --engi-current-card-background:light-dark(#299b702c,#65d6a630);
-}
-#engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current[data-status="request"] {
-  --engi-current-card-background:linear-gradient(110deg,light-dark(#b879181e,#ffc57424),light-dark(#b879180e,#ffc57412));
 }
 #engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current,
 #engi-ui-preview.engi-split-mode .engi-session-rail .engi-session.is-current[data-status="working"],
@@ -3030,6 +3026,7 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview.engi-session-mode:not(.engi-split-mode) .engi-list .engi-session-footer {padding-top:6px;padding-bottom:6px;row-gap:6px;}
 #engi-ui-preview.engi-session-mode .engi-session-footer > .engi-agent-chips .engi-agent-chip {min-height:24px;padding-block:2px;}
 #engi-ui-preview.engi-session-mode .engi-session-footer > .engi-agent-chips .engi-agent-chip[aria-pressed="true"] {position:relative;isolation:isolate;background:transparent;}
+#engi-ui-preview.engi-session-mode .engi-product .engi-session-footer > .engi-agent-chips .engi-agent-chip[aria-pressed="true"]:enabled:hover {background:transparent;box-shadow:none;}
 #engi-ui-preview.engi-session-mode .engi-session-footer > .engi-agent-chips .engi-agent-chip[aria-pressed="true"]::after {
   content:"";position:absolute;inset:3px 0;z-index:-1;border-radius:999px;
   background:light-dark(#786c982b,#b8a0e62e);pointer-events:none;
@@ -3038,6 +3035,10 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview .engi-agent-chip.is-add {min-width:28px;padding-inline:7px;font-size:20px;}
 #engi-ui-preview [data-new-agent-fields] > label {display:block;margin:10px 0 6px;color:var(--engi-secondary);}
 #engi-ui-preview [data-new-agent-name] {display:block;margin-top:6px;}
+#engi-ui-preview [data-agent-name-form] {display:grid;gap:14px;}
+#engi-ui-preview [data-agent-name-form] > input {width:100%;box-sizing:border-box;}
+#engi-ui-preview [data-agent-name-form] .engi-dialog-actions {display:flex;gap:8px;}
+#engi-ui-preview [data-agent-name-error] {margin:0;}
 #engi-ui-preview .engi-new-model-picker {position:relative;margin:6px 0 16px;}
 #engi-ui-preview .engi-new-model-picker > summary {
   display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;
@@ -3106,6 +3107,11 @@ button:disabled { cursor: default; opacity: .45; }
 #engi-ui-preview .engi-product .engi-repository-operation .engi-action:not(.engi-primary):enabled:hover {
   background:var(--engi-dialog-button-hover);
   box-shadow:none;
+}
+#engi-ui-preview .engi-product :is(.engi-repository-operation [data-agent-name-form],.engi-new-conversation) .engi-action:enabled:hover {
+  background:var(--engi-hover-surface);
+  box-shadow:var(--engi-hover-shadow);
+  border-color:transparent;
 }
 #engi-ui-preview .engi-product .engi-repository-operation button:focus-visible {
   outline:2px solid var(--engi-dialog-focus);
