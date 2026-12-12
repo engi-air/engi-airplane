@@ -1,6 +1,49 @@
 /* Shared identity, metadata and commands for session cards and chats. */
 (() => {
   'use strict';
+  window.EngiViews.createAgentChips = function createAgentChips({rows = false, updateApproval} = {}) {
+    const {equal, updateList, updatePart} = window.EngiViews.core;
+    return function update(root, model, previous = null) {
+      if (equal(model, previous)) return;
+      root.className = rows ? 'engi-agent-chips is-list' : 'engi-agent-chips';
+      root.setAttribute('role', 'group');
+      root.setAttribute('aria-label', 'Agents in this folder');
+      updateList(root, model, previous, (item, agent, old = null) => {
+        if (rows && old === null) {
+          item.className = 'engi-agent-row';
+          item.innerHTML = '<div class="engi-agent-row-heading"><button type="button"></button><span class="engi-agent-status" aria-hidden="true"></span><span class="engi-agent-model"><span data-agent-model-label></span></span><button type="button" class="engi-agent-rename">✎</button></div><template data-slot="agent-request"></template>';
+        }
+        const button = rows ? item.querySelector('button') : item;
+        button.type = 'button';
+        button.className = 'engi-agent-chip';
+        button.textContent = agent.label;
+        button.title = agent.title;
+        if (agent.add) {
+          button.classList.add('is-add');
+          button.dataset.command = 'new-folder-agent';
+          button.dataset.agentDirectory = agent.directory;
+          button.setAttribute('aria-label', agent.title);
+        } else button.dataset.agentSession = agent.id;
+        button.dataset.status = agent.status;
+        button.setAttribute('aria-pressed', String(agent.selected));
+        if (rows) {
+          const rename = item.querySelector('.engi-agent-rename');
+          rename.dataset.renameAgent = agent.id;
+          rename.title = `Rename ${agent.label}`;
+          rename.setAttribute('aria-label', rename.title);
+          item.dataset.requestSession = agent.id;
+          const status = item.querySelector('.engi-agent-status');
+          status.dataset.status = agent.status;
+          status.hidden = false;
+          const caption = item.querySelector('.engi-agent-model');
+          caption.querySelector('[data-agent-model-label]').textContent = agent.model || '';
+          caption.title = agent.model || '';
+          caption.hidden = !agent.model;
+          updatePart(item, 'agent-request', agent.approval || null, old?.approval, updateApproval);
+        }
+      }, rows ? 'div' : 'button');
+    };
+  };
   // A transient transport gap must not turn a live chat into a launch command.
   window.EngiViews.createResumeAvailability = function createResumeAvailability(refresh, delay = 3000) {
     const pending = new Map();
@@ -257,6 +300,7 @@
         `;
       }
 
+      root.dataset.session = model.id;
       if (previous === null && model.repository && !summary) {
         root.classList.add('engi-repository-entry');
         root.dataset.renderKey = `repository-entry:${model.id}`;

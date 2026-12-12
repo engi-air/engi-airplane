@@ -486,6 +486,7 @@ mod history_page_tests {
 
     fn message(number: usize) -> Message {
         Message {
+            started_at: None,
             question_replies: vec![],
             cursor: number.to_string(),
             role: if number % 2 == 0 {

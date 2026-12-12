@@ -37,6 +37,16 @@
       root.classList.toggle('engi-latest', model.latest);
       root.classList.toggle('engi-user-message', user);
 
+      let author = root.querySelector(':scope > .engi-message-agent');
+      if (model.agentLabel && model.showAgentLabel !== false) {
+        if (!author) {
+          author = document.createElement('span');
+          author.className = 'engi-message-agent';
+          root.insertBefore(author, root.children[1]);
+        }
+        author.textContent = user ? `To ${model.agentLabel}` : model.agentLabel;
+      } else author?.remove();
+
       if (model.history && model.id) {
         root.dataset.renderKey = `message:${model.id}`;
       } else {

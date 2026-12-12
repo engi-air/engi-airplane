@@ -8,6 +8,7 @@
     const updateComposer = window.EngiViews.createComposer(environment);
     const updateRepositoryOperations = window.EngiViews.createRepositoryOperations(environment);
     const updateApproval = window.EngiViews.createApproval(environment);
+    const updateAgents = window.EngiViews.createAgentChips();
 
     function updateHistoryNote(root, model, previous = null) {
       if (equal(model, previous)) return;
@@ -21,6 +22,19 @@
         spinner.className = 'engi-send-spinner';
         spinner.setAttribute('aria-hidden', 'true');
         root.replaceChildren(spinner);
+      } else if (model.failures?.length) {
+        root.removeAttribute('aria-label');
+        root.replaceChildren(...model.failures.map(failure => {
+          const row = document.createElement('div');
+          const label = document.createElement('span');
+          label.textContent = `${failure.label}: ${failure.error} `;
+          const retry = document.createElement('button');
+          retry.type = 'button'; retry.className = 'engi-action engi-history-retry';
+          retry.dataset.command = 'history'; retry.dataset.historySession = failure.id;
+          retry.textContent = 'Retry';
+          row.append(label, retry);
+          return row;
+        }));
       } else {
         root.removeAttribute('aria-label');
         root.replaceChildren(document.createTextNode(model.error));
@@ -123,6 +137,7 @@
             <div class="engi-session-footer" role="group" aria-label="Session message controls">
               <template data-slot="scroll-latest"></template>
               <template data-slot="composer"></template>
+              <template data-slot="agents"></template>
               <template data-slot="stop"></template>
             </div>
           </div></div>`;
@@ -136,6 +151,9 @@
       updatePart(body, 'operations', model.operations || null, previous?.operations, updateRepositoryOperations);
 
       const footer = root.querySelector('.engi-session-footer');
+      const agents = value => value?.selected && value.agentDirectory ? [...(value.agents || []),
+        {_key:'add-agent', add:true, label:'+', title:'New agent in this folder', directory:value.agentDirectory}] : null;
+      updatePart(footer, 'agents', agents(model), agents(previous), updateAgents);
       updatePart(footer, 'scroll-latest', model.selected ? {} : null,
         previous?.selected ? {} : null, updateScrollLatest);
       if (model.repository) {

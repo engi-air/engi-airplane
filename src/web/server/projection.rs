@@ -183,7 +183,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         session: key.clone(),
         client,
     });
-    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
+    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"startedAt":m.started_at,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
     let status = if s.failure().is_some() { "error" } else { match s.activity {
         Activity::Working => "working",
         Activity::Confirmation => "request",
@@ -265,7 +265,7 @@ fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
             app.as_object_mut().unwrap().remove("icon_path");
         }
     }
-    json!({"linear":linear_snapshot(state,client),"pinnedSessions":state.pinned_sessions,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+    json!({"linear":linear_snapshot(state,client),"pinnedSessions":state.pinned_sessions,"agentNames":state.agent_names,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
 }
 fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Value> {
     state.repository_candidates().into_iter().map(|entry| {
@@ -276,7 +276,7 @@ fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Valu
             json!(relative.map(|tail|if tail.as_os_str().is_empty(){"~".to_owned()}else{format!("~/{}",tail.display())}).unwrap_or_else(||path.clone()))
         }).unwrap_or(Value::Null);
         row["history"]=state.history.get(&HistoryKey{session:entry.id.clone(),client}).filter(|history| !history.messages.is_empty() || history.loading || history.exhausted || history.error.is_some()).map(|history|json!({
-            "messages":history.messages.iter().map(|message|json!({"id":message.cursor,"role":if message.role==MessageRole::User {"user"}else{"agent"},"text":(message.role==MessageRole::User).then_some(message.text.as_str()),"questionReplies":message.question_replies,"html":html(&message.text,&message.images,&entry.id)})).collect::<Vec<_>>(),
+            "messages":history.messages.iter().map(|message|json!({"id":message.cursor,"startedAt":message.started_at,"role":if message.role==MessageRole::User {"user"}else{"agent"},"text":(message.role==MessageRole::User).then_some(message.text.as_str()),"questionReplies":message.question_replies,"html":html(&message.text,&message.images,&entry.id)})).collect::<Vec<_>>(),
             "loading":history.loading,"exhausted":history.exhausted,"error":history.error
         })).unwrap_or(Value::Null);
         row
@@ -429,6 +429,7 @@ mod tests {
         let mut state = monitor::State { sessions: vec![source], ..Default::default() };
         state.history.insert(HistoryKey { session: key, client: HistoryClient::Web(7) }, std::sync::Arc::new(monitor::History {
             messages: vec![crate::domain::history::Message {
+                started_at: Some(time),
                 text: text.into(), cursor: "saved".into(), role: MessageRole::User,
                 images: vec![], question_replies: vec![],
             }], ..Default::default()
@@ -436,6 +437,7 @@ mod tests {
         let data = snapshot(&state, 7);
         assert_eq!(data["sessions"][0]["activities"][0]["text"], text);
         assert_eq!(data["sessions"][0]["history"]["messages"][0]["text"], text);
+        assert_eq!(data["sessions"][0]["history"]["messages"][0]["startedAt"], "1970-01-01T00:00:01Z");
         assert!(data["sessions"][0]["activities"][0]["html"].as_str().unwrap().contains("<strong>Original Markdown</strong>"));
     }
 

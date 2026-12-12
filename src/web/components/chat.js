@@ -9,6 +9,7 @@
       if (equal(model, previous)) return;
       updateHeader(root, model, previous);
       root.dataset.component = 'chat';
+      root.querySelector(':scope > [data-part="folder-agents"]')?.remove();
       updateContent(root, model, previous);
     };
   };

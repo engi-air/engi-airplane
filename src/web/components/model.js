@@ -62,6 +62,76 @@
   };
 
   const inactiveMessages = 10;
+  function sessionHeading(session) {
+    const directory = session.fullDirectory || session.directory || '';
+    return directory.replace(/\/+$/, '').split('/').at(-1) || directory || session.title;
+  }
+  window.EngiViews.sessionHeading = sessionHeading;
+  // Merge chronological per-agent streams without ever reordering a stream.
+  // Untimed heads are taken in stable agent order: their relative time is unknown.
+  window.EngiViews.mergeAgentMessages = function mergeAgentMessages(streams) {
+    const positions = streams.map(() => 0), result = [];
+    while (true) {
+      let chosen = -1, chosenTime = Infinity;
+      for (let index = 0; index < streams.length; index++) {
+        const message = streams[index].messages[positions[index]];
+        if (!message) continue;
+        const parsed = Date.parse(message.startedAt);
+        const time = Number.isFinite(parsed) ? parsed : -Infinity;
+        if (chosen < 0 || time < chosenTime) { chosen = index; chosenTime = time; }
+      }
+      if (chosen < 0) break;
+      const stream = streams[chosen], message = stream.messages[positions[chosen]++];
+      result.push({...message, _key:JSON.stringify([stream.id, message._key || message.id || positions[chosen]]),
+        agentId:stream.id, agentLabel:stream.label});
+    }
+    return result.map((message, index) => ({...message,
+      showAgentLabel: !(message.role === 'user' && result[index - 1]?.role === 'user' &&
+        result[index - 1].agentId === message.agentId),
+      latest:index === result.length - 1,
+    }));
+  };
+  window.EngiViews.agentRequestRows = function agentRequestRows(agents, models, selected) {
+    const sources = new Map(models.map(model => [model.id, model]));
+    return agents.map(agent => ({...agent,
+      approval:agent.id === selected ? null : sources.get(agent.id)?.approval || null,
+    }));
+  };
+  window.EngiViews.groupFolderSessions = function groupFolderSessions(sources, selected, choices, numbering, names = {}) {
+    const folders = new Map(), byId = new Map();
+    for (const source of sources) {
+      const directory = source.fullDirectory || source.directory;
+      const key = directory ? directory.replace(/\/+$/, '') || '/' : `session:${source.id}`;
+      if (!folders.has(key)) folders.set(key, {key, members:[]});
+      const group = folders.get(key);
+      if (!group.members.some(member => member.id === source.id)) group.members.push(source);
+      byId.set(source.id, group);
+    }
+    for (const group of folders.values()) {
+      group.members.sort((a, b) => a.id.localeCompare(b.id));
+      const order = numbering.get(group.key) || [];
+      const identity = member => member.savedSession?.id ? `codex:${member.savedSession.id}` : member.id;
+      for (const member of group.members) if (!order.includes(identity(member))) order.push(identity(member));
+      numbering.set(group.key, order);
+      const preferred = group.members.find(member => member.id === selected) ||
+        group.members.find(member => member.id === choices.get(group.key)) || group.members[0];
+      group.current = preferred.id;
+      choices.set(group.key, preferred.id);
+      group.status = group.members.some(member => member.request || member.status === 'request') ? 'request' :
+        group.members.some(member => member.status === 'working') ? 'working' : preferred.status || 'idle';
+      const agents = group.members.filter(member => !member.kind || member.savedSession);
+      group.agents = agents.map(member => ({
+        _key:member.id, id:member.id, number:order.indexOf(identity(member)) + 1,
+        label:names[identity(member)] || (agents.length === 1 ? 'Agent' : member.title && member.title !== sessionHeading(member)
+          ? member.title : `Agent ${order.indexOf(identity(member)) + 1}`),
+        title:member.title || member.id, selected:member.id === group.current,
+        model:member.model || member.savedSession?.model || '',
+        status:member.request ? 'request' : member.status || 'idle',
+      })).sort((a, b) => a.number - b.number);
+    }
+    for (const key of numbering.keys()) if (!folders.has(key)) { numbering.delete(key); choices.delete(key); }
+    return byId;
+  };
   window.EngiViews.compactChatCache = function compactChatCache(source) {
     const history = source.history;
     const old = history?.messages || [];
@@ -237,6 +307,9 @@
     const messages = visibleMessages.map((message, index) => ({
       _key: historyVisible ? `message:${message.id || 'empty'}` : 'latest',
       id: message.id || null,
+      startedAt: message.startedAt || null,
+      updatedAt: message.updatedAt || null,
+      text: message.text,
       role: message.role,
       html: message.html || '',
       questionReplies: message.questionReplies || [],
@@ -291,7 +364,7 @@
     const model = {
       _key: session.id,
       id: session.id,
-      title: session.title,
+      title: sessionHeading(session),
       pinned: Boolean(presentation.pinned),
       pinOrder: presentation.pinOrder || 0,
       hasDraft: Boolean((draft || '').trim() || presentation.images?.length),

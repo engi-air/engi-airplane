@@ -32,8 +32,8 @@ html,body {margin:0;overflow:hidden;overscroll-behavior:none;}
 #engi-ui-preview {position:fixed;top:0;left:0;width:100%;height:var(--engi-viewport-height,100dvh);transform:translateY(var(--engi-viewport-top,0px));}
 
 /* Keep the last visible session state while the user chooses how to reconnect. */
-#engi-reconnect-dialog { max-width:400px; width:calc(100% - 64px); padding:24px; border:1px solid #c6adfa55; border-radius:20px; background:#211b2e; color:#eee8fc; box-shadow:0 16px 60px #0007; }
-#engi-reconnect-dialog::backdrop { background:#08061099; }
+#engi-reconnect-dialog { max-width:400px; width:calc(100% - 64px); padding:24px; border:1px solid #50465f; border-radius:14px; background:#302b3e; color:#eee8fc; box-shadow:0 24px 80px #0000008c,0 4px 16px #00000040; }
+#engi-reconnect-dialog::backdrop { background:rgb(8 7 14 / 45%); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
 #engi-reconnect-dialog h2 { margin:0 0 12px; font-size:19px; }
 #engi-reconnect-dialog p { margin:0 0 20px; line-height:1.5; font-size:14px; }
 #engi-reconnect-dialog > div { display:flex; gap:10px; flex-wrap:wrap; }

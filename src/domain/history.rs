@@ -1,6 +1,7 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
     pub cursor: String,
+    pub started_at: Option<chrono::DateTime<chrono::Utc>>,
     pub question_replies: Vec<QuestionReply>,
     pub role: crate::domain::session_activity::MessageRole,
     pub text: String,

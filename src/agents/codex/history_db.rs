@@ -205,14 +205,20 @@ impl Database {
         let cursor = before.map(|value| self.decode_cursor(value)).transpose()?;
         let mut found_anchor = cursor.is_some()
             || anchor.is_none_or(|value| value.text.is_empty() && value.images.is_empty());
-        let mut statement = self.connection.prepare(
-            "SELECT item_id, rollout_ordinal, item_json FROM thread_items
+        let columns = self.connection.prepare("PRAGMA table_info(thread_items)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let time_column = if columns.iter().any(|name| name == "started_at_ms") && columns.iter().any(|name| name == "created_at_ms") {
+            "COALESCE(started_at_ms, created_at_ms)"
+        } else if columns.iter().any(|name| name == "created_at_ms") { "created_at_ms" } else { "NULL" };
+        let query = format!(
+            "SELECT item_id, rollout_ordinal, item_json, {time_column} FROM thread_items
              WHERE thread_id = ?1 AND item_type IN ('agentMessage', 'userMessage', 'imageGeneration')
                AND (?2 IS NULL OR rollout_ordinal < ?2 OR (rollout_ordinal = ?2 AND item_id < ?3))
                AND length(CAST(item_json AS BLOB)) <= ?4
                AND (?5 IS NULL OR item_type = ?5 OR (?5 = 'agentMessage' AND item_type = 'imageGeneration'))
-             ORDER BY rollout_ordinal DESC, item_id DESC",
-        )?;
+             ORDER BY rollout_ordinal DESC, item_id DESC");
+        let mut statement = self.connection.prepare(&query)?;
         let mut rows = statement.query(params![
             self.thread,
             cursor.as_ref().map(|value| value.ordinal),
@@ -244,6 +250,7 @@ impl Database {
                 fingerprint: history::record_hash(&item),
             };
             return Ok(Some(Message {
+                started_at: row.get::<_, Option<i64>>(3)?.and_then(chrono::DateTime::from_timestamp_millis),
                 cursor: format!("codex-db:{}", serde_json::to_string(&cursor)?),
                 role: item.role,
                 text: item.text.trim_end().to_owned(),
@@ -290,6 +297,17 @@ mod tests {
                 ],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn history_uses_message_start_time_with_created_time_fallback() {
+        let (home, connection) = fixture();
+        insert(&connection, "saved", 1, json!({"type":"agentMessage","text":"One"}));
+        connection.execute_batch("ALTER TABLE thread_items ADD COLUMN created_at_ms INTEGER; ALTER TABLE thread_items ADD COLUMN started_at_ms INTEGER; UPDATE thread_items SET created_at_ms=1000, started_at_ms=2000;").unwrap();
+        let db = open(home.path(), "saved").unwrap().unwrap();
+        assert_eq!(db.previous(None, None, true).unwrap().unwrap().started_at.unwrap().timestamp_millis(), 2000);
+        connection.execute("UPDATE thread_items SET started_at_ms=NULL", []).unwrap();
+        assert_eq!(db.previous(None, None, true).unwrap().unwrap().started_at.unwrap().timestamp_millis(), 1000);
     }
 
     #[test]

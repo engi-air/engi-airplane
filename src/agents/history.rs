@@ -134,11 +134,12 @@ pub fn jsonl_from(
                 continue;
             }
             let line_start = start + index as u64 + 1;
-            if let Some(message) = read_record(&mut file, line_start, end, parse)?
+            if let Some((message, started_at)) = read_record(&mut file, line_start, end, parse)?
                 && let Some(result) = select(
                     &metadata,
                     line_start,
                     message,
+                    started_at,
                     &mut previous,
                     &mut found_anchor,
                     anchor,
@@ -150,11 +151,12 @@ pub fn jsonl_from(
         }
         position = start;
     }
-    if let Some(message) = read_record(&mut file, 0, end, parse)?
+    if let Some((message, started_at)) = read_record(&mut file, 0, end, parse)?
         && let Some(result) = select(
             &metadata,
             0,
             message,
+            started_at,
             &mut previous,
             &mut found_anchor,
             anchor,
@@ -173,7 +175,7 @@ fn read_record(
     start: u64,
     end: u64,
     parse: fn(&Value) -> Option<Record>,
-) -> Result<Option<Record>> {
+) -> Result<Option<(Record, Option<chrono::DateTime<chrono::Utc>>)>> {
     if end <= start || end - start > crate::agents::codex::images::MAX_RECORD as u64 {
         return Ok(None);
     }
@@ -182,13 +184,17 @@ fn read_record(
     file.read_exact(&mut line)?;
     Ok(serde_json::from_slice::<Value>(&line)
         .ok()
-        .and_then(|value| parse(&value))
-        .filter(|record| !record.text.trim().is_empty() || !record.images.is_empty()))
+        .and_then(|value| {
+            let started_at = crate::domain::session_activity::timestamp(&value["timestamp"]);
+            parse(&value).map(|record| (record, started_at))
+        })
+        .filter(|(record, _)| !record.text.trim().is_empty() || !record.images.is_empty()))
 }
 fn select(
     metadata: &std::fs::Metadata,
     offset: u64,
     record: Record,
+    started_at: Option<chrono::DateTime<chrono::Utc>>,
     previous: &mut Option<(u8, u64)>,
     found: &mut bool,
     anchor: Option<&Anchor>,
@@ -211,6 +217,7 @@ fn select(
         return None;
     }
     Some(Message {
+        started_at,
         question_replies: record.question_replies.clone(),
         cursor: cursor(metadata, offset, &record),
         role: record.role,
@@ -384,6 +391,8 @@ pub fn cline(path: &Path, before: Option<&str>, anchor: Option<&str>) -> Result<
             continue;
         }
         return Ok(Some(Message {
+            started_at: crate::domain::session_activity::timestamp(&messages[index]["timestamp"])
+                .or_else(|| crate::domain::session_activity::timestamp(&messages[index]["ts"])),
             question_replies: record.question_replies.clone(),
             cursor: cursor(&metadata, index as u64, &record),
             role: record.role,
@@ -409,6 +418,15 @@ mod tests {
             json!({"type":"event_msg","payload":{"type":"agent_message","message":text}}),
             json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"text":text}]}})
         )
+    }
+    #[test]
+    fn transcript_history_preserves_record_time() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("rollout.jsonl");
+        let record = json!({"timestamp":"2026-01-02T03:04:05Z","type":"event_msg","payload":{"type":"agent_message","message":"Hello"}});
+        fs::write(&path, format!("{record}\n")).unwrap();
+        let message = jsonl(&path, None, None, codex).unwrap().unwrap();
+        assert_eq!(message.started_at.unwrap().to_rfc3339(), "2026-01-02T03:04:05+00:00");
     }
     #[test]
     fn previous_messages_are_paginated_without_mirrors_and_survive_appends() {

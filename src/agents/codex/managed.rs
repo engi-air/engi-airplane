@@ -15,6 +15,8 @@ struct Conversation {
     #[serde(default)]
     model: Option<String>,
     #[serde(default)]
+    reasoning_effort: Option<String>,
+    #[serde(default)]
     left: bool,
     #[serde(default)]
     awaiting_first_message: bool,
@@ -64,6 +66,7 @@ pub(crate) fn leave(session: &Session) -> Result<()> {
             cwd: session.cwd.clone(),
             title: session.title.clone(),
             model: session.model.clone(),
+            reasoning_effort: session.reasoning_effort.clone(),
             left: true,
             awaiting_first_message: false,
         },
@@ -176,7 +179,7 @@ fn include_sessions_from(home: &Path, path: &Path, sessions: &mut Vec<Session>) 
                 git_branch: None,
                 model: record.model.clone(),
                 model_display_name: None,
-                reasoning_effort: None,
+                reasoning_effort: record.reasoning_effort.clone(),
                 updated_at: 0,
                 client: Client::Monitor,
                 activity: Activity::Unknown,
@@ -231,8 +234,16 @@ pub(crate) fn open_with_message(
 
 /// New → choose a folder creates a fresh, empty conversation. No model turn
 /// starts until the user sends its first message; existing threads are untouched.
-pub(crate) fn create(cwd: &Path) -> Result<String> {
-    open_at_with_images_mode(&registry_path(), cwd, None, None, &[], true)
+pub(crate) fn create(cwd: &Path, name: Option<&str>, model: Option<&str>, reasoning: Option<&str>) -> Result<String> {
+    if let Some(name) = name { ensure!(!name.trim().is_empty() && name.len() <= 256 && !name.chars().any(char::is_control), "Enter a valid agent name"); }
+    if let Some(model) = model { ensure!(!model.is_empty() && model.len() <= 256 && !model.chars().any(char::is_control), "Choose a valid model"); }
+    if let Some(reasoning) = reasoning { ensure!(!reasoning.is_empty() && reasoning.len() <= 64 && reasoning.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')), "Choose a valid reasoning effort"); }
+    open_at_with_options(&registry_path(), cwd, None, None, &[], true, super::app_server::LaunchOptions {name, model, reasoning})
+}
+
+pub(crate) fn models() -> Result<serde_json::Value> {
+    ensure_daemon()?;
+    super::app_server::models()
 }
 
 /// Metadata-only action, also available for another client's saved conversation.
@@ -277,6 +288,13 @@ fn open_at_with_images_mode(
     images: &[String],
     fresh: bool,
 ) -> Result<String> {
+    open_at_with_options(path, cwd, resume, message, images, fresh, super::app_server::LaunchOptions::default())
+}
+
+fn open_at_with_options(
+    path: &Path, cwd: &Path, resume: Option<&str>, message: Option<&str>, images: &[String],
+    fresh: bool, options: super::app_server::LaunchOptions<'_>,
+) -> Result<String> {
     ensure!(
         cwd.is_absolute() && cwd.is_dir(),
         "Restore the worktree folder first"
@@ -313,7 +331,10 @@ fn open_at_with_images_mode(
     } else {
         None
     };
+    let requested_name = options.name;
+    let requested_reasoning = options.reasoning;
     let result = super::app_server::open_managed(
+        options,
         cwd,
         existing.as_deref(),
         outgoing_message,
@@ -343,10 +364,10 @@ fn open_at_with_images_mode(
                     id: id.clone(),
                     cwd: cwd.to_owned(),
                     model: result["model"].as_str().map(str::to_owned),
+                    reasoning_effort: requested_reasoning.or_else(|| result["reasoningEffort"].as_str()).map(str::to_owned),
                     left: false,
                     awaiting_first_message: fresh,
-                    title: thread["name"]
-                        .as_str()
+                    title: requested_name.or_else(|| thread["name"].as_str())
                         .filter(|s| !s.trim().is_empty())
                         .or_else(|| cwd.file_name().and_then(|s| s.to_str()))
                         .unwrap_or("New conversation")
@@ -377,6 +398,7 @@ mod tests {
                 cwd: directory.path().to_owned(),
                 title: id.into(),
                 model: None,
+                reasoning_effort: None,
                 left: false,
                 awaiting_first_message: false,
             })
@@ -420,6 +442,7 @@ mod tests {
                 cwd: home.path().to_owned(),
                 title: "New chat".into(),
                 model: None,
+                reasoning_effort: None,
                 left: false,
                 awaiting_first_message: true,
             }],
@@ -466,12 +489,14 @@ mod tests {
             cwd: directory.path().to_owned(),
             title: "Task".into(),
             model: None,
+            reasoning_effort: Some("high".into()),
             left: false,
             awaiting_first_message: false,
         };
         save_registry(&path, &[record]).unwrap();
         let restored = read_registry(&path).unwrap();
         assert_eq!(restored[0].id, "thread-1");
+        assert_eq!(restored[0].reasoning_effort.as_deref(), Some("high"));
         assert_eq!(restored[0].cwd, directory.path());
         let mut sessions = vec![];
         include_sessions_from(directory.path(), &path, &mut sessions).unwrap();
@@ -481,6 +506,7 @@ mod tests {
             "Empty conversations must survive without a terminal or transcript"
         );
         assert_eq!(sessions[0].client, Client::Monitor);
+        assert_eq!(sessions[0].reasoning_effort.as_deref(), Some("high"));
         assert!(
             !sessions[0].can_send_message(),
             "Wait for a live daemon connection"

@@ -24,7 +24,8 @@ pub(super) enum Action {
         enabled: bool,
     },
     Setup,
-    NewConversation { directory: String },
+    NewConversation { directory: String, name: Option<String>, model: Option<String>, reasoning: Option<String> },
+    AgentModels,
     Github { operation: String, token: Option<String> },
     Linear { operation: String, token: Option<String> },
     LinearOauth { client_id: Option<String> },
@@ -129,6 +130,7 @@ fn command(state: &monitor::State, action: Action) -> Result<Command> {
                 _ => bail!("Unknown Telegram action"),
             })
         }
+        Action::AgentModels => bail!("Model discovery requires the monitor worker"),
         Action::NewConversation { .. } => bail!("New conversations require the monitor worker"),
         Action::LinearOauth { .. } => bail!("Linear OAuth requires the monitor worker"),
         Action::Linear { .. } => bail!("Linear settings require an asynchronous worker"),
@@ -140,10 +142,14 @@ pub(super) async fn apply(context: &ContextState, action: Action) -> Result<Valu
     apply_monitor(&context.monitor, action).await
 }
 pub(super) async fn apply_monitor(monitor: &monitor::Handle, action: Action) -> Result<Value> {
-    if let Action::NewConversation { directory } = action {
+    if matches!(&action, Action::AgentModels) {
+        return tokio::task::spawn_blocking(crate::agents::codex::managed::models).await
+            .context("Model discovery worker stopped")?;
+    }
+    if let Action::NewConversation { directory, name, model, reasoning } = action {
         anyhow::ensure!(!directory.trim().is_empty() && directory.len() <= 4096 && !directory.contains('\0'), "Choose a valid folder");
         let (reply, result) = tokio::sync::oneshot::channel();
-        monitor.enqueue(Command::NewConversation { directory, reply }).await.map_err(anyhow::Error::msg)?;
+        monitor.enqueue(Command::NewConversation { directory, name, model, reasoning, reply }).await.map_err(anyhow::Error::msg)?;
         let id = result.await.context("Conversation worker stopped")?.map_err(anyhow::Error::msg)?;
         return Ok(json!({"session": format!("codex:{id}")}));
     }

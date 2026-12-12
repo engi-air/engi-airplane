@@ -76,6 +76,7 @@ macro_rules! fields {
 }
 fields! {
     pinned_sessions: Vec<String>,
+    agent_names: HashMap<String, String>,
     linear: super::linear::Snapshot,
     linear_selection: HashMap<HistoryClient, String>,
     frontend_reload: u64,

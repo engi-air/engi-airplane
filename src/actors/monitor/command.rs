@@ -9,8 +9,12 @@ pub enum Command {
         pinned: bool,
         reply: tokio::sync::oneshot::Sender<Result<(), String>>,
     },
+    NameAgent { session: String, name: String, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
     NewConversation {
         directory: String,
+        name: Option<String>,
+        model: Option<String>,
+        reasoning: Option<String>,
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
     },
     Script {

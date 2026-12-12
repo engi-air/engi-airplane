@@ -2,14 +2,19 @@
 (() => {
   'use strict';
   window.EngiViews.createSession = function createSession(environment) {
-    const {equal} = window.EngiViews.core;
+    const {equal, updatePart} = window.EngiViews.core;
+    const updateAgents = window.EngiViews.createAgentChips({rows:true,
+      updateApproval:window.EngiViews.createApproval(environment)});
     const updateHeader = window.EngiViews.createSessionHeader(environment);
     const updateContent = window.EngiViews.createSessionContent(environment);
     return function update(root, model, previous = null) {
       if (equal(model, previous)) return;
       updateHeader(root, model, previous);
       root.dataset.component = 'session';
-      updateContent(root, model, previous);
+      updateContent(root, model.agents?.length ? {...model, approval:null} : model,
+        previous?.agents?.length ? {...previous, approval:null} : previous);
+      updatePart(root, 'folder-agents', model.agents?.length ? model.agents : null,
+        previous?.agents, updateAgents);
     };
   };
 })();

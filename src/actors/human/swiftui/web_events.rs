@@ -100,6 +100,12 @@ pub(super) async fn execute(
         return handle.sent_messages(session, before).await
             .and_then(|page| serde_json::to_value(page).map_err(|error| error.to_string()));
     }
+    if kind == "name_agent" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        let name = event["name"].as_str().ok_or("Missing agent name")?;
+        handle.name_agent(session.into(), name.into()).await?;
+        return Ok(json!({"accepted":true}));
+    }
     if kind == "pin_session" {
         let session = event["session"].as_str().ok_or("Missing session")?;
         let pinned = event["pinned"].as_bool().ok_or("Missing pinned state")?;

@@ -15,6 +15,7 @@ pub use state::*;
 pub(crate) mod auto_allow;
 mod input_history;
 mod pinned_sessions;
+mod agent_names;
 pub(crate) mod linear;
 mod chat_history;
 mod pull_requests;
@@ -46,6 +47,8 @@ pub(crate) async fn run(
     let mut state = State::default();
     let mut pins = pinned_sessions::Store::load().await;
     state.pinned_sessions = pins.entries.clone();
+    let mut names = agent_names::Store::load().await;
+    state.agent_names = names.entries.clone();
     let mut linear = linear::Linear::load().await;
     state.linear = linear.snapshot.clone();
     let github = crate::app::github_auth::GitHub::new(tokio::runtime::Handle::current());
@@ -266,12 +269,12 @@ pub(crate) async fn run(
         };
         let previous_sessions = state.sessions.clone();
         match command {
-            Command::NewConversation { directory, reply } => {
+            Command::NewConversation { directory, name, model, reasoning, reply } => {
                 if !new_conversations.is_empty() { let _ = reply.send(Err("A new conversation is already opening".into())); continue; }
                 new_conversations.spawn_blocking(move || {
                     let result = (|| -> anyhow::Result<String> {
                         let path = crate::app::repositories::working_directory(&directory, &crate::app::core::home())?;
-                        crate::agents::codex::managed::create(&path)
+                        crate::agents::codex::managed::create(&path, name.as_deref(), model.as_deref(), reasoning.as_deref())
                     })().map_err(|error| error.to_string());
                     (reply, result)
                 });
@@ -361,6 +364,18 @@ pub(crate) async fn run(
                 };
                 if result.is_ok() && state.pinned_sessions != pins.entries {
                     state.pinned_sessions = pins.entries.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                let _ = reply.send(result);
+                continue;
+            }
+            Command::NameAgent { session, name, reply } => {
+                let result = if let Some(key) = agent_names::key(&state, &session) {
+                    names.set(key, name).await.map_err(|error| error.to_string())
+                } else { Err("Agent is no longer available".into()) };
+                if result.is_ok() && state.agent_names != names.entries {
+                    state.agent_names = names.entries.clone();
                     state.revision += 1;
                     publish(&published, &mut state, &github);
                 }

@@ -571,6 +571,7 @@ mod tests {
         history.generation = generation;
         history.cursor = Some("image-page".into());
         history.messages.push(crate::domain::history::Message {
+            started_at: None,
             question_replies: vec![],
             role: crate::domain::session_activity::MessageRole::Agent,
             cursor: "image-page".into(),
@@ -750,6 +751,7 @@ mod tests {
         assert_eq!(key, monitor::HistoryKey::telegram("codex:1".into()));
         assert!(cursor.is_none());
         let previous = crate::domain::history::Message {
+            started_at: None,
             question_replies: vec![],
             role: crate::domain::session_activity::MessageRole::Agent,
             images: vec![],

@@ -58,8 +58,8 @@
       for (const button of root.querySelectorAll('[data-context], [data-scope]')) {
         const scope = button.hasAttribute('data-scope');
         const expanded = contexts.includes(scope ? button.dataset.scope : button.dataset.context);
-        const content = document.getElementById(button.getAttribute('aria-controls')) ||
-          Array.from(root.querySelectorAll('[id]')).find(element => element.id === button.getAttribute('aria-controls'));
+        const content = Array.from(root.querySelectorAll('[id]')).find(element => element.id === button.getAttribute('aria-controls')) ||
+          document.getElementById(button.getAttribute('aria-controls'));
         if (!content) continue;
         setAttribute(button, 'aria-expanded', expanded);
         setAttribute(button, 'aria-label', `${expanded ? 'Hide' : 'Show'} command${scope ? ' scope' : ''}`);

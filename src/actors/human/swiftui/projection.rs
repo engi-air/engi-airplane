@@ -33,6 +33,7 @@ pub(crate) fn project(state: &State, error: Option<&str>) -> Value {
     json!({
         "repositoryEntries": repository_entries(state),
         "pinnedSessions": state.pinned_sessions,
+        "agentNames": state.agent_names,
         "linear": crate::web::linear_snapshot(state, crate::actors::monitor::HistoryClient::Window),
         "repositoryAction": state.repository_action,
         "revision": state.revision,
@@ -52,7 +53,7 @@ fn repository_entries(state: &State) -> Vec<Value> {
         row["history"] = state.history.get(&monitor::HistoryKey::window(entry.id.clone())).filter(|history| !history.messages.is_empty() || history.loading || history.exhausted || history.error.is_some()).map(|history| {
             json!({"messages":history.messages.iter().map(|message| json!({
                 "id":message.cursor,"role":if message.role==crate::domain::session_activity::MessageRole::User {"user"}else{"agent"},
-                "text":message.text,"questionReplies":message.question_replies,
+                "text":message.text,"startedAt":message.started_at,"questionReplies":message.question_replies,
                 "images":message.images.iter().map(|image|project_image(&entry.id,image)).collect::<Vec<_>>()
             })).collect::<Vec<_>>(),"loading":history.loading,"exhausted":history.exhausted,"error":history.error})
         }).unwrap_or(Value::Null);
@@ -106,7 +107,7 @@ fn project_session(state: &State, session: &Session) -> Value {
             json!({
                 "id": message.cursor,
                 "role": match message.role { crate::domain::session_activity::MessageRole::User => "user", _ => "agent" },
-                "text": message.text, "questionReplies": message.question_replies,
+                "text": message.text, "startedAt":message.started_at, "questionReplies": message.question_replies,
                 "images": message.images.iter().map(|image| project_image(&key, image)).collect::<Vec<_>>(),
             })
         }).collect();
@@ -244,6 +245,7 @@ pub(super) fn delta(previous: &Value, current: &Value, revision: u64) -> Value {
         "pullRequestDetails",
         "repositoryEntries",
         "pinnedSessions",
+        "agentNames",
         "linear",
         "repositoryAction",
     ] {

@@ -330,7 +330,7 @@
     sessionRail.addEventListener('click', event => {
       const card = event.target.closest('.engi-session-summary');
       if (!card) return;
-      if (event.target.closest('[data-part="summary-request"]')) return;
+      if (event.target.closest('[data-part="summary-request"],[data-part="agent-request"]')) return;
       const control = event.target.closest('a, button, input, textarea, select, label');
       if (control && !control.matches('.engi-open')) return;
       event.stopPropagation();
@@ -862,10 +862,25 @@
     newDialog.setAttribute('aria-labelledby', 'engi-new-title');
     newDialog.innerHTML = `
       <h2 id="engi-new-title">Choose a folder</h2>
-      <p>Start a new Codex conversation. Existing conversations stay open.</p>
+      <p data-new-intro>Start a new Codex conversation. Existing conversations stay open.</p>
       <form data-new-form>
         <input data-new-directory aria-label="Folder on the host computer" autocomplete="off" placeholder="~/projects/example" maxlength="4096" required>
         <div data-new-folders class="engi-new-folders"></div>
+        <div data-new-agent-fields hidden>
+          <label>Name<input data-new-agent-name autocomplete="off" maxlength="120" placeholder="Agent name"></label>
+          <label>Model</label>
+          <details class="engi-new-model-picker" data-new-model-picker>
+            <summary><span data-new-model-caption>Loading models…</span>${icon('chevron-down')}</summary>
+            <div data-new-models role="listbox" aria-label="Model" popover="auto"></div>
+          </details>
+          <div data-new-reasoning-section hidden>
+            <label>Reasoning</label>
+            <details class="engi-new-model-picker" data-new-reasoning-picker>
+              <summary><span data-new-reasoning-caption></span>${icon('chevron-down')}</summary>
+              <div data-new-reasoning-options role="listbox" aria-label="Reasoning effort" popover="auto"></div>
+            </details>
+          </div>
+        </div>
         <p data-new-error role="alert" hidden></p>
         <div class="engi-repository-confirm-choices">
           <button type="submit" class="engi-action">Choose</button>
@@ -873,8 +888,125 @@
         </div>
       </form>`;
     product.append(newDialog);
+    function positionNewAgentMenu() {
+      const picker = newDialog.querySelector('.engi-new-model-picker[open]');
+      const menu = picker?.querySelector('[role="listbox"]');
+      if (!menu?.matches(':popover-open')) return;
+      const anchor = picker.querySelector('summary').getBoundingClientRect();
+      const gap = 6, margin = 8;
+      const below = Math.max(0, innerHeight - anchor.bottom - gap - margin);
+      const above = Math.max(0, anchor.top - gap - margin);
+      const desired = menu.hasAttribute('data-new-models') ? 240 : 220;
+      const openAbove = below < desired && above > below;
+      menu.style.width = `${Math.min(anchor.width, innerWidth - margin * 2)}px`;
+      menu.style.left = `${Math.max(margin, Math.min(anchor.left, innerWidth - menu.offsetWidth - margin))}px`;
+      menu.style.maxHeight = `${Math.min(desired, openAbove ? above : below)}px`;
+      menu.style.top = `${openAbove ? anchor.top - gap - menu.offsetHeight : anchor.bottom + gap}px`;
+    }
+    for (const picker of newDialog.querySelectorAll('.engi-new-model-picker')) {
+      const menu = picker.querySelector('[role="listbox"]');
+      picker.addEventListener('toggle', () => {
+        if (!picker.open || !newDialog.open) {
+          if (menu.matches(':popover-open')) menu.hidePopover();
+          return;
+        }
+        for (const other of newDialog.querySelectorAll('.engi-new-model-picker')) if (other !== picker) other.open = false;
+        if (!menu.matches(':popover-open')) menu.showPopover();
+        positionNewAgentMenu();
+      });
+      menu.addEventListener('toggle', event => {
+        if (event.newState === 'closed' && !menu.matches(':popover-open')) picker.open = false;
+      });
+    }
+    newDialog.addEventListener('scroll', positionNewAgentMenu);
+    window.addEventListener('resize', positionNewAgentMenu);
     const newDirectory = newDialog.querySelector('[data-new-directory]');
     let newFolderLookup = 0, newFolderTimer = null, newConversationId = null, newBusy = false;
+    let newAgentMode = false, newAgentModel = '', newAgentReasoning = '', newAgentModels = [], newModelLookup = 0;
+    const newAgentName = newDialog.querySelector('[data-new-agent-name]');
+    function setNewAgentMode(agent, directory = '') {
+      newAgentMode = agent;
+      newAgentModel = ''; newAgentReasoning = ''; newAgentModels = [];
+      newDialog.querySelector('[data-new-reasoning-section]').hidden = true;
+      newDirectory.hidden = agent;
+      newDirectory.readOnly = agent;
+      newDialog.querySelector('[data-new-folders]').hidden = agent;
+      newDialog.querySelector('[data-new-agent-fields]').hidden = !agent;
+      newAgentName.required = agent;
+      newAgentName.disabled = !agent;
+      newDialog.querySelector('#engi-new-title').textContent = agent ? 'New agent' : 'Choose a folder';
+      newDialog.querySelector('[data-new-intro]').textContent = agent ? directory.replace(/^\/Users\/[^/]+(?=\/|$)/, '~') :
+        'Start a new Codex conversation. Existing conversations stay open.';
+      const submit = newDialog.querySelector('[type="submit"]');
+      submit.textContent = agent ? 'Start' : 'Choose';
+      submit.disabled = agent;
+    }
+    function selectNewAgentModel(id) {
+      const model = newAgentModels.find(model => model.id === id);
+      if (!model) return;
+      newAgentModel = id;
+      newDialog.querySelector('[data-new-model-caption]').textContent = model.name;
+      for (const option of newDialog.querySelectorAll('[data-new-agent-model]')) {
+        option.setAttribute('aria-selected', String(option.dataset.newAgentModel === id));
+      }
+      newDialog.querySelector('[data-new-model-picker]').open = false;
+      const efforts = model.reasoning || [];
+      newDialog.querySelector('[data-new-reasoning-section]').hidden = !efforts.length;
+      newAgentReasoning = efforts.find(effort => effort.id === newAgentReasoning)?.id ||
+        efforts.find(effort => effort.id === model.defaultReasoning)?.id || efforts[0]?.id || '';
+      const choices = newDialog.querySelector('[data-new-reasoning-options]');
+      choices.replaceChildren();
+      for (const effort of efforts) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'engi-new-model-option';
+        button.dataset.newAgentReasoning = effort.id;
+        button.textContent = effort.id[0].toUpperCase() + effort.id.slice(1);
+        button.title = effort.description || '';
+        button.setAttribute('role', 'option');
+        button.setAttribute('aria-selected', String(effort.id === newAgentReasoning));
+        choices.append(button);
+      }
+      newDialog.querySelector('[data-new-reasoning-caption]').textContent = newAgentReasoning
+        ? newAgentReasoning[0].toUpperCase() + newAgentReasoning.slice(1) : '';
+      newDialog.querySelector('[data-new-reasoning-picker]').open = false;
+    }
+    async function openNewAgent(directory) {
+      if (newBusy || !directory) return;
+      const serial = ++newModelLookup;
+      clearTimeout(newFolderTimer); ++newFolderLookup;
+      setNewAgentMode(true, directory);
+      newDirectory.value = directory;
+      const group = folderGroups.get(selectedSession);
+      newAgentName.value = `Agent ${(folderAgentNumbers.get(group?.key)?.length || group?.members.length || 0) + 1}`;
+      newDialog.querySelector('[data-new-model-caption]').textContent = 'Loading models…';
+      const models = newDialog.querySelector('[data-new-models]');
+      models.replaceChildren();
+      newDialog.querySelector('[data-new-model-picker]').open = false;
+      newConversationError(''); newDialog.showModal(); newAgentName.focus(); newAgentName.select();
+      try {
+        const result = await emit({type:'settings',setting:{action:'agent_models'}});
+        if (serial !== newModelLookup || !newDialog.open || !newAgentMode) return;
+        if (!result?.models?.length) throw Error('No models are available.');
+        const current = snapshot.sessions.find(session => session.id === selectedSession)?.model || '';
+        const preferred = result.models.find(model => current === model.id || current.startsWith(model.id + ' ')) ||
+          result.models.find(model => model.default) || result.models[0];
+        newAgentModels = result.models;
+        newAgentReasoning = current.startsWith(preferred.id) ? current.slice(preferred.id.length).trim().toLowerCase() : '';
+        for (const model of result.models) {
+          const button = document.createElement('button');
+          button.type = 'button'; button.className = 'engi-new-model-option';
+          button.dataset.newAgentModel = model.id; button.textContent = model.name;
+          button.setAttribute('role', 'option'); button.setAttribute('aria-selected', String(model.id === newAgentModel));
+          models.append(button);
+        }
+        selectNewAgentModel(preferred.id);
+        newDialog.querySelector('[type="submit"]').disabled = false;
+      } catch (error) {
+        if (serial !== newModelLookup || !newDialog.open) return;
+        newDialog.querySelector('[data-new-model-caption]').textContent = 'Models unavailable';
+        newConversationError(error.message || 'Could not load models.');
+      }
+    }
     function newConversationError(message) {
       const error = newDialog.querySelector('[data-new-error]');
       error.textContent = message || '';
@@ -899,13 +1031,14 @@
         } catch { /* A complete path can still be submitted. */ }
       }, 150);
     }
-    async function createNewConversation(directory) {
-      if (newBusy || !directory.trim()) return;
+    async function createNewConversation(directory, agent = null) {
+      if (newBusy || !directory.trim() || (agent && (!agent.name || !agent.model))) return;
       if (options.preview) { newConversationError('Preview only: this would open a new Codex conversation in the selected folder.'); return; }
       newBusy = true; newButton.disabled = true; newConversationError('');
       for (const button of newDialog.querySelectorAll('button')) button.disabled = true;
+      newAgentName.disabled = true;
       try {
-        const result = await emit({type:'settings',setting:{action:'new_conversation',directory:directory.trim()}});
+        const result = await emit({type:'settings',setting:{action:'new_conversation',directory:directory.trim(),...(agent || {})}});
         if (!result?.session) throw Error('Could not open the conversation.');
         newConversationId = result.session;
         newDialog.close();
@@ -919,21 +1052,39 @@
       finally {
         newBusy = false; newButton.disabled = false;
         for (const button of newDialog.querySelectorAll('button')) button.disabled = false;
+        newAgentName.disabled = !newAgentMode;
       }
     }
     newButton.addEventListener('click', () => {
       closeRepositoryFilter();
+      ++newModelLookup; setNewAgentMode(false);
       newConversationError(''); newDirectory.value = '~/';
       newDialog.showModal(); newDirectory.focus(); lookupNewFolders();
     });
     newDirectory.addEventListener('input', lookupNewFolders);
-    newDialog.addEventListener('submit', event => { event.preventDefault(); event.stopPropagation(); createNewConversation(newDirectory.value); });
+    newDialog.addEventListener('submit', event => { event.preventDefault(); event.stopPropagation(); createNewConversation(newDirectory.value, newAgentMode ? {name:newAgentName.value.trim(),model:newAgentModel,...(newAgentReasoning ? {reasoning:newAgentReasoning} : {})} : null); });
     newDialog.addEventListener('click', event => {
+      const model = event.target.closest('[data-new-agent-model]');
+      if (model) selectNewAgentModel(model.dataset.newAgentModel);
+      const reasoning = event.target.closest('[data-new-agent-reasoning]');
+      if (reasoning) {
+        newAgentReasoning = reasoning.dataset.newAgentReasoning;
+        newDialog.querySelector('[data-new-reasoning-caption]').textContent = reasoning.textContent;
+        for (const option of newDialog.querySelectorAll('[data-new-agent-reasoning]')) option.setAttribute('aria-selected', String(option === reasoning));
+        newDialog.querySelector('[data-new-reasoning-picker]').open = false;
+      }
       if (event.target.closest('[data-new-cancel]')) newDialog.close();
       const folder = event.target.closest('[data-new-folder]');
       if (folder) createNewConversation(folder.dataset.newFolder);
     });
-    newDialog.addEventListener('close', () => { if (!newDialog.open) { clearTimeout(newFolderTimer); ++newFolderLookup; } });
+    newDialog.addEventListener('close', () => { if (!newDialog.open) {
+      for (const picker of newDialog.querySelectorAll('.engi-new-model-picker')) {
+        picker.open = false;
+        const menu = picker.querySelector('[role="listbox"]');
+        if (menu.matches(':popover-open')) menu.hidePopover();
+      }
+      clearTimeout(newFolderTimer); ++newFolderLookup; ++newModelLookup;
+    } });
     newDialog.addEventListener('keydown', event => event.stopPropagation());
     const imageViewer = document.createElement('dialog');
     imageViewer.className = 'engi-image-viewer';
@@ -1009,6 +1160,46 @@
       }
     }
     const repositoryDialog=document.createElement('dialog');repositoryDialog.className='engi-repository-operation';repositoryDialog.setAttribute('aria-labelledby','engi-repository-operation-title');product.append(repositoryDialog);
+    const agentNameDialog = document.createElement('dialog');
+    agentNameDialog.className = 'engi-repository-operation';
+    agentNameDialog.setAttribute('aria-labelledby', 'engi-agent-name-title');
+    agentNameDialog.innerHTML = `<h2 id="engi-agent-name-title">Rename agent</h2>
+      <form data-agent-name-form><input data-agent-name-input aria-label="Agent name" maxlength="120" required autocomplete="off">
+      <p data-agent-name-error role="alert" hidden></p><div class="engi-dialog-actions">
+      <button type="submit" class="engi-action" data-agent-name-save>Save</button>
+      <button type="button" class="engi-action" data-agent-name-cancel>Cancel</button></div></form>`;
+    product.append(agentNameDialog);
+    let agentNameTarget = null;
+    agentNameDialog.addEventListener('click', event => {
+      if (event.target.closest('[data-agent-name-cancel]') && !agentNameTarget?.pending) agentNameDialog.close();
+    });
+    agentNameDialog.addEventListener('cancel', event => { if (agentNameTarget?.pending) event.preventDefault(); });
+    agentNameDialog.addEventListener('submit', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!agentNameTarget || agentNameTarget.pending) return;
+      const input = agentNameDialog.querySelector('[data-agent-name-input]');
+      const name = input.value.trim();
+      if (!name || Array.from(name).length > 120 || /[\u0000-\u001f\u007f-\u009f]/u.test(name)) return;
+      const target = agentNameTarget;
+      target.pending = true;
+      agentNameDialog.querySelector('[data-agent-name-save]').disabled = true;
+      const error = agentNameDialog.querySelector('[data-agent-name-error]');
+      error.hidden = true;
+      Promise.resolve(emit({type:'name_agent', session:target.id, name})).then(accepted => {
+        if (accepted === false) throw new Error('Could not save agent name');
+        if (agentNameTarget !== target) return;
+        setSnapshot({...snapshot, agentNames:{...(snapshot.agentNames || {}), [target.key]:name}});
+        agentNameTarget = null;
+        agentNameDialog.close();
+      }).catch(failure => {
+        if (agentNameTarget !== target) return;
+        target.pending = false;
+        agentNameDialog.querySelector('[data-agent-name-save]').disabled = false;
+        error.textContent = failure?.message || 'Could not save agent name';
+        error.hidden = false;
+      });
+    });
     let previewRepositoryOperation=null,operationMessage='';
     let renameTarget = null;
     let readyTarget = null;
@@ -1262,14 +1453,19 @@
     }
     function observeChatMessages(value) {
       let changed = false;
+      const all = [...value.sessions, ...(value.repositoryEntries || [])];
+      const selected = all.find(source => source.id === selectedSession);
+      const directory = (selected?.fullDirectory || selected?.directory || '').replace(/\/+$/, '');
+      const taskIsOpen = source => Boolean(selected) && (source.id === selectedSession ||
+        Boolean(directory) && (source.fullDirectory || source.directory || '').replace(/\/+$/, '') === directory);
       for (const session of value.sessions) {
         const messages = (session.activities || []).filter(activity => activity.type === 'message');
-        changed = updateChatReadState(session.id, session.id, messages, session.id === selectedSession) || changed;
+        changed = updateChatReadState(session.id, session.id, messages, taskIsOpen(session)) || changed;
       }
       for (const entry of value.repositoryEntries || []) {
         if (!entry.savedSession) continue;
         changed = updateChatReadState(entry.id, 'codex:' + entry.savedSession.id,
-          entry.history?.messages || [], entry.id === selectedSession, true) || changed;
+          entry.history?.messages || [], taskIsOpen(entry), true) || changed;
       }
       if (changed) saveChatReadStates();
     }
@@ -1300,6 +1496,76 @@
     // Append mode retains messages already shown, including those evicted from live snapshots.
     const accumulating = new Set();
     const visibleChatTails = new Map();
+    const folderChoices = new Map(), folderAgentNumbers = new Map();
+    let folderGroups = new Map();
+    function decorateFolderModel(model) {
+      const group = folderGroups.get(model.id);
+      model.agents = group?.agents || [];
+      const source = group?.members.find(member => member.id === model.id);
+      model.agentDirectory = source?.fullDirectory || source?.directory || null;
+      if (group && !model.selected) {
+        model.status = group.status;
+        if (group.agents.length) model.metadata = model.metadata.filter(item => item._key !== 'cpu');
+        model.hasDraft ||= group.members.some(member =>
+          (drafts.get(member.id) || repositoryDrafts.get(member.id) || '').trim() || imageDrafts.get(member.id)?.length);
+        const pins = group.members.map(member => window.EngiViews.sessionPin(snapshot, member)).filter(pin => pin.pinned);
+        if (pins.length) { model.pinned = true; model.pinOrder = Math.min(...pins.map(pin => pin.pinOrder)); }
+      }
+      return model;
+    }
+    function consolidateFolderChat(model) {
+      const group = folderGroups.get(model.id);
+      if (!model.selected || !group || group.agents.length < 2) return;
+      const streams = [], seen = new Set(), failures = [];
+      let loading = false;
+      const agents = [...group.agents].sort((a, b) =>
+        Number(!snapshot.sessions.some(session => session.id === a.id)) -
+        Number(!snapshot.sessions.some(session => session.id === b.id)));
+      for (const agent of agents) {
+        const source = group.members.find(member => member.id === agent.id);
+        if (!source) continue;
+        const identity = tailKey(source);
+        if (seen.has(identity)) continue;
+        seen.add(identity);
+        const failure = repositoryHistoryErrors.get(source.id) || source.history?.error ||
+          (historyFailures.has(source.id) ? 'Could not load earlier messages.' : null);
+        if (failure) failures.push({id:source.id, label:agent.label, error:failure});
+        loading ||= Boolean(source.history?.loading || (historyLoads.get(source.id) && !historyLoads.get(source.id).finished));
+        let items;
+        if (source.id === model.id) items = model.messages.items;
+        else if (snapshot.sessions.some(session => session.id === source.id)) {
+          const sibling = window.EngiViews.sessionModel(source, {
+            selected:true, expanded:true, history:source.history || {}, historyVisible:true,
+            fileHistoryVisible:true, conversationStart:0, draft:'', contexts:[], counts:{},
+            retainedTail:visibleChatTails.get(identity),
+          });
+          items = sibling.messages.items;
+        } else {
+          items = window.EngiViews.mergeVisibleTail(source.history?.messages || [], visibleChatTails.get(identity)).map((message, index) => ({
+            ...message, _key:`message:${message.id || index}`, history:true,
+          }));
+        }
+        items = items.filter(item => item.id);
+        if (source.id !== model.id) {
+          visibleChatTails.set(identity, window.EngiViews.rememberVisibleTail(items, visibleChatTails.get(identity), source.conversation));
+        }
+        streams.push({id:identity, label:agent.label, messages:items});
+      }
+      const items = window.EngiViews.mergeAgentMessages(streams);
+      if (items.length) model.messages = {...model.messages, items:items.map(item => ({
+        ...item, id:JSON.stringify([item.agentId, item.id]), history:true,
+      }))};
+      if (failures.length || loading) model.messages = {...model.messages, note:{loading:loading && !failures.length, failures}};
+    }
+    function isFolderRepresentative(id) {
+      const group = folderGroups.get(id);
+      return !group || group.current === id;
+    }
+    function matchesFolder(id) {
+      const group = folderGroups.get(id);
+      return !group || group.members.some(member =>
+        snapshot.sessions.some(session => session.id === member.id) ? matches(member) : matchesRepositoryEntry(member));
+    }
     const tailKey = source => source.savedSession?.id ? `codex:${source.savedSession.id}` : source.id;
     const repositoryMessageStarts = new Map();
     const historyLoads = new Map(), automaticHistoryPaused = new Set(), historyFailures = new Set();
@@ -1556,9 +1822,11 @@
       const update = model.selected ? updateChat : updateSessionCard;
       update(root, model, previous);
     }
-    const sessionFor = node => snapshot.sessions.find(session => session.id === node.closest('.engi-session')?.dataset.session);
+    const sessionFor = node => snapshot.sessions.find(session => session.id ===
+      (node.closest('[data-request-session]')?.dataset.requestSession || node.closest('.engi-session')?.dataset.session));
     const words = () => query.toLowerCase().split(/\s+/u).filter(Boolean);
-    const matches = session => repositoryMatches(session) && words().every(word => session.title.toLowerCase().includes(word));
+    const matches = session => repositoryMatches(session) && words().every(word =>
+      `${window.EngiViews.sessionHeading(session)} ${session.title}`.toLowerCase().includes(word));
     const matchesRepositoryEntry = entry => repositoryMatches(entry) && words().every(word => [entry.title,entry.repositoryName,entry.directory,entry.branch,...(entry.pullRequests||[]).flatMap(pr=>[String(pr.number),pr.title,pr.base])].filter(Boolean).join(' ').toLowerCase().includes(word));
     function status(session) {
       if (['idle', 'working', 'finished'].includes(session.status)) return '';
@@ -1770,10 +2038,11 @@
     function previousMessages(session,{bottom=false,automatic=false}={}) {
       if(!session||historyLoads.has(session.id)||session.history?.loading)return;
       if(automatic&&(automaticHistoryPaused.has(session.id)||historyFailures.has(session.id)||session.history?.error))return;
+      const retrying = !automatic && Boolean(historyFailures.has(session.id) || session.history?.error);
       if(!automatic){automaticHistoryPaused.delete(session.id);historyFailures.delete(session.id);}
       seen(session);
       const wasHistory=histories.has(session.id),start=conversationStart(session);
-      if(wasHistory&&!accumulating.has(session.id)&&start===0&&session.history?.exhausted)return;
+      if(wasHistory&&!accumulating.has(session.id)&&start===0&&session.history?.exhausted&&!retrying)return;
       accumulating.delete(session.id);
       if(!recentStarts.has(session.id)&&session.conversation[start])recentStarts.set(session.id,session.conversation[start].id);
       let count=5;
@@ -1781,7 +2050,7 @@
       histories.add(session.id);
       const position=selectedSession===session.id?readingPosition(sessionNode(session.id)):null;
       let load;
-      if(count>0&&!session.history?.exhausted){
+      if(count>0&&(!session.history?.exhausted||retrying)){
         load={page:historyPage(session),bottom,finished:false,initialError:session.history?.error,errorCleared:!session.history?.error,timer:null};historyLoads.set(session.id,load);
         load.timer=setTimeout(()=>{
           if(historyLoads.get(session.id)!==load)return;
@@ -1803,6 +2072,19 @@
       if(compactPullRequest||!selectedSession||body.closest('.engi-session')?.dataset.session!==selectedSession)return;
       if(gesture)automaticHistoryPaused.delete(selectedSession);
       if(body.scrollTop>48)return;
+      const group = folderGroups.get(selectedSession);
+      for (const member of group?.members || []) {
+        if (member.id === selectedSession) continue;
+        const sibling = snapshot.sessions.find(session => session.id === member.id);
+        if (sibling) {
+          previousMessages(sibling,{automatic:true});
+        } else if (member.savedSession && !member.history?.loading && !historyLoads.has(member.id) &&
+            !member.history?.exhausted && !repositoryHistoryErrors.has(member.id)) {
+          repositoryHistoryMode.add(member.id);
+          repositoryMessageStarts.delete(member.id);
+          loadRepositoryHistory(member, 5);
+        }
+      }
       const session = snapshot.sessions.find(session=>session.id===selectedSession);
       if (session) { previousMessages(session,{automatic:true}); return; }
       const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === selectedSession);
@@ -1846,12 +2128,36 @@
       repositoryMessageStarts.delete(id);
       return trimmed;
     }
+    function loadFolderHistories(id) {
+      const selectedGroup = folderGroups.get(id);
+      for (const member of selectedGroup?.members || []) {
+        if (member.id === id) continue;
+        const sibling = snapshot.sessions.find(session => session.id === member.id);
+        if (sibling && !histories.has(sibling.id) && !sibling.history?.loading) {
+          queueMicrotask(() => { if (!destroyed && folderGroups.get(selectedSession)?.key === selectedGroup.key) previousMessages(sibling,{automatic:true}); });
+        } else if (!sibling && member.savedSession && needsInitialRepositoryHistory(member)) {
+          repositoryHistoryRequested.add(member.id);
+          queueMicrotask(() => { if (!destroyed && folderGroups.get(selectedSession)?.key === selectedGroup.key) loadRepositoryHistory(member, 5); });
+        }
+      }
+    }
     function openSession(id) {
       if (selectedSession === id) return;
       if (compactPullRequest) { compactPullRequest = false; root.classList.remove('engi-pr-mode'); }
       const session = snapshot.sessions.find(session => session.id === id);
       const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === id);
       if (!session && !entry) return;
+      const currentGroup = folderGroups.get(selectedSession);
+      if (currentGroup && currentGroup === folderGroups.get(id)) {
+        const position = readingPosition(sessionNode(selectedSession));
+        presentationChanged();
+        closeSessionMenus();
+        selectedSession = id;
+        setSnapshot(snapshot);
+        loadFolderHistories(id);
+        restoreReadingPosition(sessionNode(id), position);
+        return;
+      }
       presentationChanged();
       closeSessionMenus();
       if (selectedSession) markChatRead(selectedSession);
@@ -1871,6 +2177,7 @@
         root.classList.add('engi-session-mode');
         expandedRepositoryEntries.add(id);
         setSnapshot(snapshot);
+        loadFolderHistories(id);
         if (needsInitialRepositoryHistory(entry)) loadRepositoryHistory(entry, 1);
         restoreChat();
         return;
@@ -1881,6 +2188,7 @@
       automaticHistoryPaused.delete(id);
       // Commit the complete chat header before history loading can return early.
       setSnapshot(snapshot);
+      loadFolderHistories(id);
       const visibleCount=(session.history?.messages?.length||0)+session.conversation.slice(conversationStart(session)).length;
       if(!accumulating.has(id)&&(!histories.has(id)||(visibleCount<=1&&!session.history?.exhausted))&&!session.history?.loading)previousMessages(session,{bottom:true});
       else {seen(session);histories.add(id);setSnapshot(snapshot);}
@@ -1925,7 +2233,10 @@
       const candidates = [...product.querySelectorAll('.engi-list .engi-session:not([hidden])')]
         .map(node => node.dataset.session)
         .filter(id => expanded.has(id) || expandedRepositoryEntries.has(id));
-      if (selectedSession) candidates.unshift(selectedSession);
+      if (selectedSession) {
+        const members = folderGroups.get(selectedSession)?.members.map(member => member.id) || [];
+        candidates.unshift(selectedSession, ...members.filter(id => id !== selectedSession));
+      }
       const sessions = visible ? [...new Set(candidates)].slice(0, 32).sort() : [];
       const selected = selectedSession;
       const signature = JSON.stringify([selected, sessions]);
@@ -1958,21 +2269,27 @@
       }
       if (!value || !Array.isArray(value.sessions)) return;
       observeChatMessages(value);
+      const selectedSource = [...value.sessions, ...(value.repositoryEntries || [])].find(source => source.id === selectedSession);
+      const selectedDirectory = (selectedSource?.fullDirectory || selectedSource?.directory || '').replace(/\/+$/, '');
+      const inSelectedFolder = source => Boolean(selectedDirectory) &&
+        (source.fullDirectory || source.directory || '').replace(/\/+$/, '') === selectedDirectory;
       const project = session => {
-        if (session.id !== selectedSession) session = window.EngiViews.compactChatCache(session);
+        if (session.id !== selectedSession && !inSelectedFolder(session)) session = window.EngiViews.compactChatCache(session);
         const activities = (session.activities || []).filter(activity =>
           activity.type !== 'message' || window.EngiViews.isConversationMessage(activity)).sort((a,b) => a.startedAt.localeCompare(b.startedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const message = activities.findLast(a => a.type === 'message' && a.role === 'agent');
         const request = activities.find(a => a.type === 'request' && a.status === 'pending');
         const action = activities.findLast(a => a.type === 'action' && a.current);
         let conversation=activities.filter(a=>a.type==='message'&&((a.html||a.text||'').trim()));
-        if (session.id !== selectedSession) conversation = conversation.slice(-10);
+        if (session.id !== selectedSession && !inSelectedFolder(session)) conversation = conversation.slice(-10);
         const status = session.status === 'finished'
           ? 'idle' : session.status;
         return {...session, sending:Boolean(session.sending || repositoryLaunchPending === session.id || (value.repositoryAction?.phase === 'opening' && selectedSession === session.id)), status, activities, conversation, html:message?.html || (message?.text ? `<p>${esc(message.text)}</p>` : ''), request:request?.request || null, progress:action?.text || null};
       };
       snapshot = {...value,sessions:value.sessions.map(project), repositoryEntries:(value.repositoryEntries || []).map(entry =>
-        entry.id === selectedSession ? entry : window.EngiViews.compactChatCache(entry))};
+        entry.id === selectedSession || inSelectedFolder(entry) ? entry : window.EngiViews.compactChatCache(entry))};
+      folderGroups = window.EngiViews.groupFolderSessions(
+        [...snapshot.sessions, ...(snapshot.repositoryEntries || [])], selectedSession, folderChoices, folderAgentNumbers, snapshot.agentNames || {});
       if (newConversationId && snapshot.sessions.some(session => session.id === newConversationId)) {
         const id = newConversationId; newConversationId = null;
         queueMicrotask(() => { if (!destroyed) openSession(id); });
@@ -2069,6 +2386,8 @@
           const key = tailKey(session);
           visibleChatTails.set(key, window.EngiViews.rememberVisibleTail(model.messages.items, visibleChatTails.get(key), session.conversation));
         }
+        decorateFolderModel(model);
+        consolidateFolderChat(model);
         model.runCounts = runCounts(session.id);
         const saved = preserve(node);
         if (!node) node = document.createElement('article');
@@ -2119,10 +2438,10 @@
       element.addEventListener('blur',()=>element.removeAttribute('data-initial-keyboard-focus'),{once:true});
       element.focus({preventScroll:true,focusVisible:true});
     }
-    function loadRepositoryHistory(entry, count) {
+    function loadRepositoryHistory(entry, count, {retry = false} = {}) {
       const history = entry.history;
       if (historyLoads.has(entry.id) || history?.loading ||
-          (history?.exhausted && (count !== 1 || history.messages?.length))) return;
+          (!retry && history?.exhausted && (count !== 1 || history.messages?.length))) return;
       repositoryHistoryRequested.add(entry.id);
       repositoryHistoryErrors.delete(entry.id);
       const load = {page: historyPage(entry), bottom: count === 1, finished: false,
@@ -2131,12 +2450,12 @@
         if (historyLoads.get(entry.id) !== load) return;
         clearHistoryLoad(entry.id);
         repositoryHistoryErrors.set(entry.id, error?.message || 'Could not load saved messages. Try again.');
-        renderRepositoryEntries();
+        setSnapshot(snapshot);
         scheduleLayout();
       };
       load.timer = setTimeout(failed, 15000);
       historyLoads.set(entry.id, load);
-      renderRepositoryEntries();
+      setSnapshot(snapshot);
       flushObservedChats();
       Promise.resolve(emit({type:'history',session:entry.id,count})).then(accepted => {
         if (accepted === false) failed();
@@ -2151,12 +2470,13 @@
     }
     function renderRepositoryEntries() {
       viewModel.sessions = viewModel.sessions.map(previous => {
-        const model = {...previous, runCounts: runCounts(previous.id)};
+        const model = {...previous, runCounts: runCounts(previous.id), agents:window.EngiViews.agentRequestRows(
+          previous.agents || [], [...viewModel.sessions, ...viewModel.repositoryEntries], selectedSession)};
         const node = sessionNode(model.id);
         if (node) updateSessionView(node, model, previous);
         return model;
       });
-      const entries=(snapshot.repositoryEntries||[]).filter(entry => entry.id === selectedSession || matchesRepositoryEntry(entry));
+      const entries=(snapshot.repositoryEntries||[]).filter(entry => entry.id === selectedSession || matchesFolder(entry.id));
       repositoryRows.hidden = !entries.length || Boolean(selectedSession &&
         !entries.some(entry => entry.id === selectedSession));
       for(const entry of entries) {
@@ -2189,6 +2509,9 @@
       }));
       models.sort((a, b) => a.pinOrder - b.pinOrder);
       for (const model of models) {
+        decorateFolderModel(model);
+        consolidateFolderChat(model);
+        model.agents = window.EngiViews.agentRequestRows(model.agents, [...viewModel.sessions, ...models], selectedSession);
         model.runCounts = runCounts(model.id);
         if (model.id === selectedSession) {
           const entry = entries.find(entry => entry.id === model.id);
@@ -2204,9 +2527,11 @@
       for (const entry of entries) if (historyLoads.get(entry.id)?.finished) clearHistoryLoad(entry.id);
       viewModel = {...viewModel, repositoryEntries: models};
       for (const node of repositoryRows.children) {
-        node.hidden = Boolean(selectedSession && node.dataset.session !== selectedSession);
+        node.hidden = selectedSession ? node.dataset.session !== selectedSession :
+          !isFolderRepresentative(node.dataset.session) || !matchesFolder(node.dataset.session);
       }
       renderSessionRail();
+      product.querySelectorAll('.engi-question-form').forEach(updateFormValidity);
       ensureScriptPolling();
       if (splitMode || compactPullRequest) {
         const cachedScripts = scriptListings.get(selectedSession);
@@ -2259,22 +2584,20 @@
       sessionRail.hidden = !splitMode;
       if (!splitMode) return;
       // Requests stay in the selected chat; other sessions expose them in the rail.
-      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].sort((a, b) => a.pinOrder - b.pinOrder).map(model => ({
-        _key: model._key, id: model.id, title: model.title, filter: query,
+      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].filter(model => isFolderRepresentative(model.id)).map(model => decorateFolderModel({...model, selected:false})).sort((a, b) => a.pinOrder - b.pinOrder).map(model => ({
+        _key: folderGroups.get(model.id)?.key || model._key, id: model.id, title: model.title, filter: query, agents:window.EngiViews.agentRequestRows(model.agents, [...viewModel.sessions, ...viewModel.repositoryEntries], selectedSession),
         pinned: model.pinned, pinOrder: model.pinOrder,
-        status: model.status, stopError: model.stopError, expanded: true, selected: false,
+        status: folderGroups.get(model.id)?.status || model.status, stopError: model.stopError, expanded: true, selected: false,
         repository: model.repository || null, metadata: model.metadata,
-        pullRequest: model.pullRequest, hasDraft: model.hasDraft, runCounts: runCounts(model.id), unreadCount: chatUnreadCount(model.id), actions: null, overview: null, rules: null,
+        pullRequest: model.pullRequest, hasDraft: model.hasDraft, runCounts: runCounts(model.id), unreadCount: (folderGroups.get(model.id)?.members || [{id:model.id}]).reduce((total, member) => total + chatUnreadCount(member.id), 0), actions: null, overview: null, rules: null,
         approval: model.id === selectedSession ? null : model.approval,
       }));
       window.EngiViews.core.updateList(sessionRail, summaries, railModels, updateSessionSummary, 'article');
       railModels = summaries;
       sessionRail.querySelectorAll('.engi-question-form').forEach(updateFormValidity);
       for (const article of sessionRail.children) {
-        const session = snapshot.sessions.find(session => session.id === article.dataset.session);
-        const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === article.dataset.session);
-        article.hidden = session ? !matches(session) : Boolean(entry && !matchesRepositoryEntry(entry));
-        const current = article.dataset.session === selectedSession;
+        article.hidden = !matchesFolder(article.dataset.session);
+        const current = folderGroups.get(article.dataset.session)?.members.some(member => member.id === selectedSession) || article.dataset.session === selectedSession;
         article.classList.toggle('is-current', current);
         const title = article.querySelector('.engi-open');
         if (current) title.setAttribute('aria-current', 'true');
@@ -2383,9 +2706,9 @@
       let count=0;const counts={waiting:0,working:0,finished:0,idle:0,unknown:0};
       for(const article of groups.querySelectorAll('.engi-session')) {
         const session=snapshot.sessions.find(session=>session.id===article.dataset.session);
-        const hidden = selectedSession ? session.id !== selectedSession : !matches(session);
+        const hidden = selectedSession ? session.id !== selectedSession : !isFolderRepresentative(session.id) || !matchesFolder(session.id);
         if (article.hidden !== hidden) article.hidden = hidden;
-        highlight(article.querySelector('.engi-open-title'),session.title);
+        highlight(article.querySelector('.engi-open-title'),window.EngiViews.sessionHeading(session));
         if (!article.hidden) count++;
         article.classList.toggle('engi-session-first', !article.hidden && count === 1);
         if(repositoryMatches(session)&&(selectedSession||!article.hidden)){const state=session.request||session.status==='request'?'waiting':session.status;counts[Object.hasOwn(counts,state)?state:'unknown']++;}
@@ -2655,6 +2978,25 @@
     }
     product.addEventListener('click',event=>{
       if(event.target.closest('.engi-settings-screen'))return;
+      const renameAgent = event.target.closest('[data-rename-agent]');
+      if (renameAgent) {
+        const id = renameAgent.dataset.renameAgent;
+        const group = folderGroups.get(id);
+        const source = group?.members.find(member => member.id === id);
+        const agent = group?.agents.find(member => member.id === id);
+        if (!source || !agent) return;
+        agentNameTarget = {id, key:source.savedSession?.id ? `codex:${source.savedSession.id}` : id, pending:false};
+        agentNameDialog.querySelector('[data-agent-name-input]').value = agent.label;
+        agentNameDialog.querySelector('[data-agent-name-error]').hidden = true;
+        agentNameDialog.querySelector('[data-agent-name-save]').disabled = false;
+        agentNameDialog.showModal();
+        agentNameDialog.querySelector('[data-agent-name-input]').focus();
+        return;
+      }
+      const addAgent = event.target.closest('[data-command="new-folder-agent"]');
+      if (addAgent) { openNewAgent(addAgent.dataset.agentDirectory); return; }
+      const agentChip = event.target.closest('[data-agent-session]');
+      if (agentChip) { openSession(agentChip.dataset.agentSession); return; }
       if(event.target.closest('[data-command="preview-pin"]')){emit({type:options.native?'pin':'preview-pin'});return;}
       if(event.target.closest('[data-command="reset-credits"]:enabled')){
         resetsExpanded=!resetsExpanded;
@@ -2698,7 +3040,8 @@
         const id = button.closest('.engi-session')?.dataset.session;
         const source = session || (snapshot.repositoryEntries || []).find(entry => entry.id === id);
         if (!source || button.disabled) return;
-        const pin = window.EngiViews.sessionPin(snapshot, source);
+        const pin = folderGroups.get(id)?.members.map(member => window.EngiViews.sessionPin(snapshot, member)).find(pin => pin.pinned) ||
+          window.EngiViews.sessionPin(snapshot, source);
         if (options.preview) {
           const keys = snapshot.pinnedSessions || [];
           setSnapshot({...snapshot, pinnedSessions: pin.pinned
@@ -2767,7 +3110,19 @@
         return;
       }
       else if(command==='interrupt'){if(session?.status==='working'&&!session.request&&!session.interrupting&&(options.preview||session.canInterrupt))emit({type:'interrupt',session:session.id});return;}
-      else if(command==='history')previousMessages(session);
+      else if(command==='history') {
+        const id = button.dataset.historySession;
+        const target = id ? snapshot.sessions.find(row => row.id === id) : session;
+        if (target) previousMessages(target);
+        else if (id) {
+          const entry = (snapshot.repositoryEntries || []).find(row => row.id === id);
+          if (entry?.savedSession) {
+            repositoryHistoryErrors.delete(id);
+            automaticHistoryPaused.delete(id);
+            loadRepositoryHistory(entry, 5, {retry:true});
+          }
+        }
+      }
       else if(command==='scroll-latest'){
         seen(session);const body=button.closest('.engi-session').querySelector('.engi-session-body');
         mutedHistoryScroll.add(body);scrollChatToBottom(body);
@@ -2939,7 +3294,7 @@
 
     function previewChatModel(sessionId) {
       const session = snapshot.sessions.find(item => item.id === sessionId);
-      if (session) return window.EngiViews.sessionModel(session, {
+      if (session) return decorateFolderModel(window.EngiViews.sessionModel(session, {
           ...window.EngiViews.sessionPin(snapshot, session),
           native: options.native === true,
         retainedTail:visibleChatTails.get(tailKey(session)),
@@ -2948,14 +3303,14 @@
         draft:drafts.get(sessionId) || '', images:imageModels(sessionId),
         imageError:imageErrors.get(sessionId), inputHistoryError:inputHistoryErrors.get(sessionId),
         composerFocused:false, counts:overviewCounts || {}, contexts:[...contexts], preview:options.preview === true,
-      });
+      }));
       const entry = snapshot.repositoryEntries?.find(item => item.id === sessionId);
-      return entry && window.EngiViews.repositoryModel(entry, {
+      return entry && decorateFolderModel(window.EngiViews.repositoryModel(entry, {
         ...window.EngiViews.sessionPin(snapshot, entry),
         native: options.native === true,
         session:repositorySession(entry), retainedTail:visibleChatTails.get(tailKey(entry)), history:entry.history || {}, selected:true, expanded:true,
         historyVisible:true, draft:repositoryDrafts.get(sessionId) || '', images:imageModels(sessionId),
-      });
+      }));
     }
     function removePagePreview() {
       pagePreview?.host.remove();
@@ -3022,14 +3377,14 @@
         } else if (target === 'sessions') {
           const metrics = preview.querySelector('.engi-header-metrics') || headerMetrics.cloneNode(true);
           preview.querySelector('.engi-brand-status').append(metrics);
-          for (const [parent, models, matchesModel] of [
-            [previewGroups, viewModel.sessions, model => matches(snapshot.sessions.find(item => item.id === model.id))],
-            [previewRepositories, viewModel.repositoryEntries || [], model => matchesRepositoryEntry(snapshot.repositoryEntries.find(item => item.id === model.id))],
+          for (const [parent, models] of [
+            [previewGroups, viewModel.sessions],
+            [previewRepositories, viewModel.repositoryEntries || []],
           ]) {
             parent.replaceChildren();
             parent.hidden = false;
             for (const current of models) {
-              if (!matchesModel(current)) continue;
+              if (!isFolderRepresentative(current.id) || !matchesFolder(current.id)) continue;
               const isExpanded = current.repository ? expandedRepositoryEntries.has(current.id) : expanded.has(current.id);
               const model = {...current, selected:false, expanded:isExpanded, overview:null,
                 messages:{...current.messages, selected:false, items:current.messages.items.slice(-1)}, progress:current.progress ? {...current.progress, selected:false} : null};
@@ -3534,6 +3889,7 @@
       closeSessionMenus();
       for (const id of imageDrafts.keys()) discardImageDraft(id);
       window.removeEventListener('resize', dismissMenusForResize);
+      window.removeEventListener('resize', positionNewAgentMenu);
       window.visualViewport?.removeEventListener('resize', dismissMenusForResize);
       destroyed = true;
       screenSwipe = null;

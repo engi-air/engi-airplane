@@ -1488,6 +1488,7 @@ pub(crate) fn verify(mtm: MainThreadMarker) {
             image_session.key(),
             MessageHistory {
                 messages: vec![crate::agents::history::Message {
+                    started_at: None,
                     question_replies: vec![],
                     role: crate::domain::session_activity::MessageRole::Agent,
                     cursor: "image-history".into(),

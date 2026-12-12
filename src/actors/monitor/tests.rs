@@ -1702,6 +1702,7 @@ async fn sent_messages_read_is_separate_from_chat_history_and_validates_the_sour
 
 fn saved_message(cursor: &str, text: &str) -> crate::domain::history::Message {
     crate::domain::history::Message {
+        started_at: None,
         cursor: cursor.into(), text: text.into(), images: vec![], question_replies: vec![],
         role: crate::domain::session_activity::MessageRole::Agent,
     }

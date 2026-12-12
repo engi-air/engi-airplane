@@ -694,6 +694,7 @@ async fn real_browser_pairs_and_submits_over_http() {
         key,
         Arc::new(monitor::History {
             messages: vec![crate::domain::history::Message {
+                started_at: None,
                 question_replies: vec![],
                 role: crate::domain::session_activity::MessageRole::Agent,
                 cursor: "earlier".into(),

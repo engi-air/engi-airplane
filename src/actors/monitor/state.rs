@@ -71,6 +71,7 @@ pub struct Notice {
 #[derive(Clone, Default)]
 pub struct State {
     pub pinned_sessions: Vec<String>,
+    pub agent_names: std::collections::HashMap<String, String>,
     pub linear: super::linear::Snapshot,
     pub linear_selection: HashMap<HistoryClient, String>,
     pub frontend_reload: u64,
@@ -308,6 +309,7 @@ mod saved_history_tests {
         assert!(!history.can_load(1));
         history.loading = false;
         history.messages.push(crate::domain::history::Message {
+            started_at: None,
             text: "Saved response".into(),
             cursor: "cursor".into(),
             role: crate::domain::session_activity::MessageRole::Agent,
@@ -370,6 +372,7 @@ mod saved_history_tests {
         let history = Arc::make_mut(state.history.get_mut(&key).unwrap());
         history.loading = false;
         history.messages.push(crate::domain::history::Message {
+            started_at: None,
             cursor: "saved-cursor".into(),
             text: "Saved response from disk".into(),
             role: crate::domain::session_activity::MessageRole::Agent,

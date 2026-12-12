@@ -9094,6 +9094,7 @@ mod close_tests {
             "Latest message"
         );
         history.messages.push(crate::domain::history::Message {
+            started_at: None,
             question_replies: vec![],
             role: crate::domain::session_activity::MessageRole::Agent,
             images: vec![],

@@ -391,7 +391,45 @@ pub(super) fn rename(path: &Path, id: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+pub(super) struct LaunchOptions<'a> {
+    pub name: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub reasoning: Option<&'a str>,
+}
+
+pub(super) fn models() -> Result<Value> {
+    let path = crate::app::core::codex_home().join("app-server-control/app-server-control.sock");
+    models_at(&path)
+}
+
+fn models_at(path: &Path) -> Result<Value> {
+    let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
+    let mut connection = Connection::connect(path, 0, &published, &Arc::new(tokio::sync::Notify::new()))?;
+    let mut models = Vec::new();
+    let mut cursor = Value::Null;
+    for _ in 0..10 {
+        let page = connection.rpc("model/list", json!({"cursor":cursor,"limit":100}))?;
+        let data = page["data"].as_array().context("Codex returned an invalid model list")?;
+        for model in data {
+            let Some(id) = model["model"].as_str().or_else(|| model["id"].as_str()) else { continue };
+            if model["hidden"] == true || models.iter().any(|entry: &Value| entry["id"] == id) { continue; }
+            let reasoning = model["supportedReasoningEfforts"].as_array().into_iter().flatten().filter_map(|effort| {
+                let id = effort["reasoningEffort"].as_str()?;
+                Some(json!({"id":id,"description":effort["description"].as_str().unwrap_or("")}))
+            }).collect::<Vec<_>>();
+            models.push(json!({"id":id,"name":model["displayName"].as_str().unwrap_or(id),"default":model["isDefault"] == true,
+                "reasoning":reasoning,"defaultReasoning":model["defaultReasoningEffort"].as_str()}));
+        }
+        let next = page["nextCursor"].clone();
+        if next.is_null() || next == cursor { return Ok(json!({"models":models})); }
+        cursor = next;
+    }
+    anyhow::bail!("Codex model list is too large")
+}
+
 pub(super) fn open_managed(
+    options: LaunchOptions<'_>,
     cwd: &Path,
     resume: Option<&str>,
     message: Option<&str>,
@@ -399,11 +437,24 @@ pub(super) fn open_managed(
     register: impl FnOnce(&Value) -> Result<()>,
 ) -> Result<Value> {
     let path = crate::app::core::codex_home().join("app-server-control/app-server-control.sock");
-    open_managed_at(&path, cwd, resume, message, images, register)
+    open_managed_with_options_at(&path, options, cwd, resume, message, images, register)
 }
 
+#[cfg(test)]
 fn open_managed_at(
     path: &Path,
+    cwd: &Path,
+    resume: Option<&str>,
+    message: Option<&str>,
+    images: &[String],
+    register: impl FnOnce(&Value) -> Result<()>,
+) -> Result<Value> {
+    open_managed_with_options_at(path, LaunchOptions::default(), cwd, resume, message, images, register)
+}
+
+fn open_managed_with_options_at(
+    path: &Path,
+    options: LaunchOptions<'_>,
     cwd: &Path,
     resume: Option<&str>,
     message: Option<&str>,
@@ -413,12 +464,15 @@ fn open_managed_at(
     let (published, _) = tokio::sync::watch::channel(Arc::new(HashMap::new()));
     let mut connection =
         Connection::connect(path, 0, &published, &Arc::new(tokio::sync::Notify::new()))?;
-    let result = match resume {
+    let mut start = json!({"cwd":cwd,"ephemeral":false});
+    if let Some(model) = options.model { start["model"] = json!(model); }
+    if let Some(reasoning) = options.reasoning { start["config"] = json!({"model_reasoning_effort":reasoning}); }
+    let mut result = match resume {
         Some(id) => connection.rpc(
             "thread/resume",
             json!({"threadId": id, "excludeTurns": true}),
         ),
-        None => connection.rpc("thread/start", json!({"cwd": cwd, "ephemeral": false})),
+        None => connection.rpc("thread/start", start),
     }?;
     ensure!(
         resume.is_none_or(|id| result["thread"]["id"] == id),
@@ -431,6 +485,11 @@ fn open_managed_at(
         );
     }
     register(&result)?;
+    if let Some(name) = options.name {
+        let id = result["thread"]["id"].as_str().context("Missing Codex conversation ID")?;
+        connection.rpc("thread/name/set", json!({"threadId":id,"name":name}))?;
+        result["thread"]["name"] = json!(name);
+    }
     if let Some(text) = message {
         let id = result["thread"]["id"]
             .as_str()
@@ -1347,6 +1406,80 @@ mod tests {
             assert_eq!(result.is_ok(), !busy);
             assert_eq!(registered, !busy);
         }
+    }
+
+    #[test]
+    fn new_agent_passes_the_selected_model_and_sets_its_name_without_starting_a_turn() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("agent.sock");
+        let cwd = directory.path().canonicalize().unwrap();
+        let expected = cwd.clone();
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws);
+            write(&mut ws, json!({"id":init["id"],"result":{}}));
+            assert_eq!(read(&mut ws)["method"], "initialized");
+            let create = read(&mut ws);
+            assert_eq!(create["method"], "thread/start");
+            assert_eq!(create["params"], json!({"cwd":expected,"ephemeral":false,"model":"test-model","config":{"model_reasoning_effort":"high"}}));
+            write(&mut ws, json!({"id":create["id"],"result":{"model":"test-model","thread":{"id":"fresh","cwd":expected}}}));
+            let name = read(&mut ws);
+            assert_eq!(name["method"], "thread/name/set");
+            assert_eq!(name["params"], json!({"threadId":"fresh","name":"Reviewer"}));
+            write(&mut ws, json!({"id":name["id"],"result":{}}));
+            assert!(ws.read().is_err(), "Creating an agent must not submit a prompt");
+        });
+        let mut registered = false;
+        let result = open_managed_with_options_at(&path, LaunchOptions {name:Some("Reviewer"),model:Some("test-model"),reasoning:Some("high")},
+            &cwd, None, None, &[], |_| { registered = true; Ok(()) }).unwrap();
+        assert!(registered);
+        assert_eq!(result["thread"]["name"], "Reviewer");
+        assert_eq!(result["model"], "test-model");
+        server.join().unwrap();
+    }
+
+    #[test]
+    #[ignore = "reads the running local daemon model catalog without creating a conversation"]
+    fn inspect_local_agent_models() {
+        let result = super::models().unwrap();
+        let models = result["models"].as_array().unwrap();
+        assert!(!models.is_empty());
+        assert!(models.iter().any(|model| model["reasoning"].as_array().is_some_and(|efforts| !efforts.is_empty())));
+        println!("Local Codex returned {} selectable models with reasoning options", models.len());
+    }
+
+    #[test]
+    fn model_catalog_pages_use_model_slugs_and_filter_hidden_or_duplicate_models() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("models.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws);
+            write(&mut ws, json!({"id":init["id"],"result":{}}));
+            assert_eq!(read(&mut ws)["method"], "initialized");
+            let first = read(&mut ws);
+            assert_eq!(first["method"], "model/list");
+            write(&mut ws, json!({"id":first["id"],"result":{"data":[
+                {"id":"internal-id","model":"model-one","displayName":"Model One","isDefault":true,
+                 "defaultReasoningEffort":"medium","supportedReasoningEfforts":[{"reasoningEffort":"medium","description":"Balanced"},{"reasoningEffort":"high","description":"Thorough"}]},
+                {"model":"hidden","hidden":true}],"nextCursor":"page-two"}}));
+            let second = read(&mut ws);
+            assert_eq!(second["method"], "model/list");
+            assert_eq!(second["params"]["cursor"], "page-two");
+            write(&mut ws, json!({"id":second["id"],"result":{"data":[
+                {"model":"model-one"},{"model":"model-two","displayName":"Model Two"}],"nextCursor":null}}));
+        });
+        let result = models_at(&path).unwrap();
+        assert_eq!(result["models"], json!([
+            {"id":"model-one","name":"Model One","default":true,"defaultReasoning":"medium","reasoning":[{"id":"medium","description":"Balanced"},{"id":"high","description":"Thorough"}]},
+            {"id":"model-two","name":"Model Two","default":false,"defaultReasoning":null,"reasoning":[]}]));
+        server.join().unwrap();
     }
 
     #[test]

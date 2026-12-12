@@ -56,6 +56,7 @@
     model.messages.items = displayed.map((message, index) => ({
       _key: `message:${message.id || index}`,
       id: message.id || null,
+      startedAt: message.startedAt || null,
       role: message.role,
       html: message.html || '',
       questionReplies: message.questionReplies || [],

@@ -1138,6 +1138,7 @@ fn tool_output_section() -> String {"output".into()}
 enum Input {
     LinearIssue { session: String, identifier: Option<String>, #[serde(default)] force: bool },
     PinSession { session: String, pinned: bool },
+    NameAgent { session: String, name: String },
     #[serde(rename = "repository-action")]
     RepositoryAction {
         request: crate::domain::repository_action::Request,
@@ -1236,6 +1237,10 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                     && current.ingress == device.ingress && current.expires > std::time::Instant::now())
             };
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(json!({"accepted":true}));
+        }
+        Input::NameAgent { session, name } => {
+            context.monitor.name_agent(session, name).await.map_err(anyhow::Error::msg)?;
             return Ok(json!({"accepted":true}));
         }
         Input::PinSession { session, pinned } => {

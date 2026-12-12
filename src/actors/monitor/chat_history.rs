@@ -67,7 +67,7 @@ pub(super) struct Chats {
     readers: HashMap<HistoryKey, Reader>,
     pending: Vec<Request>,
     next_token: u64,
-    selected: HashMap<HistoryClient, Option<String>>,
+    selected: HashMap<HistoryClient, HashSet<String>>,
 }
 
 fn compact_history(history: &mut History, keep: usize) {
@@ -103,12 +103,24 @@ impl Chats {
         }
     }
     pub fn select(&mut self, state: &mut State, client: HistoryClient, selected: Option<String>) {
-        let previous = self.selected.insert(client, selected.clone()).flatten();
+        let directory = selected.as_ref().and_then(|id| state.history_source(id))
+            .map(|session| session.working_directory().to_path_buf())
+            .filter(|path| !path.as_os_str().is_empty());
+        let mut current = HashSet::new();
+        if let Some(id) = selected { current.insert(id); }
+        if let Some(directory) = directory {
+            for key in self.readers.keys().filter(|key| key.client == client) {
+                if state.history_source(&key.session).is_some_and(|session| session.working_directory() == directory) {
+                    current.insert(key.session.clone());
+                }
+            }
+        }
+        let previous = self.selected.insert(client, current.clone()).unwrap_or_default();
         self.pending.retain(|request| {
             let key = request.key();
             key.client != client
-                || selected.as_ref() == Some(&key.session)
-                || (previous.as_ref() != Some(&key.session)
+                || current.contains(&key.session)
+                || (!previous.contains(&key.session)
                     && state
                         .history
                         .get(key)
@@ -117,15 +129,15 @@ impl Chats {
         for (key, reader) in &mut self.readers {
             if key.client == client {
                 reader.keep =
-                    (selected.as_ref() != Some(&key.session)).then_some(INACTIVE_MESSAGES);
+                    (!current.contains(&key.session)).then_some(INACTIVE_MESSAGES);
             }
         }
         for (key, history) in &mut state.history {
-            if key.client != client || selected.as_ref() == Some(&key.session) {
+            if key.client != client || current.contains(&key.session) {
                 continue;
             }
             let history = Arc::make_mut(history);
-            if history.messages.len() > INACTIVE_MESSAGES || previous.as_ref() == Some(&key.session)
+            if history.messages.len() > INACTIVE_MESSAGES || previous.contains(&key.session)
             {
                 history.generation = history.generation.saturating_add(1);
                 history.loading = false;
@@ -195,7 +207,7 @@ impl Chats {
             source: source.clone(),
             boundary: None,
             agents_only: false,
-            keep: self.selected.get(&key.client).and_then(|selected| (selected.as_deref() != Some(&key.session)).then_some(INACTIVE_MESSAGES)),
+            keep: self.selected.get(&key.client).and_then(|selected| (!selected.contains(&key.session)).then_some(INACTIVE_MESSAGES)),
         });
         self.chats.entry(source.clone()).or_insert_with(|| Chat {
             session,
@@ -851,6 +863,7 @@ mod tests {
 
     fn message(index: usize) -> Message {
         Message {
+            started_at: None,
             cursor: index.to_string(),
             text: format!("Message {index}"),
             role: if index % 2 == 0 {
@@ -865,6 +878,7 @@ mod tests {
 
     fn database_message(index: usize, text: &str, fingerprint: u64) -> Message {
         Message {
+            started_at: None,
             cursor: format!(
                 "codex-db:{}",
                 serde_json::json!({
@@ -1238,6 +1252,32 @@ mod tests {
         assert_eq!(f.state.history[&window].messages.len(), 15);
         assert_ne!(f.state.history[&window].cursor, boundary);
         assert_eq!(f.state.history[&web].messages.len(), 10);
+    }
+
+    #[test]
+    fn selected_task_preserves_all_observed_agents_histories() {
+        let mut f = Fixture::new();
+        let sibling = super::super::tests::session("two", "");
+        let mut other = super::super::tests::session("other", "");
+        other.cwd = "/elsewhere".into();
+        f.state.sessions.extend([sibling, other]);
+        let ids = ["codex:one", "codex:two", "codex:other"];
+        f.chats.observe(&mut f.state, HistoryClient::Window, ids.iter().map(|id| (*id).into()).collect());
+        for id in ids {
+            f.state.history.insert(HistoryKey::window(id.into()), Arc::new(History {
+                messages:(0..20).map(message).collect(), ..Default::default()
+            }));
+        }
+        f.chats.select(&mut f.state, HistoryClient::Window, Some("codex:one".into()));
+        assert_eq!(f.state.history[&HistoryKey::window("codex:one".into())].messages.len(), 20);
+        assert_eq!(f.state.history[&HistoryKey::window("codex:two".into())].messages.len(), 20);
+        assert_eq!(f.state.history[&HistoryKey::window("codex:other".into())].messages.len(), 10);
+        f.chats.select(&mut f.state, HistoryClient::Window, Some("codex:two".into()));
+        assert_eq!(f.state.history[&HistoryKey::window("codex:one".into())].messages.len(), 20);
+        assert_eq!(f.state.history[&HistoryKey::window("codex:two".into())].messages.len(), 20);
+        f.chats.select(&mut f.state, HistoryClient::Window, None);
+        assert_eq!(f.state.history[&HistoryKey::window("codex:one".into())].messages.len(), 10);
+        assert_eq!(f.state.history[&HistoryKey::window("codex:two".into())].messages.len(), 10);
     }
 
     #[test]

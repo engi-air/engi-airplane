@@ -9,6 +9,7 @@ function fixture() {
   const events = [], tasks = [];
   const context = {
     options:{observeChats:true}, destroyed:false, selectedSession:'chat', snapshot:{},
+    folderGroups:new Map(),
     document:{hidden:false}, settings:{active:() => false}, product:{querySelectorAll:() => []},
     expanded:new Set(), expandedRepositoryEntries:new Set(), historyLoads:new Map(),
     historyFailures:new Set(), automaticHistoryPaused:new Set(), histories:new Set(['chat']),
@@ -33,6 +34,14 @@ test('selected chat is observed before requesting older messages, even outside t
   assert.ok(f.context.historyLoads.has('chat'));
   f.flush();
   assert.equal(f.events.length, 2, 'queued observer update must not repeat or cancel the history request');
+});
+
+test('all agents of the open task are observed before requesting their history', () => {
+  const f = fixture();
+  f.context.folderGroups.set('chat', {members:[{id:'chat'}, {id:'sibling'}]});
+  f.context.flushObservedChats();
+  assert.deepEqual(Array.from(f.events[0].sessions), ['chat','sibling']);
+  assert.equal(f.events[0].selected, 'chat');
 });
 
 test('a completed load with an unchanged page does not turn into a false timeout', () => {
