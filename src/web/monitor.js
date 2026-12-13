@@ -1231,10 +1231,10 @@
       <form data-agent-name-form><input data-agent-name-input aria-label="Agent name" maxlength="120" required autocomplete="off">
       ${colorPickerMarkup('data-agent-name-color')}
       <div data-edit-agent-settings hidden>
-        <div data-edit-model-section><label>Model</label>
+        <div data-edit-model-section><label>Model <span class="engi-send-spinner" data-edit-model-spinner aria-hidden="true" hidden></span></label>
         <details class="engi-new-model-picker" data-edit-model-picker><summary><span data-edit-model-caption></span>${icon('chevron-down')}</summary><div data-edit-models role="listbox" aria-label="Model" popover="auto"></div></details>
         </div>
-        <div data-edit-reasoning-section><label>Reasoning</label><details class="engi-new-model-picker" data-edit-reasoning-picker><summary><span data-edit-reasoning-caption></span>${icon('chevron-down')}</summary><div data-edit-reasoning-options role="listbox" aria-label="Reasoning effort" popover="auto"></div></details></div>
+        <div data-edit-reasoning-section><label>Reasoning <span class="engi-send-spinner" data-edit-reasoning-spinner aria-hidden="true" hidden></span></label><details class="engi-new-model-picker" data-edit-reasoning-picker><summary><span data-edit-reasoning-caption></span>${icon('chevron-down')}</summary><div data-edit-reasoning-options role="listbox" aria-label="Reasoning effort" popover="auto"></div></details></div>
         <p data-edit-model-note class="engi-status-note" role="status" hidden></p>
       </div>
       <p data-agent-name-error role="alert" hidden></p><div class="engi-dialog-actions">
@@ -1247,6 +1247,12 @@
     window.addEventListener('resize', positionEditAgentMenu);
     let agentNameTarget = null;
     let editModels = [], editModel = '', editEffort = '', editModelDirty = false, editLookup = 0;
+    function setEditPickerDisabled(name, disabled) {
+      const picker = agentNameDialog.querySelector(`[data-edit-${name}-picker]`);
+      picker.inert = disabled;
+      picker.setAttribute('aria-disabled', String(disabled));
+      if (disabled) picker.open = false;
+    }
     function selectEditModel(id, userChanged = false) {
       const model = editModels.find(item => item.id === id);
       if (!model) return;
@@ -1257,7 +1263,7 @@
         option.setAttribute('aria-selected', String(option.dataset.editAgentModel === id));
       agentNameDialog.querySelector('[data-edit-model-picker]').open = false;
       const efforts = model.reasoning || [];
-      agentNameDialog.querySelector('[data-edit-reasoning-section]').hidden = !efforts.length;
+      setEditPickerDisabled('reasoning', !efforts.length);
       editEffort = efforts.find(item => item.id === editEffort)?.id ||
         efforts.find(item => item.id === model.defaultReasoning)?.id || efforts[0]?.id || '';
       const list = agentNameDialog.querySelector('[data-edit-reasoning-options]');
@@ -1271,7 +1277,7 @@
         button.setAttribute('role', 'option'); button.setAttribute('aria-selected', String(effort.id === editEffort));
         list.append(button);
       }
-      agentNameDialog.querySelector('[data-edit-reasoning-caption]').textContent = editEffort ? editEffort[0].toUpperCase() + editEffort.slice(1) : '';
+      agentNameDialog.querySelector('[data-edit-reasoning-caption]').textContent = editEffort ? editEffort[0].toUpperCase() + editEffort.slice(1) : '—';
       agentNameDialog.querySelector('[data-edit-reasoning-picker]').open = false;
     }
     async function loadEditModels(source, target) {
@@ -1281,7 +1287,13 @@
       editModels = []; editModel = ''; editEffort = source.reasoningEffort || ''; editModelDirty = false;
       const modelSection = agentNameDialog.querySelector('[data-edit-model-section]');
       const reasoning = agentNameDialog.querySelector('[data-edit-reasoning-section]');
-      modelSection.hidden = true; reasoning.hidden = true;
+      modelSection.hidden = !source.canConfigureAgent; reasoning.hidden = !source.canConfigureAgent;
+      for (const name of ['model','reasoning']) {
+        setEditPickerDisabled(name, true);
+        agentNameDialog.querySelector(`[data-edit-${name}-spinner]`).hidden = !source.canConfigureAgent;
+      }
+      agentNameDialog.querySelector('[data-edit-model-caption]').textContent = source.model || source.modelId || '—';
+      agentNameDialog.querySelector('[data-edit-reasoning-caption]').textContent = editEffort ? editEffort[0].toUpperCase() + editEffort.slice(1) : '—';
       note.hidden = false;
       if (!source.canConfigureAgent) {
         note.textContent = 'Model and reasoning can be changed for agents started by Engi.';
@@ -1306,10 +1318,14 @@
         }
         const preferred = editModels.find(item => item.id === source.modelId) || editModels.find(item => item.default) || editModels[0];
         selectEditModel(preferred.id);
-        modelSection.hidden = false;
+        setEditPickerDisabled('model', false);
         note.textContent = 'Changes apply to the next turn.';
       } catch (error) {
         if (serial === editLookup && agentNameTarget === target) note.textContent = error.message || 'Could not load models.';
+      } finally {
+        if (serial === editLookup && agentNameTarget === target) {
+          for (const name of ['model','reasoning']) agentNameDialog.querySelector(`[data-edit-${name}-spinner]`).hidden = true;
+        }
       }
     }
     agentNameDialog.addEventListener('keydown', event => event.stopPropagation());

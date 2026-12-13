@@ -14,9 +14,15 @@ final class Check: NSObject, WKNavigationDelegate {
         Object.defineProperty(document, 'hidden', {value:false, configurable:true});
         const commands = [];
         let activityCount = 1;
+        let resolveFirstModels;
+        let delayFirstModels = true;
         window.engi = window.EngiMonitor.mount(root, event => {
           commands.push(event);
-          if (event.type === 'settings' && event.setting?.action === 'agent_models') return Promise.resolve({models:Array.from({length:12},(_,i)=>({id:`model${i}`,name:`Model ${i}`,default:i===0,defaultReasoning:'medium',reasoning:[{id:'medium'},{id:'high'}]}))});
+          if (event.type === 'settings' && event.setting?.action === 'agent_models') {
+            const result = {models:Array.from({length:12},(_,i)=>({id:`model${i}`,name:`Model ${i}`,default:i===0,defaultReasoning:'medium',reasoning:[{id:'medium'},{id:'high'}]}))};
+            if (delayFirstModels) { delayFirstModels=false; return new Promise(resolve => { resolveFirstModels=()=>resolve(result); }); }
+            return Promise.resolve(result);
+          }
           if (event.type === 'agent_activity') return Promise.resolve({cursor:String(activityCount),reset:event.cursor !== String(activityCount),retained:Array.from({length:activityCount},(_,i)=>`run${i}`),items:Array.from({length:activityCount},(_,i)=>({id:`run${i}`,kind:'commandExecution',title:'Run rg example',status:'running',startedAt:'2026-01-01T10:05:00Z'}))});
           return Promise.resolve(event.type !== 'history' || event.session !== 'saved');
         }, {preview:true,observeChats:true});
@@ -90,6 +96,15 @@ final class Check: NSObject, WKNavigationDelegate {
         selected.querySelector('[data-rename-agent="b"]').click();
         const dialog = root.querySelector('dialog:has([data-agent-name-form])');
         if (!dialog?.open) throw Error('Agent rename dialog did not open');
+        for (const name of ['model','reasoning']) {
+          const section=dialog.querySelector(`[data-edit-${name}-section]`), picker=dialog.querySelector(`[data-edit-${name}-picker]`);
+          if (section.hidden || !picker.inert || picker.getAttribute('aria-disabled')!=='true' || dialog.querySelector(`[data-edit-${name}-spinner]`).hidden) throw Error(`${name} is not visible and disabled while models load`);
+        }
+        const loadingHeight=dialog.getBoundingClientRect().height;
+        resolveFirstModels();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        for (const name of ['model','reasoning']) if (dialog.querySelector(`[data-edit-${name}-picker]`).inert || !dialog.querySelector(`[data-edit-${name}-spinner]`).hidden) throw Error(`${name} did not become available after loading`);
+        if (Math.abs(dialog.getBoundingClientRect().height-loadingHeight)>1) throw Error('Edit agent dialog changed height after loading models');
         const nameInput = dialog.querySelector('[data-agent-name-input]');
         const enter = new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true});
         nameInput.dispatchEvent(enter);
