@@ -7,7 +7,7 @@
 
   Engineering AI Robot Plane · **Just attach.**
 
-  [Download for macOS (Apple Silicon)](https://github.com/melsomino/engi-airplane/releases/latest/download/Engi-AIR-plane-apple-silicon.dmg) · [Install on Ubuntu](#build-from-source-ubuntu) · [Releases](https://github.com/melsomino/engi-airplane/releases)
+  [Download for macOS (Apple Silicon)](https://github.com/engi-air/engi-airplane/releases/latest) · [Install on Ubuntu](#build-from-source-ubuntu) · [Releases](https://github.com/engi-air/engi-airplane/releases)
 
   macOS 13+ · Ubuntu GNOME (experimental) · Rust · Apache-2.0
 </div>
@@ -95,7 +95,7 @@ Requests appear in the monitor, but must currently be approved in Cline itself.
 
 ### macOS
 
-1. Download the [latest DMG](https://github.com/melsomino/engi-airplane/releases/latest).
+1. Download the [latest DMG](https://github.com/engi-air/engi-airplane/releases/latest).
 2. Open it and drag Engi AIR plane into Applications.
 3. Launch the app.
 
@@ -266,7 +266,7 @@ sudo apt-get update
 sudo apt-get install git build-essential pkg-config libgtk-3-dev libsqlite3-dev \
   libsecret-tools lsof curl xdg-utils zip
 
-git clone https://github.com/melsomino/engi-airplane.git
+git clone https://github.com/engi-air/engi-airplane.git
 cd engi-airplane
 cargo build --release --locked
 ```
@@ -290,7 +290,7 @@ For development, run `cargo run --locked` from the project directory. See [Ubunt
 Requires Rust with support for the 2024 edition and Xcode Command Line Tools with Swift 6.
 
 ```sh
-git clone https://github.com/melsomino/engi-airplane.git
+git clone https://github.com/engi-air/engi-airplane.git
 cd engi-airplane
 
 cargo run --release --locked -- bundle

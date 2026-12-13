@@ -17,6 +17,8 @@ struct Conversation {
     #[serde(default)]
     reasoning_effort: Option<String>,
     #[serde(default)]
+    model_override: bool,
+    #[serde(default)]
     left: bool,
     #[serde(default)]
     awaiting_first_message: bool,
@@ -53,6 +55,34 @@ fn save_registry(path: &Path, conversations: &[Conversation]) -> Result<()> {
     Ok(())
 }
 
+/// Store explicit settings for the next turn of an Engi-managed agent.
+pub(crate) fn configure(id: &str, model: &str, effort: Option<&str>) -> Result<()> {
+    let catalog = models()?;
+    let entry = catalog["models"].as_array().and_then(|items| items.iter().find(|item| item["id"] == model))
+        .context("This model is no longer available")?;
+    if let Some(effort) = effort {
+        ensure!(entry["reasoning"].as_array().is_some_and(|items| items.iter().any(|item| item["id"] == effort)), "This reasoning effort is not supported by the selected model");
+    }
+    configure_at(&registry_path(), id, model, effort)
+}
+fn configure_at(path: &Path, id: &str, model: &str, effort: Option<&str>) -> Result<()> {
+    ensure!(!model.is_empty() && model.len() <= 256 && !model.chars().any(char::is_control), "Choose a valid model");
+    ensure!(effort.is_none_or(|value| !value.is_empty() && value.len() <= 64 && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))), "Choose a valid reasoning effort");
+    let _lock = REGISTRY_LOCK.lock().map_err(|_| anyhow::anyhow!("Conversation registry is busy"))?;
+    let mut records = read_registry(path)?;
+    let record = records.iter_mut().find(|record| record.id == id && !record.left).context("Agent is not managed by Engi")?;
+    record.model = Some(model.to_owned());
+    record.reasoning_effort = effort.map(str::to_owned);
+    record.model_override = true;
+    save_registry(path, &records)
+}
+pub(super) fn turn_options(id: &str) -> Result<Option<(String, Option<String>)>> {
+    let _lock = REGISTRY_LOCK.lock().map_err(|_| anyhow::anyhow!("Conversation registry is busy"))?;
+    let records = read_registry(&registry_path())?;
+    Ok(records.into_iter().find(|record| record.id == id && !record.left && record.model_override)
+        .and_then(|record| record.model.map(|model| (model, record.reasoning_effort))))
+}
+
 /// Stop reconnecting to this conversation. Its saved history stays available for Resume.
 pub(crate) fn leave(session: &Session) -> Result<()> {
     ensure!(
@@ -67,6 +97,7 @@ pub(crate) fn leave(session: &Session) -> Result<()> {
             title: session.title.clone(),
             model: session.model.clone(),
             reasoning_effort: session.reasoning_effort.clone(),
+            model_override: false,
             left: true,
             awaiting_first_message: false,
         },
@@ -188,6 +219,11 @@ fn include_sessions_from(home: &Path, path: &Path, sessions: &mut Vec<Session>) 
                 activities: Default::default(),
             });
         session.client = Client::Monitor;
+        if record.model_override {
+            session.model = record.model.clone();
+            session.model_display_name = None;
+            session.reasoning_effort = record.reasoning_effort.clone();
+        }
         if session.title == "Untitled" {
             session.title = record.title;
         }
@@ -333,6 +369,13 @@ fn open_at_with_options(
     };
     let requested_name = options.name;
     let requested_reasoning = options.reasoning;
+    let selected = existing.as_deref().and_then(|id| conversations.iter().find(|record| record.id == id && record.model_override));
+    let selected_model = selected.and_then(|record| record.model.clone());
+    let selected_effort = selected.and_then(|record| record.reasoning_effort.clone());
+    let options = super::app_server::LaunchOptions {
+        name:options.name, model:selected_model.as_deref().or(options.model),
+        reasoning:if selected.is_some() { selected_effort.as_deref() } else { options.reasoning },
+    };
     let result = super::app_server::open_managed(
         options,
         cwd,
@@ -365,6 +408,7 @@ fn open_at_with_options(
                     cwd: cwd.to_owned(),
                     model: result["model"].as_str().map(str::to_owned),
                     reasoning_effort: requested_reasoning.or_else(|| result["reasoningEffort"].as_str()).map(str::to_owned),
+                    model_override: false,
                     left: false,
                     awaiting_first_message: fresh,
                     title: requested_name.or_else(|| thread["name"].as_str())
@@ -388,6 +432,26 @@ fn open_at_with_options(
 mod tests {
     use super::*;
     #[test]
+    fn edited_model_and_effort_survive_reload_and_reject_invalid_values() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        save_registry(&path, &[Conversation {
+            id:"one".into(), cwd:directory.path().to_owned(), title:"Agent".into(),
+            model:Some("old".into()), reasoning_effort:Some("low".into()), model_override:false,
+            left:false, awaiting_first_message:false,
+        }]).unwrap();
+        configure_at(&path, "one", "new-model", Some("high")).unwrap();
+        assert!(configure_at(&path, "one", "new-model", Some("bad\neffort")).is_err());
+        let saved = read_registry(&path).unwrap();
+        assert!(saved[0].model_override);
+        assert_eq!(saved[0].model.as_deref(), Some("new-model"));
+        assert_eq!(saved[0].reasoning_effort.as_deref(), Some("high"));
+        let mut sessions = vec![];
+        include_sessions_from(directory.path(), &path, &mut sessions).unwrap();
+        assert_eq!(sessions[0].model.as_deref(), Some("new-model"));
+        assert_eq!(sessions[0].reasoning_effort.as_deref(), Some("high"));
+    }
+    #[test]
     fn leaving_removes_only_the_selected_conversation_and_survives_restart() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("sessions.json");
@@ -399,6 +463,7 @@ mod tests {
                 title: id.into(),
                 model: None,
                 reasoning_effort: None,
+                model_override: false,
                 left: false,
                 awaiting_first_message: false,
             })
@@ -443,6 +508,7 @@ mod tests {
                 title: "New chat".into(),
                 model: None,
                 reasoning_effort: None,
+                model_override: false,
                 left: false,
                 awaiting_first_message: true,
             }],
@@ -490,6 +556,7 @@ mod tests {
             title: "Task".into(),
             model: None,
             reasoning_effort: Some("high".into()),
+            model_override: false,
             left: false,
             awaiting_first_message: false,
         };

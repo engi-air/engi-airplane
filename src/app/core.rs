@@ -14,7 +14,7 @@ use url::Url;
 
 pub const WAIT: Duration = Duration::from_secs(60);
 pub const APP_NAME: &str = "Engi AIR plane.app";
-pub const PROJECT_URL: &str = "https://github.com/melsomino/engi-airplane";
+pub const PROJECT_URL: &str = "https://github.com/engi-air/engi-airplane";
 pub const VERSION: &str = env!("ENGI_AIRPLANE_VERSION");
 
 pub fn home() -> PathBuf {

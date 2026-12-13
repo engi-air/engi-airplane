@@ -10,6 +10,7 @@
     return function update(root, model, previous = null) {
       if (equal(model, previous)) return;
       updateHeader(root, model, previous);
+      root.querySelector('.engi-session-context > [data-part="chat-agents"]')?.remove();
       root.dataset.component = 'session';
       updateContent(root, model.agents?.length ? {...model, approval:null} : model,
         previous?.agents?.length ? {...previous, approval:null} : previous);

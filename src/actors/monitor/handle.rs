@@ -6,6 +6,16 @@ pub struct Handle {
     pub(crate) state: watch::Receiver<Arc<State>>,
 }
 impl Handle {
+    pub async fn configure_agent(&self, session: String, model: String, effort: Option<String>) -> Result<(), String> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.enqueue(Command::ConfigureAgent { session, model, effort, reply }).await?;
+        result.await.map_err(|_| "Monitor stopped while saving agent settings".to_owned())?
+    }
+    pub async fn color_agent(&self, session: String, color: String, only_if_unset: bool) -> Result<(), String> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.enqueue(Command::ColorAgent { session, color, only_if_unset, reply }).await?;
+        result.await.map_err(|_| "Monitor stopped while saving the agent color".to_owned())?
+    }
     pub async fn name_agent(&self, session: String, name: String) -> Result<(), String> {
         let (reply, result) = tokio::sync::oneshot::channel();
         self.enqueue(Command::NameAgent { session, name, reply }).await?;

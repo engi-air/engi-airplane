@@ -44,3 +44,19 @@ for (const type of ['message', 'submit']) {
     assert.deepEqual(calls.slice(0, 2), ['request','render']);
   });
 }
+
+test('forward delivery does not modify the recipient draft on success or failure', async () => {
+  const source = fs.readFileSync('src/web/remote.js', 'utf8');
+  const start = source.indexOf(' async function send(event)');
+  const end = source.indexOf(' window.engi=window.EngiMonitor.mount', start);
+  let shouldFail = false, draftUpdates = 0;
+  const context = {mode:'live', pending:new Map(), submissions:new Map(), snapshot:{revision:1},
+    operationId:() => 'id', render() {}, api:async () => { if (shouldFail) throw Error('offline'); },
+    window:{engi:{messageResult() { draftUpdates++; }}}, info() {}};
+  vm.createContext(context);
+  vm.runInContext(source.slice(start, end), context);
+  await context.send({type:'message', session:'chat', text:'Forwarded', images:[], forward:true});
+  shouldFail = true;
+  assert.equal(await context.send({type:'message', session:'chat', text:'Forwarded', images:[], forward:true}), false);
+  assert.equal(draftUpdates, 0);
+});

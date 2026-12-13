@@ -90,7 +90,7 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(lazy.querySelector('.engi-compose-input') === input && input.value === 'Keep this draft',
           'Restoration replaced lazy content or lost its draft');
 
-        const release = {version: '0.5.0', url: 'https://github.com/melsomino/engi-airplane/releases/tag/v0.5.0'};
+        const release = {version: '0.5.0', url: 'https://github.com/engi-air/engi-airplane/releases/tag/v0.5.0'};
         window.engi.setSnapshot({...data, versions: {current: data.version, available: release}});
         const installedVersion = root.querySelector('.engi-version');
         const update = root.querySelector('.engi-update-link');

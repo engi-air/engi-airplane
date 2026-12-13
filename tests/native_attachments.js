@@ -44,3 +44,18 @@ for (const sent of [true, false]) {
     assert.equal(calls[0].delivered, sent);
   });
 }
+
+test('a restored forwarded delivery leaves recipient drafts untouched', () => {
+  let draftUpdates = 0;
+  const monitor = {setSnapshot() {}, applicationMenu:() => ({}), presentation:() => ({}),
+    restorePresentation() {}, messageResult() { draftUpdates++; }, configure() {}};
+  const root = {dataset:{}, addEventListener() {}, querySelector:() => ({focus() {}, append() {}})};
+  const context = {window:{addEventListener() {}, EngiMonitor:{mount:() => monitor},
+    webkit:{messageHandlers:{monitor:{postMessage() {}}}}},
+    document:{getElementById:() => root, addEventListener() {}},
+    matchMedia:() => ({matches:true, addEventListener() {}}), setTimeout, clearTimeout, queueMicrotask};
+  vm.runInNewContext(fs.readFileSync('src/web/native.js', 'utf8'), context);
+  context.window.EngiNative.restore({pendingMessages:[['pending', {session:'chat', text:'Forwarded', images:[], forward:true}]]});
+  context.window.EngiNative.update({sessions:[], messageDeliveries:{pending:{phase:'sent'}}});
+  assert.equal(draftUpdates, 0);
+});

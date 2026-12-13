@@ -100,6 +100,19 @@ pub(super) async fn execute(
         return handle.sent_messages(session, before).await
             .and_then(|page| serde_json::to_value(page).map_err(|error| error.to_string()));
     }
+    if kind == "configure_agent" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        let model = event["model"].as_str().ok_or("Missing model")?;
+        let effort = event["effort"].as_str().map(str::to_owned);
+        handle.configure_agent(session.into(), model.into(), effort).await?;
+        return Ok(json!({"accepted":true}));
+    }
+    if kind == "color_agent" {
+        let session = event["session"].as_str().ok_or("Missing session")?;
+        let color = event["color"].as_str().ok_or("Missing agent color")?;
+        handle.color_agent(session.into(), color.into(), event["only_if_unset"].as_bool().unwrap_or(false)).await?;
+        return Ok(json!({"accepted":true}));
+    }
     if kind == "name_agent" {
         let session = event["session"].as_str().ok_or("Missing session")?;
         let name = event["name"].as_str().ok_or("Missing agent name")?;

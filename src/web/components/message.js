@@ -36,6 +36,17 @@
 
       root.classList.toggle('engi-latest', model.latest);
       root.classList.toggle('engi-user-message', user);
+      root._engiForwardText = typeof model.text === 'string' ? model.text : null;
+      root._engiForwardAuthor = user ? null : model.agentId || null;
+      let actions = root.querySelector(':scope > .engi-message-actions');
+      if (model.forwardable) {
+        if (!actions) {
+          actions = document.createElement('div');
+          actions.className = 'engi-message-actions';
+          actions.innerHTML = '<button type="button" class="engi-icon-button engi-message-menu-button" data-message-menu aria-label="Message actions" title="Message actions" aria-haspopup="menu" aria-expanded="false">⋯</button>';
+          root.append(actions);
+        }
+      } else actions?.remove();
 
       let author = root.querySelector(':scope > .engi-message-agent');
       if (model.agentLabel && model.showAgentLabel !== false) {
@@ -44,7 +55,12 @@
           author.className = 'engi-message-agent';
           root.insertBefore(author, root.children[1]);
         }
-        author.textContent = user ? `To ${model.agentLabel}` : model.agentLabel;
+        author.replaceChildren();
+        if (user) author.append(document.createTextNode('To '));
+        const name = document.createElement('span');
+        name.textContent = model.agentLabel;
+        if (/^#[0-9a-f]{6}$/i.test(model.agentColor || '')) name.style.color = model.agentColor;
+        author.append(name);
       } else author?.remove();
 
       if (model.history && model.id) {

@@ -24,7 +24,7 @@ pub(super) enum Action {
         enabled: bool,
     },
     Setup,
-    NewConversation { directory: String, name: Option<String>, model: Option<String>, reasoning: Option<String> },
+    NewConversation { directory: String, name: Option<String>, color: Option<String>, model: Option<String>, reasoning: Option<String> },
     AgentModels,
     Github { operation: String, token: Option<String> },
     Linear { operation: String, token: Option<String> },
@@ -146,12 +146,12 @@ pub(super) async fn apply_monitor(monitor: &monitor::Handle, action: Action) -> 
         return tokio::task::spawn_blocking(crate::agents::codex::managed::models).await
             .context("Model discovery worker stopped")?;
     }
-    if let Action::NewConversation { directory, name, model, reasoning } = action {
+    if let Action::NewConversation { directory, name, color, model, reasoning } = action {
         anyhow::ensure!(!directory.trim().is_empty() && directory.len() <= 4096 && !directory.contains('\0'), "Choose a valid folder");
         let (reply, result) = tokio::sync::oneshot::channel();
-        monitor.enqueue(Command::NewConversation { directory, name, model, reasoning, reply }).await.map_err(anyhow::Error::msg)?;
-        let id = result.await.context("Conversation worker stopped")?.map_err(anyhow::Error::msg)?;
-        return Ok(json!({"session": format!("codex:{id}")}));
+        monitor.enqueue(Command::NewConversation { directory, name, color, model, reasoning, reply }).await.map_err(anyhow::Error::msg)?;
+        let created = result.await.context("Conversation worker stopped")?.map_err(anyhow::Error::msg)?;
+        return Ok(json!({"session": format!("codex:{}", created.id), "colorError": created.color_error}));
     }
     if let Action::LinearOauth { client_id } = action {
         anyhow::ensure!(client_id.as_ref().is_none_or(|value| value.len() <= 256), "Invalid Linear OAuth Client ID");

@@ -142,7 +142,7 @@
       }
       function versionStatus() {
         const release=snapshot.versions?.available;
-        if(release&&/^https:\/\/github\.com\/melsomino\/engi-airplane\/releases\/tag\/[^/?#]+$/.test(release.url||''))return `<a href="${esc(release.url)}" data-setting-action="open-release">${esc(release.version)} available</a>`;
+        if(release&&/^https:\/\/github\.com\/(?:melsomino|engi-air)\/engi-airplane\/releases\/tag\/[^/?#]+$/.test(release.url||''))return `<a href="${esc(release.url)}" data-setting-action="open-release">${esc(release.version)} available</a>`;
         return `<span title="${snapshot.versions?.checked_at!=null?'Up to date':'Not checked yet'}">${esc(snapshot.versions?.current||snapshot.version||'')}${snapshot.versions?.checked_at!=null?' ✓':''}</span>`;
       }
       function render(focusTab=false) {

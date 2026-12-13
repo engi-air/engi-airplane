@@ -11,7 +11,7 @@ impl Release {
         version(tag, true)?;
         Some(Self {
             version: tag.into(),
-            url: format!("https://github.com/melsomino/engi-airplane/releases/tag/{tag}"),
+            url: format!("https://github.com/engi-air/engi-airplane/releases/tag/{tag}"),
         })
     }
     pub fn newer_than(&self, current: &str) -> bool {

@@ -58,6 +58,7 @@
       id: message.id || null,
       startedAt: message.startedAt || null,
       role: message.role,
+      text: message.text,
       html: message.html || '',
       questionReplies: message.questionReplies || [],
       latest: index === displayed.length - 1,

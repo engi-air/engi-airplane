@@ -159,7 +159,7 @@ final class ApplicationMenu: NSObject {
                 host?.javascript("menuCommand", ["id": "add-repository", "directory": path])
             }
         case "documentation":
-            NSWorkspace.shared.open(URL(string: "https://github.com/melsomino/engi-airplane#readme")!)
+            NSWorkspace.shared.open(URL(string: "https://github.com/engi-air/engi-airplane#readme")!)
         default: host.javascript("menuCommand", ["id": id])
         }
     }

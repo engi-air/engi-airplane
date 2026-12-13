@@ -17,6 +17,7 @@
         button.type = 'button';
         button.className = 'engi-agent-chip';
         button.textContent = agent.label;
+        if (!rows) button.style.color = /^#[0-9a-f]{6}$/i.test(agent.color || '') ? agent.color : '';
         button.title = agent.title;
         if (agent.add) {
           button.classList.add('is-add');
@@ -29,7 +30,7 @@
         if (rows) {
           const rename = item.querySelector('.engi-agent-rename');
           rename.dataset.renameAgent = agent.id;
-          rename.title = `Rename ${agent.label}`;
+          rename.title = `Edit ${agent.label}`;
           rename.setAttribute('aria-label', rename.title);
           item.dataset.requestSession = agent.id;
           const status = item.querySelector('.engi-agent-status');
@@ -295,6 +296,7 @@
           <header class="engi-session-context" aria-label="Session details" hidden>
             <template data-slot="pull-request"></template>
             <template data-slot="metadata"></template>
+            <template data-slot="chat-agents"></template>
           </header>
           <template data-slot="summary-request"></template>
         `;

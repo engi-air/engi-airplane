@@ -3,7 +3,7 @@
 use super::{requests, runtime};
 use crate::agents::{
     interaction::{Delivery, Interaction, Response},
-    sessions::{Activity, Approval, Session},
+    sessions::{Activity, Approval, Client, Session},
 };
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -52,6 +52,8 @@ struct SendMessage {
     images: Vec<String>,
     session: String,
     text: String,
+    model: Option<String>,
+    effort: Option<String>,
     result: mpsc::SyncSender<Result<(), String>>,
     deadline: Instant,
 }
@@ -297,11 +299,14 @@ impl Runtime {
             "Message not sent: terminal session is unavailable or busy."
         );
         let (result, receiver) = mpsc::sync_channel(1);
+        let settings = if session.client == Client::Monitor { super::managed::turn_options(&session.id)? } else { None };
         self.submit
             .try_send(Command::Message(SendMessage {
                 images: images.to_vec(),
                 session: session.id.clone(),
                 text: text.into(),
+                model: settings.as_ref().map(|(model, _)| model.clone()),
+                effort: settings.and_then(|(_, effort)| effort),
                 result,
                 deadline: Instant::now() + Duration::from_secs(10),
             }))
@@ -494,13 +499,15 @@ fn open_managed_with_options_at(
         let id = result["thread"]["id"]
             .as_str()
             .context("Missing Codex conversation ID")?;
-        connection.rpc(
-            "turn/start",
-            json!({"threadId": id,
+        let mut turn = json!({"threadId": id,
                 "clientUserMessageId": runtime::client_message_id()?,
                 "input": crate::domain::message_input::parts(text, images),
-            }),
-        )?;
+            });
+        if resume.is_some() {
+            if let Some(model) = options.model { turn["model"] = json!(model); }
+            if let Some(effort) = options.reasoning { turn["effort"] = json!(effort); }
+        }
+        connection.rpc("turn/start", turn)?;
     }
     Ok(result)
 }
@@ -748,10 +755,13 @@ impl Connection {
             let id = format!("monitor-message-{}", self.next);
             let client_id = runtime::client_message_id()?;
             attempted = true;
-            self.send(json!({"id":id,"method":"turn/start","params":{
+            let mut params = json!({
                 "threadId":command.session,"clientUserMessageId":client_id,
                 "input":crate::domain::message_input::parts(&command.text, &command.images)
-            }}))?;
+            });
+            if let Some(model) = &command.model { params["model"] = json!(model); }
+            if let Some(effort) = &command.effort { params["effort"] = json!(effort); }
+            self.send(json!({"id":id,"method":"turn/start","params":params}))?;
             let deadline = Instant::now() + WAIT;
             while Instant::now() < deadline {
                 if let Some(message) = self.read()? {
@@ -1332,6 +1342,30 @@ fn watch(
 mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
+    #[test]
+    fn resumed_agent_uses_edited_settings_for_its_next_message() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("resume.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut ws = tungstenite::accept(socket).unwrap();
+            let init = read(&mut ws); write(&mut ws, json!({"id":init["id"],"result":{}}));
+            assert_eq!(read(&mut ws)["method"], "initialized");
+            let resume = read(&mut ws);
+            assert_eq!(resume["method"], "thread/resume");
+            write(&mut ws, json!({"id":resume["id"],"result":{"thread":{"id":"saved","status":{"type":"idle"}}}}));
+            let turn = read(&mut ws);
+            assert_eq!(turn["method"], "turn/start");
+            assert_eq!(turn["params"]["model"], "selected-model");
+            assert_eq!(turn["params"]["effort"], "high");
+            write(&mut ws, json!({"id":turn["id"],"result":{"turn":{"id":"turn"}}}));
+        });
+        let options = LaunchOptions {name:None, model:Some("selected-model"), reasoning:Some("high")};
+        open_managed_with_options_at(&path, options, directory.path(), Some("saved"), Some("Hello"), &[], |_| Ok(())).unwrap();
+        server.join().unwrap();
+    }
     #[test]
     fn inactive_message_resumes_the_exact_saved_thread_or_starts_a_new_one() {
         for (resume, busy) in [(false, false), (true, false), (true, true)] {
@@ -2080,6 +2114,12 @@ mod tests {
         images: Vec<String>, activity: Activity,
         peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
     ) -> Result<(), String> {
+        message_probe_with_settings(images, activity, None, None, peer)
+    }
+    fn message_probe_with_settings(
+        images: Vec<String>, activity: Activity, model: Option<String>, effort: Option<String>,
+        peer: impl FnOnce(&mut WebSocket<UnixStream>) + Send + 'static,
+    ) -> Result<(), String> {
         let (socket, other) = UnixStream::pair().unwrap();
         socket
             .set_read_timeout(Some(Duration::from_millis(100)))
@@ -2119,6 +2159,8 @@ mod tests {
             images,
             session: "terminal".into(),
             text: "Synthetic message".into(),
+            model,
+            effort,
             result,
             deadline: Instant::now() + Duration::from_secs(10),
         });
@@ -2157,6 +2199,17 @@ mod tests {
             assert!(turn["params"]["clientUserMessageId"].is_string());
             assert_eq!(turn["params"].as_object().unwrap().len(),3);
             write(ws,json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
+        }).is_ok());
+    }
+    #[test]
+    fn selected_model_and_effort_are_applied_to_the_next_turn() {
+        assert!(message_probe_with_settings(vec![], Activity::Idle, Some("model-a".into()), Some("high".into()), |ws| {
+            message_loaded(ws, true);
+            message_idle(ws, true);
+            let turn = read(ws);
+            assert_eq!(turn["params"]["model"], "model-a");
+            assert_eq!(turn["params"]["effort"], "high");
+            write(ws, json!({"id":turn["id"],"result":{"turn":{"id":"new-turn","status":"inProgress"}}}));
         }).is_ok());
     }
     #[test]

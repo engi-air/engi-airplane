@@ -174,7 +174,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
     let request=s.pending_request().map(|r|json!({"context":context,"body":r.approval.body,"command":r.interaction.command,"actions":r.interaction.actions,"questions":r.interaction.questions,"enabled":s.authoritative()&&(!r.interaction.actions.is_empty()||!r.interaction.questions.is_empty())&&r.approval.expires>monitor::now(),"phase":phase,"error":error}));
     let activities:Vec<_>=s.activities.iter().map(|a| {
         let mut value=match a {
-            SessionActivity::Message(m)=>json!({"type":"message","role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)}),
+            SessionActivity::Message(m)=>json!({"type":"message","role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":m.text.as_str(),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)}),
             SessionActivity::Action(a)=>json!({"type":"action","text":a.text,"current":a.current,"status":format!("{:?}",a.status).to_lowercase()}),
             SessionActivity::Request(r)=>json!({"type":"request","status":if r.status==RequestStatus::Pending {"pending"}else{"resolved"},"request":if r.status==RequestStatus::Pending {request.clone()}else{None}}),
         };value["id"]=a.id().into();value["startedAt"]=a.started_at().to_rfc3339().into();value["updatedAt"]=a.updated_at().to_rfc3339().into();value
@@ -183,7 +183,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         session: key.clone(),
         client,
     });
-    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"startedAt":m.started_at,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":(m.role==MessageRole::User).then_some(m.text.as_str()),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
+    let history=history.map(|h|json!({"messages":h.messages.iter().map(|m|json!({"id":m.cursor,"startedAt":m.started_at,"role":if m.role==MessageRole::Agent {"agent"}else{"user"},"text":m.text.as_str(),"questionReplies":m.question_replies,"html":html(&m.text,&m.images,&key)})).collect::<Vec<_>>(),"loading":h.loading,"exhausted":h.exhausted,"error":h.error}));
     let status = if s.failure().is_some() { "error" } else { match s.activity {
         Activity::Working => "working",
         Activity::Confirmation => "request",
@@ -209,7 +209,7 @@ fn session(s: &Session, state: &monitor::State, client: HistoryClient) -> Value 
         && s.authoritative()
         && s.activity == Activity::Working
         && s.approval().is_none();
-    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"failure":s.failure(),"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"repositoryPath":state.session_repository(s),"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
+    json!({"id":key,"canRename":s.agent=="codex","autoAllow":state.auto_allow.get(&key).cloned().unwrap_or_default(),"autoAllowError":state.auto_allow_error,"canAutoAllow":false,"title":s.title,"canInterrupt":can_interrupt,"interrupting":interrupting,"stopError":stop_error,"app":s.client.label(),"appId":s.client.application_id(),"icon":icon(s.client),"status":status,"failure":s.failure(),"completion":state.unseen_finished.get(&s.key()),"activities":activities,"history":history,"directory":short,"fullDirectory":directory,"repositoryPath":state.session_repository(s),"branch":s.git_branch,"pullRequest":state.pull_request(s),"model":s.model_label(),"modelId":s.model,"reasoningEffort":s.reasoning_effort,"canConfigureAgent":s.agent=="codex"&&s.client==Client::Monitor,"authoritative":s.authoritative()&&s.can_send_message(),"expanded":status=="working"||status=="request"})
 }
 fn pull_request_details(state: &monitor::State, client: HistoryClient) -> Value {
     let selected = state.pull_request_selection.get(&client);
@@ -265,7 +265,7 @@ fn snapshot_for(state: &monitor::State, client: HistoryClient) -> Value {
             app.as_object_mut().unwrap().remove("icon_path");
         }
     }
-    json!({"linear":linear_snapshot(state,client),"pinnedSessions":state.pinned_sessions,"agentNames":state.agent_names,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
+    json!({"linear":linear_snapshot(state,client),"pinnedSessions":state.pinned_sessions,"agentNames":state.agent_names,"agentColors":state.agent_colors,"pullRequestDetails":pull_request_details(state,client),"repositoryAction":state.repository_action,"repositoryEntries":repository_entries(state,client),"settings":settings,"version":state.versions.current,"versions":state.versions,"revision":state.revision,"sessions":sessions,"usage":usage,"usageResets":state.usage_resets,"animate":state.preferences.animation,"error":state.discovery_error,"remote":true})
 }
 fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Value> {
     state.repository_candidates().into_iter().map(|entry| {
@@ -276,7 +276,7 @@ fn repository_entries(state: &monitor::State, client: HistoryClient) -> Vec<Valu
             json!(relative.map(|tail|if tail.as_os_str().is_empty(){"~".to_owned()}else{format!("~/{}",tail.display())}).unwrap_or_else(||path.clone()))
         }).unwrap_or(Value::Null);
         row["history"]=state.history.get(&HistoryKey{session:entry.id.clone(),client}).filter(|history| !history.messages.is_empty() || history.loading || history.exhausted || history.error.is_some()).map(|history|json!({
-            "messages":history.messages.iter().map(|message|json!({"id":message.cursor,"startedAt":message.started_at,"role":if message.role==MessageRole::User {"user"}else{"agent"},"text":(message.role==MessageRole::User).then_some(message.text.as_str()),"questionReplies":message.question_replies,"html":html(&message.text,&message.images,&entry.id)})).collect::<Vec<_>>(),
+            "messages":history.messages.iter().map(|message|json!({"id":message.cursor,"startedAt":message.started_at,"role":if message.role==MessageRole::User {"user"}else{"agent"},"text":message.text.as_str(),"questionReplies":message.question_replies,"html":html(&message.text,&message.images,&entry.id)})).collect::<Vec<_>>(),
             "loading":history.loading,"exhausted":history.exhausted,"error":history.error
         })).unwrap_or(Value::Null);
         row
@@ -439,6 +439,19 @@ mod tests {
         assert_eq!(data["sessions"][0]["history"]["messages"][0]["text"], text);
         assert_eq!(data["sessions"][0]["history"]["messages"][0]["startedAt"], "1970-01-01T00:00:01Z");
         assert!(data["sessions"][0]["activities"][0]["html"].as_str().unwrap().contains("<strong>Original Markdown</strong>"));
+        state.sessions[0].upsert_activity(SessionActivity::Message(SessionMessage {
+            id: "agent".into(), started_at: time, updated_at: time,
+            role: MessageRole::Agent, text: text.into(), images: vec![], question_replies: vec![],
+        }));
+        std::sync::Arc::make_mut(state.history.values_mut().next().unwrap()).messages.push(crate::domain::history::Message {
+            started_at: Some(time), text:text.into(), cursor:"saved-agent".into(), role:MessageRole::Agent,
+            images:vec![], question_replies:vec![],
+        });
+        let data = snapshot(&state, 7);
+        assert!(data["sessions"][0]["activities"].as_array().unwrap().iter()
+            .any(|message| message["role"] == "agent" && message["text"] == text));
+        assert!(data["sessions"][0]["history"]["messages"].as_array().unwrap().iter()
+            .any(|message| message["role"] == "agent" && message["text"] == text));
     }
 
     #[test]

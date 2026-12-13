@@ -8,19 +8,21 @@ test('new agent sends its folder, chosen name and model and opens only the new c
   const source = fs.readFileSync('src/web/monitor.js', 'utf8');
   const start = source.indexOf('    async function createNewConversation(');
   const end = source.indexOf("    newButton.addEventListener('click'", start);
-  const requests = [], opened = [];
+  const requests = [], opened = [], warnings = [];
   const context = {newBusy:false, newButton:{}, newAgentName:{}, newAgentMode:true,
     options:{}, newConversationError() {}, newDialog:{querySelectorAll:() => [],close() {}},
     snapshot:{sessions:[{id:'codex:existing'},{id:'codex:new'}]},
-    emit:async request => { requests.push(request); return {session:'codex:new'}; },
+    emit:async request => { requests.push(request); return {session:'codex:new', colorError:'Disk full'}; },
+    showAgentColorWarning:message => warnings.push(message),
     openSession:id => opened.push(id), newConversationId:null,
   };
   vm.createContext(context);
   vm.runInContext(source.slice(start, end), context);
-  await context.createNewConversation('/project', {name:'Reviewer', model:'chosen-model', reasoning:'high'});
+  await context.createNewConversation('/project', {name:'Reviewer', color:'#aabbcc', model:'chosen-model', reasoning:'high'});
   assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{type:'settings',setting:{
-    action:'new_conversation',directory:'/project',name:'Reviewer',model:'chosen-model',reasoning:'high'}}]);
+    action:'new_conversation',directory:'/project',name:'Reviewer',color:'#aabbcc',model:'chosen-model',reasoning:'high'}}]);
   assert.deepEqual(opened, ['codex:new']);
+  assert.deepEqual(warnings, ['Disk full']);
   requests.length = 0;
   await context.createNewConversation('/project', {name:'Reviewer',model:''});
   assert.equal(requests.length, 0, 'model discovery must complete before creating a thread');
@@ -30,7 +32,7 @@ test('the plus chip is a folder launch action, not an existing session switch', 
   const context = {window:{EngiViews:{core:{equal:(a,b) => a === b,
     updateList(root, model, previous, render) {
       root.buttons = model.map(agent => {
-        const button = {dataset:{}, classList:{add() {}}, attributes:{},
+        const button = {dataset:{}, style:{}, classList:{add() {}}, attributes:{},
           setAttribute(name, value) { this.attributes[name] = value; }};
         render(button, agent); return button;
       });
@@ -38,10 +40,11 @@ test('the plus chip is a folder launch action, not an existing session switch', 
   vm.runInNewContext(fs.readFileSync('src/web/components/session-header.js', 'utf8'), context);
   const root = {setAttribute() {}};
   context.window.EngiViews.createAgentChips()(root, [
-    {_key:'one',id:'codex:existing',label:'Agent 1',selected:true,status:'idle'},
+    {_key:'one',id:'codex:existing',label:'Agent 1',color:'#aabbcc',selected:true,status:'idle'},
     {_key:'add-agent',add:true,label:'+',title:'Add agent to chat',directory:'/project'},
   ]);
   assert.equal(root.buttons[0].dataset.agentSession, 'codex:existing');
+  assert.equal(root.buttons[0].style.color, '#aabbcc');
   assert.equal(root.buttons[1].dataset.command, 'new-folder-agent');
   assert.equal(root.buttons[1].dataset.agentDirectory, '/project');
   assert.equal(root.buttons[1].dataset.agentSession, undefined);

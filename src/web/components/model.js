@@ -83,7 +83,7 @@
       if (chosen < 0) break;
       const stream = streams[chosen], message = stream.messages[positions[chosen]++];
       result.push({...message, _key:JSON.stringify([stream.id, message._key || message.id || positions[chosen]]),
-        agentId:stream.id, agentLabel:stream.label});
+        agentId:stream.id, agentLabel:stream.label, agentColor:stream.color});
     }
     return result.map((message, index) => ({...message,
       showAgentLabel: !(message.role === 'user' && result[index - 1]?.role === 'user' &&
@@ -93,9 +93,10 @@
   };
   window.EngiViews.agentRequestRows = function agentRequestRows(agents, models, selected) {
     const sources = new Map(models.map(model => [model.id, model]));
-    return agents.map(agent => ({...agent,
-      approval:agent.id === selected ? null : sources.get(agent.id)?.approval || null,
-    }));
+    return agents.map(agent => {
+      const approval = agent.id === selected ? null : sources.get(agent.id)?.approval || null;
+      return {...agent, approval:approval ? {...approval, agentLabel:agent.label, agentColor:agent.color} : null};
+    });
   };
   window.EngiViews.groupFolderSessions = function groupFolderSessions(sources, selected, choices, numbering, names = {}) {
     const folders = new Map(), byId = new Map();

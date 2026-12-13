@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const views = window.EngiViews;
+  const scrollFollowers = new WeakMap();
   const bytes = (count) => count < 1024 ? `${count} B` : count < 1024 * 1024 ? `${Math.ceil(count / 1024)} KB` : `${(count / 1024 / 1024).toFixed(1)} MB`;
   const duration = (milliseconds) => milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : milliseconds < 60000 ? `${(milliseconds / 1000).toFixed(1)} s` : `${Math.floor(milliseconds / 60000)}m ${Math.floor(milliseconds / 1000) % 60}s`;
   function elapsedTime(item) {
@@ -14,7 +15,7 @@
     const { updateList } = views.core;
     const sessions = new Map();
     const terminals = new Map();
-    let root, model, state, timer, disposed = false, generation = 0, loading = false;
+    let root, model, state, timer, scrollTarget, disposed = false, generation = 0, loading = false;
     let ticker;
     const icon = environment.icon;
     function sessionState(id) {
@@ -26,10 +27,33 @@
       return sessions.get(id);
     }
     function visible() {
-      return !disposed && model?.active && !document.hidden && typeof environment.emit === "function" && (!environment.isAgentVisible || environment.isAgentVisible(model.session));
+      return !disposed && model?.active && model.working && !document.hidden && typeof environment.emit === "function" && (!environment.isAgentVisible || environment.isAgentVisible(model.session));
     }
     function panel() {
       return root?.querySelector(".engi-agent-panel");
+    }
+    function onScroll() {
+      if (state && scrollTarget) {
+        state.scrollTop = scrollTarget.scrollTop;
+        state.follow = scrollTarget.scrollHeight - scrollTarget.clientHeight - scrollTarget.scrollTop < 80;
+        const follower = scrollFollowers.get(scrollTarget);
+        if (follower?.userScrolling && !follower.adjusting) {
+          follower.follow = state.follow;
+          if (state.follow) follower.userScrolling = false;
+        }
+      }
+    }
+    function onScrollIntent() {
+      const follower = scrollFollowers.get(scrollTarget);
+      if (follower) { follower.adjusting = false; follower.follow = false; follower.userScrolling = true; }
+    }
+    function following(scroller) {
+      let follower = scrollFollowers.get(scroller);
+      if (!follower) {
+        follower = {follow:scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 80, adjusting:false, userScrolling:false};
+        scrollFollowers.set(scroller, follower);
+      }
+      return follower.follow;
     }
     function copy(text) {
       if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).catch(() => {
@@ -249,10 +273,12 @@
       updateDetails(node, item);
     }
     let previousItems = [];
-    function render() {
+    function render(followBeforeUpdate = null) {
       if (!root || !state || disposed) return;
-      const scroller = panel();
-      const follow = state.follow && scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 80;
+      const scroller = scrollTarget || panel();
+      const follow = followBeforeUpdate ?? following(scroller);
+      const activeFollower = scrollFollowers.get(scroller);
+      if (follow && activeFollower) activeFollower.adjusting = true;
       const items = (model.working ? [...state.items.values()] : [])
         .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.id.localeCompare(b.id));
       updateList(root.querySelector(".engi-agent-items"), items.map((item) => ({ ...item, _key: item.id })), previousItems, updateItem, "details");
@@ -270,12 +296,21 @@
       }
       if (follow) {
         const owner = state;
-        requestAnimationFrame(() => {
-          if (state === owner) {
+        let follower = scrollFollowers.get(scroller);
+        if (!follower) { follower = {follow:true, adjusting:false, userScrolling:false}; scrollFollowers.set(scroller, follower); }
+        let finished = false;
+        const scrollToLatest = () => {
+          if (finished) return;
+          finished = true;
+          if (state === owner && !disposed && follower.follow) {
+            follower.adjusting = true;
             scroller.scrollTop = scroller.scrollHeight;
             state.follow = true;
           }
-        });
+          follower.adjusting = false;
+        };
+        requestAnimationFrame(scrollToLatest);
+        setTimeout(scrollToLatest, 50);
       }
     }
     async function poll() {
@@ -284,10 +319,15 @@
       const serial = generation, owner = state, session = model.session;
       loading = true;
       let changed = false;
+      let followBeforeUpdate = null;
       try {
         const reply = await environment.emit({ type: "agent_activity", session, cursor: owner.cursor });
         if (serial !== generation || owner !== state || disposed) return;
+        const scroller = scrollTarget || panel();
+        followBeforeUpdate = following(scroller);
         changed = Boolean(reply.reset || owner.cursor !== reply.cursor || owner.error);
+        const follower = scrollFollowers.get(scroller);
+        if (changed && followBeforeUpdate && follower) follower.adjusting = true;
         if (reply.reset) {
           owner.items.clear();
           owner.details.clear();
@@ -316,7 +356,7 @@
       } finally {
         if (serial === generation) {
           loading = false;
-          if (changed) render();
+          if (changed) render(followBeforeUpdate);
           if (visible()) timer = setTimeout(poll, owner.catchingUp ? 100 : 1000);
         }
       }
@@ -332,12 +372,11 @@
         root.innerHTML = `<header class="engi-pull-request-panel-heading engi-agent-heading">
           <button type="button" class="engi-icon-button engi-pr-back" data-command="pr-back" title="Back to chat" aria-label="Back to chat">${icon("arrow-left")}</button></header>
           <section class="engi-agent-panel" aria-label="Agent activity"><p data-agent-error role="alert" hidden></p><p data-agent-empty></p><div class="engi-agent-items"></div></section>`;
-        panel().addEventListener("scroll", () => {
-          if (state) {
-            state.scrollTop = panel().scrollTop;
-            state.follow = panel().scrollHeight - panel().clientHeight - panel().scrollTop < 80;
-          }
-        }, { passive: true });
+        scrollTarget = root.closest('.engi-agent-group-list') || panel();
+        scrollTarget.addEventListener('scroll', onScroll, {passive:true});
+        scrollTarget.addEventListener('wheel', onScrollIntent, {passive:true});
+        scrollTarget.addEventListener('touchstart', onScrollIntent, {passive:true});
+        scrollTarget.addEventListener('pointerdown', onScrollIntent, {passive:true});
         ticker = setInterval(() => {
           if (!visible()) return;
           for (const node of root.querySelectorAll('.engi-agent-item[data-status="running"]')) {
@@ -347,7 +386,7 @@
         }, 1000);
       }
       const changed = model?.session !== nextModel.session;
-      const activated = nextModel.active && (!model?.active || changed);
+      const activated = nextModel.active && nextModel.working && (!model?.active || !model?.working || changed);
       if (changed) {
         generation++;
         clearTimeout(timer);
@@ -359,9 +398,9 @@
       model = nextModel;
       state = sessionState(model.session || "");
       render();
-      if (changed) panel().scrollTop = state.scrollTop;
+      if (changed && scrollTarget === panel()) scrollTarget.scrollTop = state.scrollTop;
       if (activated) poll();
-      if (!model.active) clearTimeout(timer);
+      if (!model.active || !model.working) clearTimeout(timer);
     }
     update.resume = visibility;
     update.pause = () => clearTimeout(timer);
@@ -371,6 +410,10 @@
       clearTimeout(timer);
       clearInterval(ticker);
       stopTerminals();
+      scrollTarget?.removeEventListener('scroll', onScroll);
+      scrollTarget?.removeEventListener('wheel', onScrollIntent);
+      scrollTarget?.removeEventListener('touchstart', onScrollIntent);
+      scrollTarget?.removeEventListener('pointerdown', onScrollIntent);
       document.removeEventListener("visibilitychange", visibility);
     };
     return update;

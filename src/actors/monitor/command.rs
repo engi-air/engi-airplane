@@ -1,4 +1,8 @@
 use super::*;
+pub struct NewConversationResult {
+    pub id: String,
+    pub color_error: Option<String>,
+}
 pub enum Command {
     CheckForUpdates { reply: tokio::sync::oneshot::Sender<Result<crate::domain::versions::Versions, String>> },
     LinearOAuth { client_id: Option<String>, reply: linear::Reply },
@@ -9,13 +13,16 @@ pub enum Command {
         pinned: bool,
         reply: tokio::sync::oneshot::Sender<Result<(), String>>,
     },
+    ConfigureAgent { session: String, model: String, effort: Option<String>, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
+    ColorAgent { session: String, color: String, only_if_unset: bool, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
     NameAgent { session: String, name: String, reply: tokio::sync::oneshot::Sender<Result<(), String>> },
     NewConversation {
         directory: String,
         name: Option<String>,
+        color: Option<String>,
         model: Option<String>,
         reasoning: Option<String>,
-        reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+        reply: tokio::sync::oneshot::Sender<Result<NewConversationResult, String>>,
     },
     Script {
         client: HistoryClient,

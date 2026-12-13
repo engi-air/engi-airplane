@@ -192,12 +192,12 @@
  async function send(event){
   try{
    if(['ready','size','expansion'].includes(event.type))return;
-   if(mode!=='live'&&event.type==='name_agent')throw Error('Switch Diagnostics to Live to rename an agent.');
-   if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action','pin_session'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return;}
+   if(mode!=='live'&&(event.type==='name_agent'||event.type==='color_agent'||event.type==='configure_agent'))throw Error('Switch Diagnostics to Live to edit an agent.');
+   if(mode!=='live'&&['submit','message','history','sent_messages','latest','seen','open','activate-application','interrupt','reset-credits','settings','repository-action','pin_session'].includes(event.type)){info('Switch Diagnostics to Live to interact with the agent.');return event.forward ? false : undefined;}
    if(mode!=='live'&&event.type==='script'&&event.request?.action!=='poll')throw Error('Switch Diagnostics to Live to run or control scripts.');
    if(event.type==='observe_chats')return await api('/api/command',event);
    if(event.type==='linear_issue') { if(mode!=='live')throw Error('Switch Diagnostics to Live to load Linear tasks.'); return await api('/api/command',event); }
-   if(event.type==='repository-action'||event.type==='pin_session'||event.type==='name_agent')return await api('/api/command',event);
+   if(event.type==='repository-action'||event.type==='pin_session'||event.type==='name_agent'||event.type==='color_agent'||event.type==='configure_agent')return await api('/api/command',event);
    if(event.type==='settings')return await api('/api/command',event);
    if(event.type==='copy'){
     if(navigator.clipboard)await navigator.clipboard.writeText(event.text);else{const input=document.createElement('textarea');input.value=event.text;document.body.append(input);input.select();document.execCommand('copy');input.remove();}return;
@@ -213,9 +213,9 @@
     return;
    }
    if(event.type==='message'){
-    if(pending.has(event.session))return;pending.set(event.session,event.text);
-    try{const delivery=api('/api/command',{...event,id:operationId()});if(snapshot)render(snapshot);await delivery;window.engi.messageResult(event.session,event.text,true,event.images);}
-    catch(error){window.engi.messageResult(event.session,event.text,false,event.images);throw error;}
+    if(pending.has(event.session))return false;pending.set(event.session,event.text);
+    try{const delivery=api('/api/command',{...event,id:operationId()});if(snapshot)render(snapshot);await delivery;if(!event.forward)window.engi.messageResult(event.session,event.text,true,event.images);}
+    catch(error){if(!event.forward)window.engi.messageResult(event.session,event.text,false,event.images);throw error;}
     finally{pending.delete(event.session);if(snapshot)render(snapshot);}return;
    }
    if(event.type==='reset-credits'){

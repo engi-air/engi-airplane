@@ -676,7 +676,8 @@
     const diffDialog = window.EngiViews.createDiffDialog(product, {icon, emit: message => emit(message)});
     const updateRightPanel = window.EngiViews.createRightPanel({icon, safeHTML, terminals: scriptTerminals,
       emit: message => emit(message),
-      isAgentVisible: id => !destroyed && (splitMode || compactPullRequest) && rightPanelTab === 'agent' && selectedSession === id,
+      isAgentVisible: id => !destroyed && (splitMode || compactPullRequest) && rightPanelTab === 'agent' &&
+        (selectedSession === id || Boolean(folderGroups.get(selectedSession)?.members.some(member => member.id === id))),
       openAgentDiff: file => {
         const entry = (snapshot.repositoryEntries || []).find(entry => entry.id === selectedSession);
         const source = snapshot.sessions.find(session => session.id === selectedSession)
@@ -857,6 +858,50 @@
     const splitResizeObserver = new ResizeObserver(updateSplitWidth);
     splitResizeObserver.observe(splitMenu);
     const repositoryRows=document.createElement('section');repositoryRows.className='engi-repository-entries';repositoryRows.setAttribute('aria-label','Inactive worktrees and pull requests');groups.after(repositoryRows);
+    const defaultAgentColors = ['#c5a5f2', '#72cdd4', '#e9a47f', '#9dcd8f', '#e79fbd', '#e0c270'];
+    const validAgentColor = value => /^#[0-9a-f]{6}$/i.test(value || '');
+    const paletteColors = [...defaultAgentColors, '#8eaff4', '#bccc83', '#ff928c', '#aeb4c6'];
+    const colorPickerMarkup = attribute => `<fieldset class="engi-agent-color-field"><legend>Color</legend><div class="engi-agent-palette" role="group" aria-label="Agent color">
+      ${paletteColors.map(color => `<button type="button" class="engi-agent-swatch" data-agent-swatch="${color}" style="--engi-swatch:${color}" aria-label="${color}" aria-pressed="false"></button>`).join('')}
+      <label class="engi-agent-custom-color">Custom…<input type="color" ${attribute} aria-label="Custom agent color" value="#c5a5f2"></label>
+    </div></fieldset>`;
+    function setAgentPickerColor(dialog, color) {
+      const picker = dialog.querySelector('.engi-agent-color-field');
+      const input = picker.querySelector('input[type="color"]');
+      input.value = validAgentColor(color) ? color : defaultAgentColors[0];
+      for (const button of picker.querySelectorAll('[data-agent-swatch]'))
+        button.setAttribute('aria-pressed', String(button.dataset.agentSwatch.toLowerCase() === input.value.toLowerCase()));
+      picker.classList.toggle('is-custom', !paletteColors.includes(input.value.toLowerCase()));
+    }
+    function wireAgentPicker(dialog) {
+      const picker = dialog.querySelector('.engi-agent-color-field');
+      picker.addEventListener('click', event => {
+        const swatch = event.target.closest('[data-agent-swatch]');
+        if (swatch) setAgentPickerColor(dialog, swatch.dataset.agentSwatch);
+      });
+      picker.querySelector('input[type="color"]').addEventListener('input', event => setAgentPickerColor(dialog, event.target.value));
+    }
+
+    let agentColors = {};
+    try { agentColors = JSON.parse(localStorage.getItem('engi.agentColors')) || {}; } catch {}
+    const migratedAgentColors = new Set();
+    const agentColor = (identity, number) => snapshot.agentColors?.[identity] || agentColors[identity] || defaultAgentColors[(number - 1) % defaultAgentColors.length];
+    function migrateAgentColors(value) {
+      if (!value.agentColors || options.preview) return;
+      for (const source of [...value.sessions, ...(value.repositoryEntries || [])]) {
+        const identity = source.savedSession?.id ? `codex:${source.savedSession.id}` : source.id;
+        if (value.agentColors[identity] || migratedAgentColors.has(identity) || !validAgentColor(agentColors[identity])) continue;
+        migratedAgentColors.add(identity);
+        Promise.resolve().then(() => emit({type:'color_agent', session:source.id, color:agentColors[identity], only_if_unset:true})).then(accepted => {
+          if (accepted === false) throw new Error('Could not migrate agent color');
+          delete agentColors[identity];
+          try { localStorage.setItem('engi.agentColors', JSON.stringify(agentColors)); } catch {}
+        }).catch(error => {
+          migratedAgentColors.delete(identity);
+          console.warn('Could not migrate agent color:', error);
+        });
+      }
+    }
     const newDialog = document.createElement('dialog');
     newDialog.className = 'engi-repository-operation engi-new-conversation';
     newDialog.setAttribute('aria-labelledby', 'engi-new-title');
@@ -868,6 +913,7 @@
         <div data-new-folders class="engi-new-folders"></div>
         <div data-new-agent-fields hidden>
           <label>Name<input data-new-agent-name autocomplete="off" maxlength="120" placeholder="Agent name"></label>
+          ${colorPickerMarkup('data-new-agent-color')}
           <label>Model</label>
           <details class="engi-new-model-picker" data-new-model-picker>
             <summary><span data-new-model-caption>Loading models…</span>${icon('chevron-down')}</summary>
@@ -888,37 +934,43 @@
         </div>
       </form>`;
     product.append(newDialog);
-    function positionNewAgentMenu() {
-      const picker = newDialog.querySelector('.engi-new-model-picker[open]');
+    wireAgentPicker(newDialog);
+    function positionAgentMenu(dialog) {
+      const picker = dialog.querySelector('.engi-new-model-picker[open]');
       const menu = picker?.querySelector('[role="listbox"]');
       if (!menu?.matches(':popover-open')) return;
       const anchor = picker.querySelector('summary').getBoundingClientRect();
       const gap = 6, margin = 8;
       const below = Math.max(0, innerHeight - anchor.bottom - gap - margin);
       const above = Math.max(0, anchor.top - gap - margin);
-      const desired = menu.hasAttribute('data-new-models') ? 240 : 220;
+      const desired = menu.matches('[data-new-models],[data-edit-models]') ? 240 : 220;
       const openAbove = below < desired && above > below;
       menu.style.width = `${Math.min(anchor.width, innerWidth - margin * 2)}px`;
       menu.style.left = `${Math.max(margin, Math.min(anchor.left, innerWidth - menu.offsetWidth - margin))}px`;
       menu.style.maxHeight = `${Math.min(desired, openAbove ? above : below)}px`;
       menu.style.top = `${openAbove ? anchor.top - gap - menu.offsetHeight : anchor.bottom + gap}px`;
     }
-    for (const picker of newDialog.querySelectorAll('.engi-new-model-picker')) {
-      const menu = picker.querySelector('[role="listbox"]');
-      picker.addEventListener('toggle', () => {
-        if (!picker.open || !newDialog.open) {
-          if (menu.matches(':popover-open')) menu.hidePopover();
-          return;
-        }
-        for (const other of newDialog.querySelectorAll('.engi-new-model-picker')) if (other !== picker) other.open = false;
-        if (!menu.matches(':popover-open')) menu.showPopover();
-        positionNewAgentMenu();
-      });
-      menu.addEventListener('toggle', event => {
-        if (event.newState === 'closed' && !menu.matches(':popover-open')) picker.open = false;
-      });
+    function wireAgentPickers(dialog) {
+      const position = () => positionAgentMenu(dialog);
+      for (const picker of dialog.querySelectorAll('.engi-new-model-picker')) {
+        const menu = picker.querySelector('[role="listbox"]');
+        picker.addEventListener('toggle', () => {
+          if (!picker.open || !dialog.open) {
+            if (menu.matches(':popover-open')) menu.hidePopover();
+            return;
+          }
+          for (const other of dialog.querySelectorAll('.engi-new-model-picker')) if (other !== picker) other.open = false;
+          if (!menu.matches(':popover-open')) menu.showPopover();
+          position();
+        });
+        menu.addEventListener('toggle', event => {
+          if (event.newState === 'closed' && !menu.matches(':popover-open')) picker.open = false;
+        });
+      }
+      dialog.addEventListener('scroll', position);
     }
-    newDialog.addEventListener('scroll', positionNewAgentMenu);
+    wireAgentPickers(newDialog);
+    const positionNewAgentMenu = () => positionAgentMenu(newDialog);
     window.addEventListener('resize', positionNewAgentMenu);
     const newDirectory = newDialog.querySelector('[data-new-directory]');
     let newFolderLookup = 0, newFolderTimer = null, newConversationId = null, newBusy = false;
@@ -977,6 +1029,7 @@
       setNewAgentMode(true, directory);
       newDirectory.value = directory;
       const group = folderGroups.get(selectedSession);
+      setAgentPickerColor(newDialog, defaultAgentColors[(group?.agents.length || 0) % defaultAgentColors.length]);
       newAgentName.value = `Agent ${(folderAgentNumbers.get(group?.key)?.length || group?.members.length || 0) + 1}`;
       newDialog.querySelector('[data-new-model-caption]').textContent = 'Loading models…';
       const models = newDialog.querySelector('[data-new-models]');
@@ -1012,6 +1065,16 @@
       error.textContent = message || '';
       error.hidden = !message;
     }
+    function showAgentColorWarning(message) {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'engi-repository-operation';
+      dialog.innerHTML = '<h2>Agent created</h2><p role="alert"></p><button type="button" class="engi-action">Close</button>';
+      dialog.querySelector('p').textContent = `The agent was created, but its color could not be saved: ${message}`;
+      dialog.querySelector('button').addEventListener('click', () => dialog.close());
+      dialog.addEventListener('close', () => dialog.remove(), {once:true});
+      product.append(dialog);
+      dialog.showModal();
+    }
     function lookupNewFolders() {
       clearTimeout(newFolderTimer);
       const serial = ++newFolderLookup, query = newDirectory.value;
@@ -1045,6 +1108,7 @@
         if (snapshot.sessions.some(session => session.id === newConversationId)) {
           const id = newConversationId; newConversationId = null; openSession(id);
         }
+        if (result.colorError) showAgentColorWarning(result.colorError);
       } catch (error) {
         newConversationError(error.message || 'Could not open the conversation.');
         if (!newDialog.open) { newDirectory.value = directory; newDialog.showModal(); }
@@ -1062,7 +1126,7 @@
       newDialog.showModal(); newDirectory.focus(); lookupNewFolders();
     });
     newDirectory.addEventListener('input', lookupNewFolders);
-    newDialog.addEventListener('submit', event => { event.preventDefault(); event.stopPropagation(); createNewConversation(newDirectory.value, newAgentMode ? {name:newAgentName.value.trim(),model:newAgentModel,...(newAgentReasoning ? {reasoning:newAgentReasoning} : {})} : null); });
+    newDialog.addEventListener('submit', event => { event.preventDefault(); event.stopPropagation(); createNewConversation(newDirectory.value, newAgentMode ? {name:newAgentName.value.trim(),color:newDialog.querySelector('[data-new-agent-color]').value,model:newAgentModel,...(newAgentReasoning ? {reasoning:newAgentReasoning} : {})} : null); });
     newDialog.addEventListener('click', event => {
       const model = event.target.closest('[data-new-agent-model]');
       if (model) selectNewAgentModel(model.dataset.newAgentModel);
@@ -1163,16 +1227,106 @@
     const agentNameDialog = document.createElement('dialog');
     agentNameDialog.className = 'engi-repository-operation';
     agentNameDialog.setAttribute('aria-labelledby', 'engi-agent-name-title');
-    agentNameDialog.innerHTML = `<h2 id="engi-agent-name-title">Rename agent</h2>
+    agentNameDialog.innerHTML = `<h2 id="engi-agent-name-title">Edit agent</h2>
       <form data-agent-name-form><input data-agent-name-input aria-label="Agent name" maxlength="120" required autocomplete="off">
+      ${colorPickerMarkup('data-agent-name-color')}
+      <div data-edit-agent-settings hidden>
+        <div data-edit-model-section><label>Model</label>
+        <details class="engi-new-model-picker" data-edit-model-picker><summary><span data-edit-model-caption></span>${icon('chevron-down')}</summary><div data-edit-models role="listbox" aria-label="Model" popover="auto"></div></details>
+        </div>
+        <div data-edit-reasoning-section><label>Reasoning</label><details class="engi-new-model-picker" data-edit-reasoning-picker><summary><span data-edit-reasoning-caption></span>${icon('chevron-down')}</summary><div data-edit-reasoning-options role="listbox" aria-label="Reasoning effort" popover="auto"></div></details></div>
+        <p data-edit-model-note class="engi-status-note" role="status" hidden></p>
+      </div>
       <p data-agent-name-error role="alert" hidden></p><div class="engi-dialog-actions">
       <button type="submit" class="engi-action" data-agent-name-save>Save</button>
       <button type="button" class="engi-action" data-agent-name-cancel>Cancel</button></div></form>`;
     product.append(agentNameDialog);
+    wireAgentPicker(agentNameDialog);
+    wireAgentPickers(agentNameDialog);
+    const positionEditAgentMenu = () => positionAgentMenu(agentNameDialog);
+    window.addEventListener('resize', positionEditAgentMenu);
     let agentNameTarget = null;
+    let editModels = [], editModel = '', editEffort = '', editModelDirty = false, editLookup = 0;
+    function selectEditModel(id, userChanged = false) {
+      const model = editModels.find(item => item.id === id);
+      if (!model) return;
+      editModel = id;
+      if (userChanged) editModelDirty = true;
+      agentNameDialog.querySelector('[data-edit-model-caption]').textContent = model.name;
+      for (const option of agentNameDialog.querySelectorAll('[data-edit-agent-model]'))
+        option.setAttribute('aria-selected', String(option.dataset.editAgentModel === id));
+      agentNameDialog.querySelector('[data-edit-model-picker]').open = false;
+      const efforts = model.reasoning || [];
+      agentNameDialog.querySelector('[data-edit-reasoning-section]').hidden = !efforts.length;
+      editEffort = efforts.find(item => item.id === editEffort)?.id ||
+        efforts.find(item => item.id === model.defaultReasoning)?.id || efforts[0]?.id || '';
+      const list = agentNameDialog.querySelector('[data-edit-reasoning-options]');
+      list.replaceChildren();
+      for (const effort of efforts) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'engi-new-model-option';
+        button.dataset.editAgentReasoning = effort.id;
+        button.textContent = effort.id[0].toUpperCase() + effort.id.slice(1);
+        button.title = effort.description || '';
+        button.setAttribute('role', 'option'); button.setAttribute('aria-selected', String(effort.id === editEffort));
+        list.append(button);
+      }
+      agentNameDialog.querySelector('[data-edit-reasoning-caption]').textContent = editEffort ? editEffort[0].toUpperCase() + editEffort.slice(1) : '';
+      agentNameDialog.querySelector('[data-edit-reasoning-picker]').open = false;
+    }
+    async function loadEditModels(source, target) {
+      const serial = ++editLookup, settings = agentNameDialog.querySelector('[data-edit-agent-settings]');
+      const note = agentNameDialog.querySelector('[data-edit-model-note]');
+      settings.hidden = false;
+      editModels = []; editModel = ''; editEffort = source.reasoningEffort || ''; editModelDirty = false;
+      const modelSection = agentNameDialog.querySelector('[data-edit-model-section]');
+      const reasoning = agentNameDialog.querySelector('[data-edit-reasoning-section]');
+      modelSection.hidden = true; reasoning.hidden = true;
+      note.hidden = false;
+      if (!source.canConfigureAgent) {
+        note.textContent = 'Model and reasoning can be changed for agents started by Engi.';
+        return;
+      }
+      note.textContent = 'Loading models…';
+      try {
+        const result = await emit({type:'settings',setting:{action:'agent_models'}});
+        if (serial !== editLookup || agentNameTarget !== target || !agentNameDialog.open) return;
+        if (!result?.models?.length) throw Error('No models are available.');
+        editModels = [...result.models];
+        if (source.modelId && !editModels.some(item => item.id === source.modelId)) {
+          editModels.unshift({id:source.modelId, name:source.model || source.modelId,
+            reasoning:source.reasoningEffort ? [{id:source.reasoningEffort}] : []});
+        }
+        const list = agentNameDialog.querySelector('[data-edit-models]');
+        list.replaceChildren();
+        for (const model of editModels) {
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'engi-new-model-option';
+          button.dataset.editAgentModel = model.id; button.textContent = model.name;
+          button.setAttribute('role', 'option'); list.append(button);
+        }
+        const preferred = editModels.find(item => item.id === source.modelId) || editModels.find(item => item.default) || editModels[0];
+        selectEditModel(preferred.id);
+        modelSection.hidden = false;
+        note.textContent = 'Changes apply to the next turn.';
+      } catch (error) {
+        if (serial === editLookup && agentNameTarget === target) note.textContent = error.message || 'Could not load models.';
+      }
+    }
     agentNameDialog.addEventListener('keydown', event => event.stopPropagation());
     agentNameDialog.addEventListener('click', event => {
+      const model = event.target.closest('[data-edit-agent-model]');
+      if (model) { selectEditModel(model.dataset.editAgentModel, true); return; }
+      const effort = event.target.closest('[data-edit-agent-reasoning]');
+      if (effort) { editEffort = effort.dataset.editAgentReasoning; editModelDirty = true; selectEditModel(editModel); return; }
       if (event.target.closest('[data-agent-name-cancel]') && !agentNameTarget?.pending) agentNameDialog.close();
+    });
+    agentNameDialog.addEventListener('close', () => {
+      ++editLookup;
+      for (const picker of agentNameDialog.querySelectorAll('.engi-new-model-picker')) {
+        picker.open = false;
+        const menu = picker.querySelector('[role="listbox"]');
+        if (menu.matches(':popover-open')) menu.hidePopover();
+      }
     });
     agentNameDialog.addEventListener('cancel', event => { if (agentNameTarget?.pending) event.preventDefault(); });
     agentNameDialog.addEventListener('submit', event => {
@@ -1187,17 +1341,35 @@
       agentNameDialog.querySelector('[data-agent-name-save]').disabled = true;
       const error = agentNameDialog.querySelector('[data-agent-name-error]');
       error.hidden = true;
-      Promise.resolve(emit({type:'name_agent', session:target.id, name})).then(accepted => {
+      const color = agentNameDialog.querySelector('[data-agent-name-color]').value;
+      const settings = editModelDirty ? {model:editModel, effort:editEffort || null,
+        label:editModels.find(item => item.id === editModel)?.name || editModel} : null;
+      let modelSaved = false, colorSaved = false;
+      Promise.resolve().then(() => settings ? emit({type:'configure_agent', session:target.id, model:settings.model, effort:settings.effort}) : true).then(accepted => {
+        if (accepted === false) throw new Error('Could not save model settings');
+        modelSaved = Boolean(settings);
+        return emit({type:'color_agent', session:target.id, color});
+      }).then(accepted => {
+        if (accepted === false) throw new Error('Could not save agent color');
+        colorSaved = true;
+        return emit({type:'name_agent', session:target.id, name});
+      }).then(accepted => {
         if (accepted === false) throw new Error('Could not save agent name');
         if (agentNameTarget !== target) return;
-        setSnapshot({...snapshot, agentNames:{...(snapshot.agentNames || {}), [target.key]:name}});
+        delete agentColors[target.key];
+        try { localStorage.setItem('engi.agentColors', JSON.stringify(agentColors)); } catch {}
+        setSnapshot({...snapshot, sessions:settings ? snapshot.sessions.map(session => session.id === target.id ? {...session,
+          modelId:settings.model, reasoningEffort:settings.effort,
+          model:settings.label + (settings.effort ? ' ' + settings.effort[0].toUpperCase() + settings.effort.slice(1) : '')} : session) : snapshot.sessions,
+          agentNames:{...(snapshot.agentNames || {}), [target.key]:name}, agentColors:{...(snapshot.agentColors || {}), [target.key]:color}});
         agentNameTarget = null;
         agentNameDialog.close();
       }).catch(failure => {
         if (agentNameTarget !== target) return;
         target.pending = false;
         agentNameDialog.querySelector('[data-agent-name-save]').disabled = false;
-        error.textContent = failure?.message || 'Could not save agent name';
+        const saved = [modelSaved ? 'Model settings' : '', colorSaved ? 'Color' : ''].filter(Boolean).join(' and ');
+        error.textContent = `${saved ? `${saved} saved. ` : ''}${failure?.message || 'Could not save agent name'}`;
         error.hidden = false;
       });
     });
@@ -1270,6 +1442,141 @@
       <button type="button" class="engi-session-menu-item" role="menuitem" data-chat-launch="monitor">${icon('engi')}<span>Resume</span></button>
       <button type="button" class="engi-session-menu-item" role="menuitem" data-chat-launch="monitor-new">${icon('plus')}<span>New chat</span></button>`;
     product.append(chatLaunchMenu);
+    const forwardMenu = document.createElement('div');
+    forwardMenu.className = 'engi-session-actions-popover engi-forward-menu';
+    forwardMenu.setAttribute('popover', 'auto');
+    forwardMenu.setAttribute('role', 'menu');
+    forwardMenu.setAttribute('aria-label', 'Forward message');
+    product.append(forwardMenu);
+    let forwardMessage = null;
+    let forwardTrigger = null;
+    forwardMenu.addEventListener('toggle', event => {
+      if (event.newState === 'closed' && !forwardMenu.matches(':popover-open')) {
+        forwardTrigger?.setAttribute('aria-expanded', 'false');
+        forwardTrigger = null;
+        forwardMessage = null;
+      }
+    });
+    function openForwardMenu(trigger, keyboard = false) {
+      const message = trigger.closest('.engi-message');
+      const group = folderGroups.get(selectedSession);
+      if (!message || !group) return;
+      const content = message.querySelector('.engi-user-card, [data-bind="content"]');
+      const text = message._engiForwardText ?? content?.innerText ?? '';
+      const imageSources = [...(content?.querySelectorAll('img') || [])];
+      forwardMessage = {group:group.key, text, imageSources};
+      forwardMenu.replaceChildren();
+      for (const agent of folderAgentModels(selectedSession)) {
+        const member = group.members.find(source => source.id === agent.id);
+        if (!member || tailKey(member) === message._engiForwardAuthor) continue;
+        const session = snapshot.sessions.find(source => source.id === agent.id);
+        const entry = snapshot.repositoryEntries?.find(source => source.id === agent.id);
+        const available = session ? !session.request && !session.sending &&
+          (session.authoritative !== false ? ['idle','finished','error'].includes(session.status) : Boolean(session.failure)) :
+          Boolean(entry?.directory && entry.worktree?.available !== false && !repositoryLaunchPending && snapshot.repositoryAction?.phase !== 'opening');
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'engi-session-menu-item';
+        button.setAttribute('role', 'menuitem'); button.dataset.forwardAgent = agent.id;
+        button.disabled = !available || (!text.trim() && !imageSources.length) || Array.from(text).length > 16000;
+        const label = document.createElement('span'); label.textContent = `Forward ${agent.label}`;
+        button.append(label);
+        if (!available) button.title = 'Agent cannot receive a message right now';
+        else if (button.disabled) button.title = 'This message cannot be forwarded';
+        forwardMenu.append(button);
+      }
+      const error = document.createElement('p'); error.className = 'engi-status-note';
+      error.dataset.forwardError = ''; error.setAttribute('role', 'alert'); error.hidden = true;
+      forwardMenu.append(error);
+      if (!forwardMenu.querySelector('button')) return;
+      closeSessionMenus();
+      forwardMenu.showPopover();
+      const anchor = trigger.getBoundingClientRect(), rect = forwardMenu.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = viewport?.offsetLeft || 0, top = viewport?.offsetTop || 0;
+      const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
+      forwardMenu.style.left = `${Math.max(left + 8, Math.min(anchor.right - rect.width, left + width - rect.width - 8))}px`;
+      forwardMenu.style.top = `${Math.max(top + 8, Math.min(anchor.top, top + height - rect.height - 8))}px`;
+      forwardTrigger = trigger;
+      trigger.setAttribute('aria-expanded', 'true');
+      if (keyboard) forwardMenu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+    }
+    async function forwardImage(image) {
+      if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image.src)) return image.src;
+      try {
+        const response = await fetch(image.src);
+        if (!response.ok) throw new Error('Could not read the message image.');
+        const blob = await response.blob();
+        return await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('Could not read the message image.'));
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        if (image.decode) await image.decode();
+        if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 16000000)
+          throw new Error('Could not read the message image.');
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+        canvas.getContext('2d').drawImage(image, 0, 0);
+        return canvas.toDataURL('image/png');
+      }
+    }
+    forwardMenu.addEventListener('click', async event => {
+      event.stopPropagation();
+      const button = event.target.closest('[data-forward-agent]');
+      const forward = forwardMessage;
+      const opener = forwardTrigger;
+      if (!button || button.disabled || !forward || folderGroups.get(selectedSession)?.key !== forward.group) return;
+      const buttons = [...forwardMenu.querySelectorAll('button')];
+      const previouslyDisabled = buttons.map(item => item.disabled);
+      for (const item of buttons) item.disabled = true;
+      const error = forwardMenu.querySelector('[data-forward-error]'); error.hidden = true;
+      let launching = null;
+      try {
+        const images = await Promise.all(forward.imageSources.map(forwardImage));
+        if (forwardMessage !== forward) return;
+        if (images.length > 4 || images.some(url => !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) ||
+            images.reduce((total, url) => total + atob(url.split(',')[1]).length, 0) > 4 * 1024 * 1024)
+          throw new Error('Forward up to 4 images totaling at most 4 MB.');
+        if (folderGroups.get(selectedSession)?.key !== forward.group) throw new Error('The task has changed.');
+        const id = button.dataset.forwardAgent;
+        const session = snapshot.sessions.find(source => source.id === id);
+        const entry = snapshot.repositoryEntries?.find(source => source.id === id);
+        if (session?.failure && session.authoritative === false && !session.request && !session.sending) {
+          if (!options.preview) { repositoryLaunchPending = id; repositoryLaunchPreserveDraft = true; launching = id; }
+          const delivery = requestRepository({action:'resume_session', session:id, message:forward.text, images});
+          setSnapshot(snapshot);
+          if (await delivery === false) throw new Error('Could not forward the message.');
+        } else if (session && !session.request && !session.sending && session.authoritative !== false && ['idle','finished','error'].includes(session.status)) {
+          const accepted = await emit({type:'message', session:id, text:forward.text, images, forward:true});
+          if (accepted === false) throw new Error('Could not forward the message.');
+        } else if (entry?.directory && entry.worktree?.available !== false && !repositoryLaunchPending && snapshot.repositoryAction?.phase !== 'opening') {
+          if (!options.preview) { repositoryLaunchPending = id; repositoryLaunchPreserveDraft = true; launching = id; }
+          const delivery = requestRepository({action:'start', candidate:id, message:forward.text, images});
+          renderRepositoryEntries();
+          if (await delivery === false) throw new Error('Could not forward the message.');
+        } else throw new Error('Agent cannot receive a message right now.');
+        if (forwardMenu.matches(':popover-open')) forwardMenu.hidePopover();
+        forwardMessage = null;
+      } catch (failure) {
+        if (launching && repositoryLaunchPending === launching) {
+          repositoryLaunchPending = null;
+          repositoryLaunchObserved = false;
+          repositoryLaunchPreserveDraft = false;
+          setSnapshot({...snapshot,sessions:snapshot.sessions.map(session =>
+            session.id === launching && session.authoritative === false && session.failure ? {...session,sending:false} : session)});
+        }
+        error.textContent = failure?.message || 'Could not forward the message.'; error.hidden = false;
+        buttons.forEach((item, index) => { item.disabled = previouslyDisabled[index]; });
+        if (!forwardMenu.matches(':popover-open') && opener?.isConnected && folderGroups.get(selectedSession)?.key === forward.group) {
+          forwardMessage = forward;
+          forwardTrigger = opener;
+          forwardMenu.showPopover();
+          opener.setAttribute('aria-expanded', 'true');
+        }
+      }
+    });
     let chatLaunchTrigger = null;
     let chatLaunchCandidate = null;
     let chatLaunchWasOpen = false;
@@ -1318,7 +1625,7 @@
     repositoryDialog.addEventListener('click',event=>{event.stopPropagation();const button=event.target.closest('button, input.engi-only-latest');if(!button||button.disabled)return;if(button.hasAttribute('data-repository-cancel'))requestRepository({action:'cancel'});if(button.dataset.repositoryChoice){button.disabled=true;const status=options.preview?previewRepositoryOperation:snapshot.repositoryAction;requestRepository({action:'confirm',id:status.plan.id,option:button.dataset.repositoryChoice,message:operationMessage});}});
     const expandedRepositoryEntries=new Set(),repositoryHistoryMode=new Set(),repositoryHistoryRequested=new Set(),repositoryHistoryErrors=new Map(),repositorySources=new Map();
     const repositoryStarting = new Set(), repositoryDrafts = new Map();
-    let repositoryLaunchPending = null, repositoryLaunchObserved = false;
+    let repositoryLaunchPending = null, repositoryLaunchObserved = false, repositoryLaunchPreserveDraft = false;
     function needsInitialRepositoryHistory(entry) {
       const history = entry?.history;
       return Boolean(entry?.savedSession && !repositoryHistoryRequested.has(entry.id) &&
@@ -1499,9 +1806,22 @@
     const visibleChatTails = new Map();
     const folderChoices = new Map(), folderAgentNumbers = new Map();
     let folderGroups = new Map();
+    function folderAgentModels(id) {
+      const group = folderGroups.get(id);
+      return (group?.agents || []).map(agent => {
+        const source = group.members.find(member => member.id === agent.id);
+        const identity = source?.savedSession?.id ? `codex:${source.savedSession.id}` : agent.id;
+        return {...agent, color:agentColor(identity, agent.number)};
+      });
+    }
     function decorateFolderModel(model) {
       const group = folderGroups.get(model.id);
-      model.agents = group?.agents || [];
+      model.compactChat = !splitMode;
+      model.agents = folderAgentModels(model.id);
+      if (model.approval) {
+        const agent = model.agents.find(item => item.id === model.id);
+        if (agent) model.approval = {...model.approval, agentLabel:agent.label, agentColor:agent.color};
+      }
       const source = group?.members.find(member => member.id === model.id);
       model.agentDirectory = source?.fullDirectory || source?.directory || null;
       if (group && !model.selected) {
@@ -1516,7 +1836,21 @@
     }
     function consolidateFolderChat(model) {
       const group = folderGroups.get(model.id);
-      if (!model.selected || !group || group.agents.length < 2) return;
+      if (!model.selected || !group || !group.agents.length) return;
+      const progressAgents = group.agents.flatMap(agent => {
+        const source = group.members.find(member => member.id === agent.id);
+        if (!source || source.status !== 'working' || source.request) return [];
+        const identity = tailKey(source);
+        return [{id:identity, label:agent.label, color:agentColor(identity, agent.number),
+          progress:source.interrupting ? 'Stopping…' : source.progress?.trim() || 'Thinking…'}];
+      });
+      if (progressAgents.length) model.progress = {...model.progress, agents:progressAgents};
+      else if (model.progress) model.progress = {...model.progress, agents:[]};
+      if (group.agents.length < 2) {
+        model.messages = {...model.messages, items:model.messages.items.map(item => ({...item,
+          forwardable:Boolean(item.id && item.role === 'user'), agentId:tailKey(group.members.find(member => member.id === group.agents[0].id))}))};
+        return;
+      }
       const streams = [], seen = new Set(), failures = [];
       let loading = false;
       const agents = [...group.agents].sort((a, b) =>
@@ -1550,11 +1884,15 @@
         if (source.id !== model.id) {
           visibleChatTails.set(identity, window.EngiViews.rememberVisibleTail(items, visibleChatTails.get(identity), source.conversation));
         }
-        streams.push({id:identity, label:agent.label, messages:items});
+        streams.push({id:identity, label:agent.label, color:agentColor(identity, agent.number), messages:items});
       }
       const items = window.EngiViews.mergeAgentMessages(streams);
       if (items.length) model.messages = {...model.messages, items:items.map(item => ({
         ...item, id:JSON.stringify([item.agentId, item.id]), history:true,
+        forwardable:Boolean(item.id && (item.role === 'user' || group.agents.some(agent => {
+          const member = group.members.find(source => source.id === agent.id);
+          return member && tailKey(member) !== item.agentId;
+        }))),
       }))};
       if (failures.length || loading) model.messages = {...model.messages, note:{loading:loading && !failures.length, failures}};
     }
@@ -1700,7 +2038,7 @@
     function closeSessionMenus(restoreFocus = false) {
       for (const menu of product.querySelectorAll('.engi-session-actions-popover:popover-open')) {
         menu.hidePopover();
-        const trigger = menu === chatLaunchMenu ? chatLaunchTrigger : menu.parentElement.querySelector('[data-session-menu-toggle]');
+        const trigger = menu === chatLaunchMenu ? chatLaunchTrigger : menu === forwardMenu ? forwardTrigger : menu.parentElement.querySelector('[data-session-menu-toggle]');
         trigger?.setAttribute('aria-expanded', 'false');
         if (restoreFocus) trigger?.focus({preventScroll: true});
       }
@@ -2259,7 +2597,7 @@
       if (value.repositoryAction?.phase === 'opening') repositoryLaunchObserved = true;
       else if (repositoryLaunchObserved || value.repositoryAction?.error ||
         (repositoryLaunchPending && !value.repositoryEntries?.some(entry => entry.id === repositoryLaunchPending) && !value.sessions?.some(session => session.id === repositoryLaunchPending))) {
-        if (repositoryLaunchObserved && repositoryLaunchPending && !value.repositoryAction?.error) {
+        if (repositoryLaunchObserved && repositoryLaunchPending && !value.repositoryAction?.error && !repositoryLaunchPreserveDraft) {
           discardImageDraft(repositoryLaunchPending);
           repositoryDrafts.delete(repositoryLaunchPending);
           drafts.delete(repositoryLaunchPending);
@@ -2267,8 +2605,10 @@
         }
         repositoryLaunchPending = null;
         repositoryLaunchObserved = false;
+        repositoryLaunchPreserveDraft = false;
       }
       if (!value || !Array.isArray(value.sessions)) return;
+      migrateAgentColors(value);
       observeChatMessages(value);
       const selectedSource = [...value.sessions, ...(value.repositoryEntries || [])].find(source => source.id === selectedSession);
       const selectedDirectory = (selectedSource?.fullDirectory || selectedSource?.directory || '').replace(/\/+$/, '');
@@ -2302,7 +2642,7 @@
       }
       const update=product.querySelector('.engi-update-link');
       const release=value.versions?.available;
-      const releaseUrl=typeof release?.url==='string'&&/^https:\/\/github\.com\/melsomino\/engi-airplane\/releases\/tag\/[^/?#]+$/.test(release.url);
+      const releaseUrl=typeof release?.url==='string'&&/^https:\/\/github\.com\/(?:melsomino|engi-air)\/engi-airplane\/releases\/tag\/[^/?#]+$/.test(release.url);
       const currentVersion=product.querySelector('.engi-version');
       currentVersion.hidden=false;
       text(currentVersion, snapshot.versions?.current || snapshot.version || '');
@@ -2538,6 +2878,7 @@
         const cachedScripts = scriptListings.get(selectedSession);
         const model = window.EngiViews.rightPanelModel(snapshot, selectedSession, {
           tab: rightPanelTab,
+          agents: folderAgentModels(selectedSession),
           scripts: cachedScripts?.source === scriptSource() ? cachedScripts : undefined,
         });
         model.scripts = {...model.scripts, files: model.scripts.files.map(file => ({
@@ -2585,7 +2926,14 @@
       sessionRail.hidden = !splitMode;
       if (!splitMode) return;
       // Requests stay in the selected chat; other sessions expose them in the rail.
-      const summaries = [...viewModel.sessions, ...viewModel.repositoryEntries].filter(model => isFolderRepresentative(model.id)).map(model => decorateFolderModel({...model, selected:false})).sort((a, b) => a.pinOrder - b.pinOrder).map(model => ({
+      const allModels = [...viewModel.sessions, ...viewModel.repositoryEntries];
+      const folderOrder = new Map();
+      for (const [index, model] of allModels.entries()) {
+        const key = folderGroups.get(model.id)?.key || model._key;
+        if (!folderOrder.has(key)) folderOrder.set(key, index);
+      }
+      const summaries = allModels.filter(model => isFolderRepresentative(model.id)).map(model => decorateFolderModel({...model, selected:false})).sort((a, b) =>
+        a.pinOrder - b.pinOrder || folderOrder.get(folderGroups.get(a.id)?.key || a._key) - folderOrder.get(folderGroups.get(b.id)?.key || b._key)).map(model => ({
         _key: folderGroups.get(model.id)?.key || model._key, id: model.id, title: model.title, filter: query, agents:window.EngiViews.agentRequestRows(model.agents, [...viewModel.sessions, ...viewModel.repositoryEntries], selectedSession),
         pinned: model.pinned, pinOrder: model.pinOrder,
         status: folderGroups.get(model.id)?.status || model.status, stopError: model.stopError, expanded: true, selected: false,
@@ -2744,6 +3092,51 @@
       if(document.hidden)queueMicrotask(run);else {requestAnimationFrame(run);timer=setTimeout(run,50);}
     }
     const approvalSizes = new WeakMap();
+    function approvalRows(rectangles) {
+      const rows = [];
+      for (const rect of rectangles) {
+        if (!rect.width || !rect.height) continue;
+        let row = rows.find(item => Math.abs(item.top - rect.top) < 1);
+        if (!row) { row = {top:rect.top, left:rect.left, right:rect.right}; rows.push(row); }
+        else { row.left = Math.min(row.left, rect.left); row.right = Math.max(row.right, rect.right); }
+      }
+      return rows;
+    }
+    function approvalTitleRows(title) {
+      const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      const rectangles = [];
+      while (walker.nextNode()) {
+        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+        rectangles.push(...range.getClientRects());
+      }
+      return approvalRows(rectangles);
+    }
+    function approvalTitleLines(title) {
+      const walker = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+      const lines = [];
+      let words = 0;
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (const match of node.data.matchAll(/\S+/gu)) {
+          if (++words > 256) return null;
+          const range = document.createRange();
+          range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length);
+          for (const rect of range.getClientRects()) {
+            let line = lines.find(item => Math.abs(item.top - rect.top) < 1);
+            if (!line) { line = {top:rect.top, words:[]}; lines.push(line); }
+            line.words.push(match[0]);
+          }
+        }
+      }
+      return lines.sort((a, b) => a.top - b.top).map(line => line.words.join(' '));
+    }
+    function approvalActionRows(actions) {
+      if (!actions) return [];
+      const controls = [...actions.children].flatMap(element =>
+        getComputedStyle(element).display === 'contents' ? [...element.children] : [element]);
+      return approvalRows(controls.filter(element => element.classList.contains('engi-action'))
+        .flatMap(element => [...element.getClientRects()]));
+    }
     function fitApprovals() {
       for (const card of product.querySelectorAll('.engi-approval')) {
         if (!card.getClientRects().length) continue;
@@ -2767,6 +3160,19 @@
           const style = getComputedStyle(card);
           const inset = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, name) => sum + parseFloat(style[name]), 0);
           card.style.width = Math.ceil(contentWidth + inset + 1) + 'px';
+          // A title containing the agent name has several inline fragments.
+          // Measure the resulting balanced lines together, then trim empty space
+          // only when the title and action buttons keep their existing line counts.
+          const titleRows = approvalTitleRows(title), actionRows = approvalActionRows(actions);
+          const compact = Math.ceil(Math.max(0, ...[...titleRows, ...actionRows].map(row => row.right - row.left)) + inset + 1);
+          const fitted = card.style.width;
+          if (compact < card.getBoundingClientRect().width - 1) {
+            const lines = approvalTitleLines(title);
+            if (lines) {
+              card.style.width = compact + 'px';
+              if (!window.EngiViews.core.equal(approvalTitleLines(title), lines) || approvalActionRows(actions).length !== actionRows.length) card.style.width = fitted;
+            }
+          }
         }
         approvalSizes.set(card, {key, width: card.style.width});
       }
@@ -2952,6 +3358,12 @@
     const resize=new ResizeObserver(scheduleLayout);resize.observe(list);resize.observe(product.querySelector('.engi-footer'));resize.observe(groups);
     list.addEventListener('scroll',()=>{product.querySelector('.engi-backdrop').style.transform=`translate3d(0,${-list.scrollTop}px,0)`;},{passive:true});
     product.addEventListener('mousedown', event => {
+      if (event.button === 0 && event.target.closest('.engi-session-footer .engi-agent-chip') &&
+          document.activeElement?.matches('.engi-compose-input')) {
+        // Keep the editor focused until click switches the recipient; blurring it
+        // during mouse-down can re-render the chat before mouse-up reaches the chip.
+        event.preventDefault();
+      }
       if (!options.native || !root.classList.contains('engi-preview-detached') || event.button !== 0) return;
       const header = event.target.closest('.engi-brand, .engi-settings-header');
       const chatHeader = root.classList.contains('engi-session-mode') && event.target.closest('.engi-row');
@@ -2979,6 +3391,8 @@
     }
     product.addEventListener('click',event=>{
       if(event.target.closest('.engi-settings-screen'))return;
+      const messageMenu = event.target.closest('[data-message-menu]');
+      if (messageMenu) { openForwardMenu(messageMenu, event.detail === 0); return; }
       const renameAgent = event.target.closest('[data-rename-agent]');
       if (renameAgent) {
         const id = renameAgent.dataset.renameAgent;
@@ -2988,10 +3402,12 @@
         if (!source || !agent) return;
         agentNameTarget = {id, key:source.savedSession?.id ? `codex:${source.savedSession.id}` : id, pending:false};
         agentNameDialog.querySelector('[data-agent-name-input]').value = agent.label;
+        setAgentPickerColor(agentNameDialog, agentColor(agentNameTarget.key, agent.number));
         agentNameDialog.querySelector('[data-agent-name-error]').hidden = true;
         agentNameDialog.querySelector('[data-agent-name-save]').disabled = false;
         agentNameDialog.showModal();
         agentNameDialog.querySelector('[data-agent-name-input]').focus();
+        loadEditModels(source, agentNameTarget);
         return;
       }
       const addAgent = event.target.closest('[data-command="new-folder-agent"]');
@@ -3891,6 +4307,7 @@
       for (const id of imageDrafts.keys()) discardImageDraft(id);
       window.removeEventListener('resize', dismissMenusForResize);
       window.removeEventListener('resize', positionNewAgentMenu);
+      window.removeEventListener('resize', positionEditAgentMenu);
       window.visualViewport?.removeEventListener('resize', dismissMenusForResize);
       destroyed = true;
       screenSwipe = null;

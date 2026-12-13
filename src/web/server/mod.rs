@@ -1139,6 +1139,8 @@ enum Input {
     LinearIssue { session: String, identifier: Option<String>, #[serde(default)] force: bool },
     PinSession { session: String, pinned: bool },
     NameAgent { session: String, name: String },
+    ConfigureAgent { session: String, model: String, effort: Option<String> },
+    ColorAgent { session: String, color: String, #[serde(default)] only_if_unset: bool },
     #[serde(rename = "repository-action")]
     RepositoryAction {
         request: crate::domain::repository_action::Request,
@@ -1237,6 +1239,14 @@ async fn dispatch(context: &ContextState, device: &Device, input: Input) -> Resu
                     && current.ingress == device.ingress && current.expires > std::time::Instant::now())
             };
             anyhow::ensure!(authorized && context.ingress_available(device.ingress), "Session expired");
+            return Ok(json!({"accepted":true}));
+        }
+        Input::ConfigureAgent { session, model, effort } => {
+            context.monitor.configure_agent(session, model, effort).await.map_err(anyhow::Error::msg)?;
+            return Ok(json!({"accepted":true}));
+        }
+        Input::ColorAgent { session, color, only_if_unset } => {
+            context.monitor.color_agent(session, color, only_if_unset).await.map_err(anyhow::Error::msg)?;
             return Ok(json!({"accepted":true}));
         }
         Input::NameAgent { session, name } => {

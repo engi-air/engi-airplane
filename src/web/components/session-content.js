@@ -72,9 +72,33 @@
 
     function updateProgress(root, model, previous = null) {
       if (equal(model, previous)) return;
+      if (model.agents?.length) {
+        root.style.display = 'contents';
+        const rows = model.agents.map(agent => {
+          const row = document.createElement('div');
+          row.className = 'engi-preview-work-row engi-agent-progress-row';
+          const status = document.createElement('p');
+          status.className = 'engi-work-status engi-agent-work-status';
+          status.setAttribute('role', 'status');
+          const name = document.createElement('span');
+          name.className = 'engi-agent-work-name';
+          name.textContent = agent.label;
+          if (/^#[0-9a-f]{6}$/i.test(agent.color || '')) name.style.color = agent.color;
+          const text = document.createElement('span');
+          text.className = 'engi-work-text';
+          text.textContent = Array.from(agent.progress).slice(0, 512).join('');
+          status.title = `${agent.label} ${text.textContent}`;
+          status.setAttribute('aria-label', status.title);
+          status.append(name, text);
+          row.append(status);
+          return row;
+        });
+        root.replaceChildren(...rows);
+        return;
+      }
       const structureChanged = previous === null || model.status !== previous.status ||
         model.selected !== previous.selected || Boolean(model.request) !== Boolean(previous.request) ||
-        model.interrupted !== previous.interrupted;
+        model.interrupted !== previous.interrupted || Boolean(previous.agents?.length);
       root.style.display = 'contents';
       if (structureChanged) {
         root.innerHTML = progressMarkup(model);

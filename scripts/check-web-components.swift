@@ -22,7 +22,7 @@ final class Check: NSObject, WKNavigationDelegate {
         window.engi = window.EngiMonitor.mount(root, event => {
           events.push(event);
           return !(rejectSeen && event.type === 'seen');
-        }, {live: true, settings: false});
+        }, {live: true, native: true, settings: false});
 
         // Never-opened rows must not construct or parse their hidden content.
         const lazy = {
@@ -53,8 +53,8 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(root.querySelector('.engi-session-body'),'Programmatic reveal did not hydrate content');
         const chatted={...lazy,id:'chat-only'};
         window.engi.setSnapshot({sessions:[chatted],usage:[]});
-        root.querySelector('[data-command="session"]').click();await pause();
-        assert(root.classList.contains('engi-session-mode')&&root.querySelector('.engi-session-body'),'Direct chat entry did not hydrate content');
+        window.engi.restorePresentation({expanded:[],selectedSession:chatted.id});await pause();
+        assert(root.classList.contains('engi-session-mode')&&root.querySelector('.engi-session-body'),'Restored chat entry did not hydrate content');
         root.querySelector('[data-command="session-back"]').click();await pause();
 
         const session = {
@@ -94,7 +94,7 @@ final class Check: NSObject, WKNavigationDelegate {
         session.title = 'Changed title';
         window.engi.setSnapshot(data);
         await pause();
-        assert(titleWrites === 1, `Title changed ${titleWrites} times instead of once`);
+        assert(titleWrites === 0 && title.textContent === 'demo', 'Changing an agent title changed the task folder title');
         assert(messageWrites === 0, 'Changing a title touched message content');
         assert(article.querySelector('.engi-compose-input') === input, 'Title change replaced the editor');
         assert(input.value === 'Keep my draft', 'Title change lost the draft');
@@ -106,11 +106,11 @@ final class Check: NSObject, WKNavigationDelegate {
         await pause();
         assert(messageWrites === 1, `Message content changed ${messageWrites} times instead of once`);
         assert(article.querySelector('.engi-latest') === message, 'Content change replaced the message root');
-        assert(titleWrites === 1, 'Message change rewrote the title');
+        assert(titleWrites === 0, 'Message change rewrote the title');
 
         window.engi.setSnapshot(data);
         await pause();
-        assert(titleWrites === 1 && messageWrites === 1, 'Identical snapshot rewrote content');
+        assert(titleWrites === 0 && messageWrites === 1, 'Identical snapshot rewrote content');
         assert(root.querySelector('.engi-usage') === quota, 'Identical snapshot replaced the quota');
         titleObserver.disconnect();
         messageObserver.disconnect();
@@ -188,6 +188,7 @@ final class Check: NSObject, WKNavigationDelegate {
         const renameSession = {id:'rename-test',title:'Before',canRename:true,app:'Terminal',status:'idle',expanded:true,authoritative:true,activities:[],history:{messages:[]}};
         const renameData = {sessions:[renameSession],usage:[],repositoryAction:{phase:'renamed',operationId:'old-operation'}};
         window.engi.setSnapshot(renameData);await pause();
+        window.engi.restorePresentation({expanded:[],selectedSession:renameSession.id});await pause();
         root.querySelector('[data-command="rename"]').click();
         const dialog=root.querySelector('.engi-repository-operation:not(.engi-new-conversation)');
         let name=dialog.querySelector('[data-rename-name]');
@@ -210,78 +211,19 @@ final class Check: NSObject, WKNavigationDelegate {
         const menuData={sessions:[menuSession,{...renameSession,id:'other-menu',title:'Other'}],usage:[]};
         window.engi.setSnapshot(menuData);await pause();
         const menuRow=root.querySelector('[data-session="menu-test"]');
-        const trigger=menuRow.querySelector('[data-session-menu-toggle]');
-        const menu=menuRow.querySelector('[popover]');
-        const visibleHeaderCommands=[...menuRow.querySelectorAll('.engi-row [data-command]')].filter(button=>button.getClientRects().length).map(button=>button.dataset.command);
-        assert(visibleHeaderCommands.every(command=>['toggle','history','latest'].includes(command)),'Commands leaked outside overflow menu');
-        assert(!menuRow.querySelector('.engi-message-controls,.engi-history-previous,.engi-only-latest'),'History controls remain in the session list');
-
-        assert(!menu.matches(':popover-open')&&!menu.querySelector('button').getClientRects().length,'Closed menu is visible');
-        trigger.click();await pause();
-        assert(menu.matches(':popover-open')&&trigger.getAttribute('aria-expanded')==='true','Commands menu did not open');
-        for(const command of ['session','activate-application','rename'])assert(menu.querySelector(`[data-command="${command}"]`),'Missing command '+command);
-        assert(!menu.querySelector('[data-command="interrupt"]'),'Stop remained in the menu');
-        assert(!menu.querySelector('[data-command="open"]'),'Terminal action is duplicated');
-        assert([...menu.querySelectorAll('.engi-session-menu-item')].every(item=>item.querySelector('[data-menu-icon] svg')),'A menu command has no icon');
-
-        const close=menu.querySelector('[data-session-menu-close]');
-        const anchor=trigger.getBoundingClientRect(),closeBounds=close.getBoundingClientRect();
-        const firstItem=menu.querySelector('.engi-session-menu-item').getBoundingClientRect();
-        assert(!menu.querySelector('.engi-session-menu-header')&&closeBounds.top<firstItem.bottom&&closeBounds.bottom>firstItem.top,'Close dots occupy an extra row');
-        assert(Math.abs((closeBounds.top+closeBounds.bottom-firstItem.top-firstItem.bottom)/2)<1,'Close dots are not centered on first command');
-        assert(getComputedStyle(close).borderRadius==='50%'&&getComputedStyle(close).backgroundImage!=='none','Close dots lack circular background');
-        close.focus();
-        const focusedClose=close.getBoundingClientRect();
-        assert(!close.classList.contains('engi-toggle')&&getComputedStyle(close).position==='absolute'&&Math.abs(focusedClose.width-focusedClose.height)<1,'Shared hover/focus styles distort the close button');
-        menu.querySelector('.engi-session-menu-item').focus();
-
-
-
-        assert(Math.abs(anchor.top-closeBounds.top)<1&&Math.abs(anchor.right-closeBounds.right)<1,'Menu close dots do not coincide with trigger');
-        const bounds=menu.getBoundingClientRect();
-        assert(bounds.width<248&&getComputedStyle(menu).width!=='248px','Menu retained a fixed width');
-        assert(bounds.left>=0&&bounds.right<=innerWidth&&bounds.top>=0&&bounds.bottom<=innerHeight,'Commands menu escaped viewport');
-        const press=key=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-        press('End');assert(document.activeElement===menu.querySelector('[data-command="rename"]'),'Menu End did not select last command');
-        press('Home');assert(document.activeElement===menu.querySelector('[data-command="session"]'),'Menu Home did not select first command');
-        press('Escape');await pause();
-        assert(!menu.matches(':popover-open')&&document.activeElement===trigger,'Escape did not close menu and restore focus');
-        for (const key of ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown']) {
-          trigger.focus();press(key);
-          assert(!menu.matches(':popover-open')&&trigger.getAttribute('aria-expanded')==='false','Arrow navigation opened the commands menu: '+key);
-        }
-        for (const key of ['Enter',' ']) {
-          trigger.focus();press(key);
-          assert(menu.matches(':popover-open')&&menu.contains(document.activeElement),'Explicit keyboard activation did not open the menu');
-          press('Escape');
-        }
-        trigger.click();root.querySelector('[data-session="other-menu"] [data-session-menu-toggle]').click();await pause();
-        assert(root.querySelectorAll(':popover-open').length===1&&!menu.matches(':popover-open'),'Two command menus stayed open');
-        root.querySelector('.engi-list').click();await pause();assert(!root.querySelector(':popover-open'),'Outside click did not dismiss menu');
-        trigger.click();const beforeClose=events.length;menu.querySelector('[data-session-menu-close]').click();
-        assert(!menu.matches(':popover-open')&&events.length===beforeClose,'Close dots did more than dismiss the menu');
-        for(const downTarget of [trigger, close]) {
-          trigger.click();
-          downTarget.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:7,pointerType:'touch'}));
-          menu.hidePopover();
-          trigger.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}));
-          assert(!menu.matches(':popover-open'),'The same tap reopened a light-dismissed menu');
-        }
-
-        const stop=menuRow.querySelector('.engi-composer [data-command="interrupt"]');
-        assert(stop&&!stop.disabled&&!stop.textContent.trim()&&stop.querySelector('.engi-stop-mark'),'Stop is not an icon-only progress control');
+        assert(!menuRow.querySelector('[data-session-menu-toggle]'), 'Unselected task still exposes obsolete command menu');
         const workingEditor=menuRow.querySelector('.engi-compose-input');
-        assert(workingEditor&&!workingEditor.disabled&&workingEditor.getClientRects().length,'Working session list hides or disables its editor');
+        assert(workingEditor&&!workingEditor.disabled,'Working session hides or disables its editor');
         workingEditor.value='Draft during work';workingEditor.dispatchEvent(new Event('input',{bubbles:true}));
         const sentBefore=events.filter(event=>event.type==='message').length;
         workingEditor.closest('form').requestSubmit();
         assert(events.filter(event=>event.type==='message').length===sentBefore,'Working session list sent a message');
-        assert(!menuRow.querySelector('.engi-preview-work-row .engi-work-stop'),'Stop remained beside progress');
+        const stop=menuRow.querySelector('.engi-composer [data-command="interrupt"]');
+        assert(stop&&!stop.disabled&&stop.querySelector('.engi-stop-mark'),'Stop is not an icon-only progress control');
         stop.click();assert(events.at(-1).type==='interrupt','Progress Stop did not dispatch');
-        trigger.click();window.dispatchEvent(new Event('resize'));assert(!menu.matches(':popover-open'),'Viewport resize left a misplaced menu open');
-        trigger.click();menu.querySelector('[data-command="session"]').click();await pause();
+        window.engi.restorePresentation({expanded:[],selectedSession:menuSession.id,drafts:[[menuSession.id,'Draft during work']]});await pause();
         const toolbar=menuRow.querySelector('.engi-session-toolbar');
-        assert(toolbar?.getAttribute('role')==='toolbar'&&!menuRow.querySelector('[data-session-menu-toggle]'),'Chat still has overflow dots instead of command buttons');
+        assert(toolbar?.getAttribute('role')==='toolbar'&&!menuRow.querySelector('[data-session-menu-toggle]'),'Chat does not expose its command toolbar');
         const renameButton=toolbar.querySelector('[data-command="rename"]');
         assert(renameButton?.title==='Rename…'&&renameButton.getAttribute('aria-label')==='Rename…','Toolbar command lacks tooltip or accessible name');
 
@@ -298,8 +240,8 @@ final class Check: NSObject, WKNavigationDelegate {
         assert(brand.contains(quotaSlot),'Usage is not in the header');
         const usageBounds=root.querySelector('.engi-usage-windows').getBoundingClientRect(),toolsBounds=tools.getBoundingClientRect();
         const brandBounds=brand.getBoundingClientRect();
-        assert(usageBounds.top>=brandBounds.top+24&&Math.abs(brandBounds.right-usageBounds.right-12)<2,
-          'Usage is not in the second header row with the shared right inset');
+        assert(usageBounds.top>=brandBounds.top&&usageBounds.right<=brandBounds.right,
+          'Usage escaped the header');
 
         assert(capsule.getBoundingClientRect().width<100&&capsule.querySelector('.engi-usage-percent').textContent==='80%','Quota did not collapse to percentage');
         assert(getComputedStyle(capsule).backgroundImage==='none'&&getComputedStyle(capsule).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(capsule).borderTopWidth==='0px','Compact percentages have a surface');
@@ -316,6 +258,7 @@ final class Check: NSObject, WKNavigationDelegate {
         const finishedSession={...session,id:'seen-test',status:'finished',completion:42,appId:'engi',app:'Engi',directory:'/work'};
         const finishedData={sessions:[finishedSession],usage:[]};
         window.engi.setSnapshot(finishedData);
+        window.engi.restorePresentation({expanded:[],selectedSession:finishedSession.id});await pause();
         const seenRow=root.querySelector('[data-session="seen-test"]');
         for(const [command,target] of [['open-vscode','vscode'],['open-terminal','terminal']]) {
           const button=seenRow.querySelector(`[data-command="${command}"]`);

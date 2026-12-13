@@ -51,9 +51,14 @@
     const selectedTab = tabs.some(tab => tab._key === panel.tab) ? panel.tab : tabs[0]?._key;
     for (const tab of tabs) tab.selected = tab._key === selectedTab;
     const scripts = window.EngiViews.runPanelModel(snapshot, selectedSession, panel.scripts);
-    const runningAction = session?.activities?.findLast(activity =>
-      activity.type === 'action' && activity.current && activity.status === 'running');
-    const agent = {session: selectedSession, active: selectedTab === 'agent', working: ['working', 'waiting'].includes(session?.status), current: runningAction?.text || ''};
+    const agents = (panel.agents || (selectedSession ? [{id:selectedSession, label:'Agent'}] : [])).map(member => {
+      const source = (snapshot.sessions || []).find(item => item.id === member.id);
+      const runningAction = source?.activities?.findLast(activity =>
+        activity.type === 'action' && activity.current && activity.status === 'running');
+      return {session:member.id, label:member.label, color:member.color, active:selectedTab === 'agent',
+        working:['working', 'waiting'].includes(source?.status), current:runningAction?.text || ''};
+    });
+    const agent = {agents};
     return {items, tabs, scripts, agent, loading: Boolean(snapshot.loading || session?.pullRequest?.loading)};
   };
 
@@ -63,7 +68,30 @@
     const panelId = `engi-right-panel-${++panelSerial}`;
     const updatePullRequest = window.EngiViews.createPullRequestView(environment);
     const updateRun = window.EngiViews.createRunPanel(environment);
-    const updateAgent = window.EngiViews.createAgentPanel(environment);
+    const agentPanels = new Map();
+    function updateAgents(container, agents) {
+      const retained = new Set(agents.map(agent => agent.session));
+      for (const [id, record] of agentPanels) if (!retained.has(id)) {
+        record.update.dispose(); record.element.remove(); agentPanels.delete(id);
+      }
+      let cursor = container.firstElementChild;
+      for (const agent of agents) {
+        let record = agentPanels.get(agent.session);
+        if (!record) {
+          const element = document.createElement('section');
+          element.className = 'engi-agent-group';
+          element.innerHTML = '<h3></h3><div class="engi-agent-group-content"></div>';
+          record = {element, update:window.EngiViews.createAgentPanel(environment)};
+          agentPanels.set(agent.session, record);
+        }
+        const heading = record.element.querySelector('h3');
+        heading.textContent = agent.label;
+        heading.style.color = /^#[0-9a-f]{6}$/i.test(agent.color || '') ? agent.color : '';
+        if (record.element !== cursor) container.insertBefore(record.element, cursor);
+        cursor = record.element.nextElementSibling;
+        record.update(record.element.querySelector('.engi-agent-group-content'), agent);
+      }
+    }
     function updateTab(root, model, previous = null) {
       if (previous === null) {
         root.type = 'button';
@@ -93,7 +121,7 @@
           </header>
           <div class="engi-right-panel-view engi-pull-request-view" role="tabpanel"></div>
           <div class="engi-right-panel-view engi-run-view" role="tabpanel"></div>
-          <div class="engi-right-panel-view engi-agent-view" role="tabpanel"></div>`;
+          <div class="engi-right-panel-view engi-agent-view" role="tabpanel"><header class="engi-pull-request-panel-heading engi-agent-heading"><button type="button" class="engi-icon-button engi-pr-back" data-command="pr-back" title="Back to chat" aria-label="Back to chat">${environment.icon('arrow-left')}</button></header><div class="engi-agent-group-list"></div></div>`;
       }
       const tabs = root.querySelector('.engi-panel-tabs');
       updateList(tabs, model.tabs || [], previous?.tabs, updateTab, 'button');
@@ -112,11 +140,11 @@
       updatePullRequest(requestView, {items: model.items, loading: model.loading},
         previous ? {items: previous.items, loading: previous.loading} : null);
       updateRun(runView, model.scripts || {files: []}, previous ? previous.scripts || {files: []} : null);
-      updateAgent(agentView, model.agent || {session: null, active: false});
+      updateAgents(agentView.querySelector('.engi-agent-group-list'), model.agent?.agents || []);
     }
-    update.resume = () => updateAgent.resume();
-    update.pause = () => updateAgent.pause();
-    update.dispose = () => updateAgent.dispose();
+    update.resume = () => { for (const record of agentPanels.values()) record.update.resume(); };
+    update.pause = () => { for (const record of agentPanels.values()) record.update.pause(); };
+    update.dispose = () => { for (const record of agentPanels.values()) record.update.dispose(); agentPanels.clear(); };
     return update;
   };
 })();

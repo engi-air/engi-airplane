@@ -72,6 +72,7 @@ pub struct Notice {
 pub struct State {
     pub pinned_sessions: Vec<String>,
     pub agent_names: std::collections::HashMap<String, String>,
+    pub agent_colors: std::collections::HashMap<String, String>,
     pub linear: super::linear::Snapshot,
     pub linear_selection: HashMap<HistoryClient, String>,
     pub frontend_reload: u64,

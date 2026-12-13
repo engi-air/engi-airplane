@@ -7,7 +7,7 @@ use tokio::{io::AsyncReadExt, time::Instant};
 const INTERVAL: Duration = Duration::from_secs(3600);
 const RETRY: Duration = Duration::from_secs(900);
 const LIMIT: usize = 1024 * 1024;
-const ENDPOINT: &str = "https://api.github.com/repos/melsomino/engi-airplane/releases/latest";
+const ENDPOINT: &str = "https://api.github.com/repos/engi-air/engi-airplane/releases/latest";
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Cache {
     latest: Option<Release>,
@@ -242,7 +242,7 @@ mod tests {
         let release=release(br#"{"tag_name":"v0.4.0","draft":false,"prerelease":false,"html_url":"https://untrusted.example/"}"#).unwrap().unwrap();
         assert_eq!(
             release.url,
-            "https://github.com/melsomino/engi-airplane/releases/tag/v0.4.0"
+            "https://github.com/engi-air/engi-airplane/releases/tag/v0.4.0"
         );
         for bytes in [
             br#"{"message":"rate limited"}"#.as_slice(),
@@ -274,7 +274,7 @@ mod tests {
                 .available
                 .unwrap()
                 .url
-                .starts_with("https://github.com/melsomino/engi-airplane/releases/tag/")
+                .starts_with("https://github.com/engi-air/engi-airplane/releases/tag/")
         );
         assert!(load(&path, 0).is_none());
         save(

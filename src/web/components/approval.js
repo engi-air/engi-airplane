@@ -79,6 +79,17 @@
       const oldRequest = previous?.request;
       const newRequest = previous === null || request.context !== oldRequest.context;
       if (newRequest) initialize(root, model);
+      const title = root.querySelector('.engi-question-title');
+      let agent = title?.querySelector(':scope > .engi-request-agent');
+      if (title && model.agentLabel) {
+        if (!agent) {
+          agent = document.createElement('span');
+          agent.className = 'engi-request-agent';
+          title.prepend(agent);
+        }
+        agent.textContent = `${model.agentLabel} `;
+        agent.style.color = /^#[0-9a-f]{6}$/i.test(model.agentColor || '') ? model.agentColor : '';
+      } else agent?.remove();
 
       const busy = request.phase === 'sending' || request.phase === 'reconciling';
       const disabled = !request.enabled || busy;

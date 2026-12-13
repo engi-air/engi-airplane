@@ -36,6 +36,16 @@ fn publish(publisher: &Publisher, state: &mut State, github: &crate::app::github
     state.github = github.status();
     publisher.send_replace(Arc::new(state.clone()));
 }
+async fn finish_new_conversation(
+    result: Result<String, String>, color: Option<String>, colors: &mut agent_names::Store,
+) -> Result<command::NewConversationResult, String> {
+    let id = result?;
+    let color_error = match color {
+        Some(color) => colors.set(format!("codex:{id}"), color).await.err().map(|error| error.to_string()),
+        None => None,
+    };
+    Ok(command::NewConversationResult { id, color_error })
+}
 pub(crate) async fn run(
     mut rx: mpsc::Receiver<Command>,
     published: impl Into<Publisher>,
@@ -49,6 +59,8 @@ pub(crate) async fn run(
     state.pinned_sessions = pins.entries.clone();
     let mut names = agent_names::Store::load().await;
     state.agent_names = names.entries.clone();
+    let mut colors = agent_names::Store::load_colors().await;
+    state.agent_colors = colors.entries.clone();
     let mut linear = linear::Linear::load().await;
     state.linear = linear.snapshot.clone();
     let github = crate::app::github_auth::GitHub::new(tokio::runtime::Handle::current());
@@ -58,8 +70,10 @@ pub(crate) async fn run(
     let git_cache = Arc::new(crate::app::local_git::Cache::default());
     type GithubReply = tokio::sync::oneshot::Sender<Result<crate::app::github_auth::Status, String>>;
     let mut github_settings = tokio::task::JoinSet::<(GithubReply, Result<crate::app::github_auth::Status, String>)>::new();
-    type NewReply = tokio::sync::oneshot::Sender<Result<String, String>>;
-    let mut new_conversations = tokio::task::JoinSet::<(NewReply, Result<String, String>)>::new();
+    type NewReply = tokio::sync::oneshot::Sender<Result<command::NewConversationResult, String>>;
+    let mut new_conversations = tokio::task::JoinSet::<(NewReply, Result<String, String>, Option<String>)>::new();
+    type ConfigureReply = tokio::sync::oneshot::Sender<Result<(), String>>;
+    let mut agent_settings = tokio::task::JoinSet::<(ConfigureReply, String, String, Option<String>, Result<(), String>)>::new();
     let mut repositories = crate::app::repositories::Store::load().await;
     state.repositories = repositories.entries.clone();
     state.repositories_error = repositories.error.clone();
@@ -100,8 +114,26 @@ pub(crate) async fn run(
                 continue;
             },
             command=rx.recv()=>match command {Some(command)=>command,None=>break},
-            Some(Ok((reply, result))) = new_conversations.join_next(), if !new_conversations.is_empty() => {
-                if result.is_ok() { if let Some(agent) = agents.get("codex") { let _ = agent.try_send(AgentCommand::Refresh); } }
+            Some(Ok((reply, result, color))) = new_conversations.join_next(), if !new_conversations.is_empty() => {
+                let created = result.is_ok();
+                let result = finish_new_conversation(result, color, &mut colors).await;
+                if state.agent_colors != colors.entries {
+                    state.agent_colors = colors.entries.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                if created { if let Some(agent) = agents.get("codex") { let _ = agent.try_send(AgentCommand::Refresh); } }
+                let _ = reply.send(result);
+                continue;
+            },
+            Some(Ok((reply, session, model, effort, result))) = agent_settings.join_next(), if !agent_settings.is_empty() => {
+                if result.is_ok() {
+                    if let Some(target) = state.sessions.iter_mut().find(|source| source.key() == session) {
+                        target.model = Some(model); target.model_display_name = None; target.reasoning_effort = effort;
+                    }
+                    state.revision += 1; publish(&published, &mut state, &github);
+                    if let Some(agent) = agents.get("codex") { let _ = agent.try_send(AgentCommand::Refresh); }
+                }
                 let _ = reply.send(result);
                 continue;
             },
@@ -269,14 +301,16 @@ pub(crate) async fn run(
         };
         let previous_sessions = state.sessions.clone();
         match command {
-            Command::NewConversation { directory, name, model, reasoning, reply } => {
+            Command::NewConversation { directory, name, color, model, reasoning, reply } => {
+                if color.as_ref().is_some_and(|value| !agent_names::valid_color(value)) { let _ = reply.send(Err("Invalid agent color".into())); continue; }
+                if color.is_some() { if let Err(error) = colors.ensure_writable() { let _ = reply.send(Err(error.to_string())); continue; } }
                 if !new_conversations.is_empty() { let _ = reply.send(Err("A new conversation is already opening".into())); continue; }
                 new_conversations.spawn_blocking(move || {
                     let result = (|| -> anyhow::Result<String> {
                         let path = crate::app::repositories::working_directory(&directory, &crate::app::core::home())?;
                         crate::agents::codex::managed::create(&path, name.as_deref(), model.as_deref(), reasoning.as_deref())
                     })().map_err(|error| error.to_string());
-                    (reply, result)
+                    (reply, result, color)
                 });
             },
             Command::GitHub { operation, token, reply } => {
@@ -364,6 +398,30 @@ pub(crate) async fn run(
                 };
                 if result.is_ok() && state.pinned_sessions != pins.entries {
                     state.pinned_sessions = pins.entries.clone();
+                    state.revision += 1;
+                    publish(&published, &mut state, &github);
+                }
+                let _ = reply.send(result);
+                continue;
+            }
+            Command::ConfigureAgent { session, model, effort, reply } => {
+                let target = state.sessions.iter().find(|source| source.key() == session && source.agent == "codex" && source.client == Client::Monitor).cloned();
+                if let Some(target) = target {
+                    let id = target.id.clone();
+                    agent_settings.spawn_blocking(move || {
+                        let result = crate::agents::codex::managed::configure(&id, &model, effort.as_deref()).map_err(|error| error.to_string());
+                        (reply, session, model, effort, result)
+                    });
+                } else { let _ = reply.send(Err("Model settings are available for Engi-managed Codex agents only".into())); }
+                continue;
+            }
+            Command::ColorAgent { session, color, only_if_unset, reply } => {
+                let result = if let Some(key) = agent_names::key(&state, &session) {
+                    if only_if_unset && colors.entries.contains_key(&key) { Ok(()) }
+                    else { colors.set(key, color).await.map_err(|error| error.to_string()) }
+                } else { Err("Agent is no longer available".into()) };
+                if result.is_ok() && state.agent_colors != colors.entries {
+                    state.agent_colors = colors.entries.clone();
                     state.revision += 1;
                     publish(&published, &mut state, &github);
                 }

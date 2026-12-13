@@ -16,7 +16,7 @@
       const height=Math.round(event.height),key=height+":"+event.ready;if(key===lastSize)return Promise.resolve(true);lastSize=key;
     }
     if(event.type==='submit')submissions.set(event.context,{control:event.control||'submit',busy:false,revision:state?.revision||0});
-    if(event.type==='message')messages.set(id,{session:event.session,text:event.text,images:event.images || []});
+    if(event.type==='message')messages.set(id,{session:event.session,text:event.text,images:event.images || [],forward:Boolean(event.forward)});
     const result = new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{pending.delete(id);reject(new Error('Monitor did not acknowledge the command.'));},30000);
       pending.set(id,{resolve,reject,timer,event});post({id,event});
@@ -51,7 +51,7 @@
     if(!saved) for(const [id,message] of messages){
       const result=state.messageDeliveries?.[id];
       if(result&&result.phase!=='sending'){
-        messages.delete(id);window.engi.messageResult(message.session,message.text,result.phase==='sent',message.images);
+        messages.delete(id);if(!message.forward)window.engi.messageResult(message.session,message.text,result.phase==='sent',message.images);
         if(result.error)showError(new Error(result.error));
       }
     }
@@ -91,7 +91,7 @@
     reply(value){
       const job=pending.get(value.reply);if(!job)return;pending.delete(value.reply);clearTimeout(job.timer);
       if(value.error){
-        if(job.event.type==='message'){const message=messages.get(value.reply);messages.delete(value.reply);if(message)window.engi.messageResult(message.session,message.text,false,message.images);render();}
+        if(job.event.type==='message'){const message=messages.get(value.reply);messages.delete(value.reply);if(message&&!message.forward)window.engi.messageResult(message.session,message.text,false,message.images);render();}
         if(job.event.context)submissions.delete(job.event.context);render();
         job.reject(new Error(value.error));
       }else job.resolve(value.value);

@@ -169,7 +169,7 @@ impl Desktop {
         version.set_no_show_all(true);
         versions.pack_start(&version, false, false, 0);
         let release = gtk::LinkButton::with_label(
-            "https://github.com/melsomino/engi-airplane/releases",
+            "https://github.com/engi-air/engi-airplane/releases",
             "",
         );
         style::class(&release, "release-link");

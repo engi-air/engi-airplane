@@ -248,8 +248,13 @@ impl SessionProvider for Codex {
         images: &[String],
     ) -> Result<()> {
         crate::domain::message_input::validate(text, images)?;
+        if session.client == Client::Monitor && managed::turn_options(&session.id)?.is_some() && !self.app_server.handles(session) {
+            anyhow::bail!("Agent is reconnecting; cannot apply the selected model yet.");
+        }
         managed::begin_message(&session.id)?;
-        if self.vscode_app_server.handles(session) {
+        if session.client == Client::Monitor && self.app_server.handles(session) {
+            self.app_server.send_message_with_images(session, text, images)
+        } else if self.vscode_app_server.handles(session) {
             self.vscode_app_server
                 .send_message_with_images(session, text, images)
         } else if self.app_server.handles(session) {
