@@ -1,5 +1,13 @@
 //! Shared settings snapshot. Never projects stored credentials.
 use serde_json::{Value, json};
+#[cfg(target_os = "macos")]
+fn shortcut_label(shortcut: Option<&crate::domain::shortcut::Shortcut>) -> Option<String> {
+    shortcut.map(|shortcut| shortcut.label())
+}
+#[cfg(not(target_os = "macos"))]
+fn shortcut_label(shortcut: Option<&crate::domain::shortcut::Shortcut>) -> Option<String> {
+    shortcut.map(|shortcut| shortcut.key_name.clone())
+}
 pub(crate) fn project(state: &crate::actors::monitor::State) -> Value {
     let preferences = &state.preferences;
     let telegram = &state.telegram;
@@ -35,7 +43,7 @@ pub(crate) fn project(state: &crate::actors::monitor::State) -> Value {
         "login": format!("{:?}", preferences.login),
         "animation": preferences.animation,
         "shortcut": preferences.shortcut,
-        "shortcutLabel": preferences.shortcut.as_ref().map(|shortcut| shortcut.label()),
+        "shortcutLabel": shortcut_label(preferences.shortcut.as_ref()),
         "error": preferences.error,
         "agents": agents,
         "agentBusy": state.integration_busy,

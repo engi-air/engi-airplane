@@ -31,6 +31,8 @@ mod worktree_associations;
 pub(crate) use command::AgentCommand;
 pub use command::Command;
 pub use updates::{Publisher, StateDiff, StateUpdate, Updates};
+#[cfg(target_os = "linux")]
+pub use updates::Replica;
 mod command;
 fn publish(publisher: &Publisher, state: &mut State, github: &crate::app::github_auth::GitHub) {
     state.github = github.status();

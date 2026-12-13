@@ -29,7 +29,7 @@ pub struct Desktop {
     pub window: gtk::Window,
     handle: monitor::Handle,
     state: RefCell<Arc<monitor::State>>,
-    snapshots: RefCell<tokio::sync::watch::Receiver<Arc<monitor::State>>>,
+    snapshots: RefCell<monitor::Replica>,
     platform: RefCell<tokio::sync::mpsc::Receiver<platform::Event>>,
     events: RefCell<mpsc::Receiver<UiEvent>>,
     panel: panel::Panel,
@@ -1310,7 +1310,7 @@ impl Row {
                         && !matches!(
                             submission,
                             Some(monitor::Submission::Sending | monitor::Submission::Reconciling)
-                        ),),
+                        )),
             );
         }
         let feedback = if session

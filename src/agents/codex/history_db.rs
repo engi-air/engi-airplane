@@ -85,6 +85,16 @@ pub(super) fn open(home: &Path, thread: &str) -> Result<Option<Database>> {
 }
 
 fn open_path(path: &Path, thread: &str) -> Result<Option<Database>> {
+    // SQLite reports a directory as CANTOPEN on some platforms and IOERR_READ
+    // on others. Treat it consistently as an unavailable database without
+    // masking genuine I/O failures from ordinary database files.
+    if path.is_dir() {
+        return Err(anyhow::Error::new(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+            None,
+        ))
+        .context(format!("Could not open the saved Codex conversation database ({})", path.display())));
+    }
     let connection = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
